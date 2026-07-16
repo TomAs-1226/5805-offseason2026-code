@@ -36,34 +36,52 @@ Findings came from a 25-agent read of both codebases (2026-07-15). Full analysis
   resolution fails, and Phoenix resolves to `26.1.1 -> 26.3.0` against the vendordep. Consider
   `implementation` over `api`, or documenting the required repos.
 
-### Found by reading, not yet exercised
+### Verified against v1.0.0 source (file:line checked by hand)
 
-- **`CatalystGyro`'s constructor applies a default `Pigeon2Configuration`**, silently wiping the
-  mount pose. Real hazard — a yaw offset set in Tuner X disappears. *Not hit here: the port takes
-  heading from the drivetrain pose, not `CatalystGyro`.*
-- **`LinearMechanism.zero()` never sets `hasBeenZeroed = true`.**
-- **`RotationalMechanism` has no public `hasBeenZeroed()` getter** (`LinearMechanism` has one).
-- **`SuperstructureCoordinator` is dead code** — nothing references it, its javadoc example does not
-  compile, and its default transition composes `runOnce`, so it completes in ~1 tick and never waits.
-- **`xBrake()` is `runOnce`** — it requires the subsystem but ends after one loop, so the default
-  drive command resumes and un-brakes immediately. Even `whileTrue` will not hold it. *Worked around
-  in `RobotContainer` with `drive.run(drive::setBrake)`.*
-- **`idle()` overrides WPILib's `Subsystem.idle()` with `runOnce`**, breaking the contract that
-  `idle()` holds the requirement.
-- **`pathfindToPose()` calls `targetPose.get()` eagerly** inside the factory body, so the
-  pathfinding leg uses a snapshot taken at construction (i.e. at RobotContainer time), not at
-  schedule time.
-- **`configurePathPlanner()` swallows errors** — a missing PathPlanner GUI settings file leaves
-  AutoBuilder unconfigured with only a `DriverStation.reportError`, and construction still succeeds.
-- **PathPlanner output is open-loop** — the AutoBuilder consumer discards feedforwards and both
-  requests use `DriveRequestType.OpenLoopVoltage`. No closed-loop option. Measured: commanding
-  2.0 m/s settles at ~1.695 m/s (85%).
+Filed upstream as **[FrcCatalyst#17](https://github.com/TomAs-1226/FrcCatalyst/issues/17)**.
+
+- **`CatalystGyro`'s constructor applies a default `Pigeon2Configuration`**
+  (`CatalystGyro.java:23-27`), silently wiping the mount pose and every other Tuner X setting. Real
+  hazard. *Not hit here: the port takes heading from the drivetrain pose, not `CatalystGyro`.*
+- **`LinearMechanism.zero()` never sets `hasBeenZeroed = true`** (`LinearMechanism.java:466-472`).
+  It zeroes the encoder and sets state, but the `!hasBeenZeroed` interlock at line 195 still blocks
+  afterwards. The only writers are the limit-switch auto-zero paths in `updateTelemetry()`.
+- **`RotationalMechanism` has no public `hasBeenZeroed()` getter** — the field exists and is written
+  (`:441`, `:495`) and exposed via `inputs`, but there is no getter. `LinearMechanism` has one
+  (`:269`). Inconsistent.
+- **`xBrake()` is `runOnce`** (`SwerveSubsystem.java:791-793`) — it requires the subsystem but ends
+  after one loop, so the default drive command resumes and un-brakes immediately. Even `whileTrue`
+  will not hold it. *Worked around in `RobotContainer` with `drive.run(drive::setBrake)`.*
+- **`idle()` overrides WPILib's `Subsystem.idle()` with `runOnce`** (`:807-809`), breaking the
+  contract that `idle()` holds the requirement.
+- **`pathfindToPose()` calls `targetPose.get()` eagerly** (`:632`), inside the factory body — the
+  long-range leg freezes the pose at construction while the `driveToPose` hand-off stays lazy. The
+  `Supplier<Pose2d>` signature implies live evaluation; half of it isn't.
+- **`configurePathPlanner()` swallows errors** (`:160-162`) — a missing PathPlanner GUI settings
+  file leaves AutoBuilder unconfigured with only a `DriverStation.reportError(msg, false)`, and
+  construction still succeeds.
+- **PathPlanner output is open-loop** — the AutoBuilder consumer is
+  `(speeds, feedforwards) -> driveRobotCentric(speeds)` (`:150`); feedforwards are discarded and
+  both requests use `DriveRequestType.OpenLoopVoltage`. Measured: commanding 2.0 m/s settles at
+  ~1.695 m/s (85%).
+- **`goTo()` is `runOnce`** on both `LinearMechanism` (`:306`) and `RotationalMechanism` (`:254`),
+  so `SuperstructureCoordinator`'s default transition (`alongWith(mech.goTo(...))`, `:307-319`)
+  completes in ~1 tick and never waits for the mechanisms to arrive. Arguably by design — Motion
+  Magic runs on the controller and the javadoc example composes its own `waitUntil` — but it is a
+  footgun for anyone who `andThen`s off a transition.
 - **Max angular rate is not configurable** — derived as `maxSpeedMPS / moduleLocation.getNorm()`,
   wrong for asymmetric modules, with no setter.
 - **Feature flags apply only to `advancedDrive()`** — skew correction, slew limiting, and
   snap-to-angle are ignored by every other drive command.
 - **One shared heading PID** backs `headingLockDrive`, `driveWithHeading`, `pointAtTarget`,
   `autoAlignDrive`, `driveToPose`, and `advancedDrive`; `setHeadingPIDGains()` retunes all at once.
+
+### Checked and NOT a bug
+
+- **`SuperstructureCoordinator` is not dead code.** An early pass claimed nothing referenced it;
+  that is false. `GoalDirector` holds it as a field (`:60`), takes it in its constructor (`:67`),
+  and exposes a `coordinator(...)` builder method (`:205`). Recorded here so the claim does not get
+  re-raised.
 
 ### Additions the port needs (step 4 — upstream into Catalyst)
 
