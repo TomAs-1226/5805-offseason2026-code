@@ -1,0 +1,106 @@
+plugins {
+	id "java"
+	id "edu.wpi.first.GradleRIO" version "2026.2.1"
+}
+
+// Java 17 — matches the JDK bundled with the WPILib 2026 install (17.0.16) and
+// FrcCatalyst's own compile target. Do not raise this to 21 without checking that
+// the roboRIO JRE shipped by GradleRIO 2026.2.1 can load the bytecode.
+java {
+	sourceCompatibility = JavaVersion.VERSION_17
+	targetCompatibility = JavaVersion.VERSION_17
+}
+
+def ROBOT_MAIN_CLASS = "frc.robot.Main"
+
+deploy {
+	targets {
+		roborio(getTargetTypeClass('RoboRIO')) {
+			team = project.frc.getTeamOrDefault(5805)
+			debug = project.frc.getDebugOrDefault(false)
+
+			artifacts {
+				frcJava(getArtifactTypeClass('FRCJavaArtifact')) {
+				}
+
+				frcStaticFileDeploy(getArtifactTypeClass('FileTreeArtifact')) {
+					files = project.fileTree('src/main/deploy')
+					directory = '/home/lvuser/deploy'
+					deleteOldFiles = false
+				}
+			}
+		}
+	}
+}
+
+def deployArtifact = deploy.targets.roborio.artifacts.frcJava
+
+wpi.java.debugJni = false
+
+def includeDesktopSupport = false
+
+repositories {
+	mavenCentral()
+
+	// FrcCatalyst is published through JitPack. The vendordep declares this URL too,
+	// but Catalyst exposes WPILib/Phoenix/PhotonVision/PathPlanner as `api`
+	// dependencies, so those arrive as compile-scope transitives and Gradle needs a
+	// repository for each of them or resolution fails.
+	maven { url = "https://jitpack.io" }
+	maven { url = "https://maven.photonvision.org/repository/internal/" }
+	maven { url = "https://3015rangerrobotics.github.io/pathplannerlib/repo" }
+}
+
+dependencies {
+	annotationProcessor wpi.java.deps.wpilibAnnotations()
+	implementation wpi.java.deps.wpilib()
+	implementation wpi.java.vendor.java()
+
+	roborioDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.roborio)
+	roborioDebug wpi.java.vendor.jniDebug(wpi.platforms.roborio)
+
+	roborioRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.roborio)
+	roborioRelease wpi.java.vendor.jniRelease(wpi.platforms.roborio)
+
+	nativeDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.desktop)
+	nativeDebug wpi.java.vendor.jniDebug(wpi.platforms.desktop)
+	simulationDebug wpi.sim.enableDebug()
+
+	nativeRelease wpi.java.deps.wpilibJniRelease(wpi.platforms.desktop)
+	nativeRelease wpi.java.vendor.jniRelease(wpi.platforms.desktop)
+	simulationRelease wpi.sim.enableRelease()
+
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	// wpimath geometry needs quickbuf at runtime for protobuf serialization.
+	testRuntimeOnly 'us.hebi.quickbuf:quickbuf-runtime:1.4'
+}
+
+test {
+	useJUnitPlatform()
+	testLogging {
+		events "passed", "skipped", "failed"
+	}
+}
+
+wpi.sim.addGui().defaultEnabled = true
+wpi.sim.addDriverstation()
+
+jar {
+	from {
+		configurations.runtimeClasspath.collect {
+			it.isDirectory() ? it : zipTree(it)
+		}
+	}
+	from sourceSets.main.allSource
+	manifest edu.wpi.first.gradlerio.GradleRIOPlugin.javaManifest(ROBOT_MAIN_CLASS)
+	duplicatesStrategy = DuplicatesStrategy.INCLUDE
+}
+
+deployArtifact.jarTask = jar
+wpi.java.configureExecutableTasks(jar)
+wpi.java.configureTestTasks(test)
+
+tasks.withType(JavaCompile) {
+	options.compilerArgs.add '-XDstringConcat=inline'
+}
