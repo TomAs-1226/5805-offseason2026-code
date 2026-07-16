@@ -72,12 +72,41 @@ From `SwerveSimTest`, commanding 2.0 m/s straight ahead for 3 s on an empty fiel
 
 A loop-overrun warning in the simulator is normal; physics costs more than a 20 ms loop has.
 
+## Watching it (AdvantageScope)
+
+There is a render. `SwerveSubsystem` and `MapleSimSwerve` stream the world to NetworkTables;
+AdvantageScope draws it.
+
+1. `./gradlew simulateJava`
+2. Open AdvantageScope (ships with WPILib, under `wpilib/2026/advantagescope`)
+3. **File -> Connect to Simulator**
+4. Open a **2D Field** or **3D Field** tab and drag these on:
+
+| Key | What it is | Add as |
+|---|---|---|
+| `/Catalyst/Swerve/Pose` | what the robot *believes* its pose is | Robot |
+| `/Sim/TruePose` | where the robot *actually* is in the physics world | Ghost |
+| `/Sim/Fuel` | every fuel ball on the field | Pose3d[] / game piece |
+| `/Catalyst/Swerve/ModuleStates` | live module angles + speeds | Swerve states |
+| `/Catalyst/Swerve/ModuleTargets` | what the modules were *told* to do | Swerve states |
+
+Adding both `Pose` and `TruePose` is the useful bit: the gap between them is odometry error. Right
+now they sit on top of each other because `setSimPose()` pins the estimator to truth — once vision
+lands, that gap becomes the thing worth watching.
+
+`ModuleStates` against `ModuleTargets` shows the steer loop chasing its setpoint.
+
 ## Tests
 
 `SwerveSimTest` runs on **`ArenaEvergreen`** — a bare field with walls and no game structures —
 because those tests ask "does the drivetrain work," not "can it navigate the 2026 field." Robot code
 keeps the real `Arena2026Rebuilt` that `SimulatedArena.getInstance()` returns by default. Driving a
 few metres across the middle of that field *will* hit something, and that is the field working.
+
+`SimulatedArena.overrideInstance()` is **global static state**, so a test that wants a particular
+field has to claim it in its own setup rather than trusting the default. `RenderPublishTest` learned
+this the hard way: it passed alone and failed in a suite, because the evergreen field has no fuel on
+it to render.
 
 ## Known-fake numbers
 
