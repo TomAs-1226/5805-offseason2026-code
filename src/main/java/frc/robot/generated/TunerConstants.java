@@ -288,11 +288,15 @@ public class TunerConstants {
     /**
      * Pumps the Phoenix 6 simulation.
      *
-     * <p>Without this nothing ever writes the simulated motors' state, every status signal stays
-     * stale, and the drivetrain does not move in the simulator. Catalyst's {@code SwerveSubsystem}
-     * does NOT do this for you — it has no sim thread and only exposes {@code setSimPose()}, which
-     * teleports the pose rather than simulating. CTRE's Tuner X template puts this in the generated
-     * drivetrain class, so it lives here.
+     * <p>Without this nothing writes the simulated motors' state, every status signal stays stale,
+     * and the drivetrain does not move in the simulator. Catalyst's {@code SwerveSubsystem}
+     * deliberately does not do this: it delegates swerve physics to maple-sim and offers {@code
+     * setSimPose()} as the seam. We take CTRE's route instead — it needs no extra dependency and a
+     * driveable base does not need full-field physics. CTRE's Tuner X template puts this in the
+     * generated drivetrain class, so it lives here.
+     *
+     * <p><b>If maple-sim is ever added, delete this first</b> — {@code updateSimState()} and {@code
+     * setSimPose()} would both be driving the pose and would fight each other.
      */
     private void startSimThread() {
       lastSimTime = Utils.getCurrentTimeSeconds();
