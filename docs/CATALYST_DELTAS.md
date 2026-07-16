@@ -23,17 +23,19 @@ Findings came from a 25-agent read of both codebases (2026-07-15). Full analysis
   and gives you `setSimPose()` as the seam, deliberately not bundling maple-sim because it is a
   fast-moving sim-only package. See Catalyst's `docs/advanced/simulation.md`.
 
-  **We chose the CTRE path instead**, not maple-sim: `TunerConstants.TunerSwerveDrivetrain` runs
-  CTRE's standard `startSimThread()` (200 Hz Notifier calling `updateSimState`), which is where the
-  Tuner X template puts it. Rationale: it is ~10 lines, adds no dependency, and a driveable base
-  does not need full-field physics with game pieces. Verified by
-  `SwerveSimTest.commandingTheDriveMovesTheSimulatedRobot` (5.06 m in 3 s at ~1.695 m/s).
+  **We took that path**: maple-sim is wired up in
+  [`MapleSimSwerve`](../src/main/java/frc/robot/sim/MapleSimSwerve.java), and the Phoenix sim thread
+  that used to live in `TunerConstants` is gone (the two would both drive the pose and fight). See
+  [SIMULATION.md](SIMULATION.md) for what that took and the traps in it.
 
-  **If we later add maple-sim, remove the sim thread first** — `updateSimState()` and
-  `setSimPose()` would both be driving the pose and would fight each other.
+  The friction worth naming: Catalyst's seam is **pose-in only**. `setSimPose()` pushes a pose in,
+  but there is no matching way to get the commanded speeds *out*, so a physics engine cannot be
+  driven from `SwerveSubsystem`'s output. We bridge at the motor level instead, underneath Catalyst
+  entirely. A `getCommandedSpeeds()` or a settable output consumer would make the documented
+  maple-sim path much shorter.
 
   *Caveat on the v1.0.0 notes: "verified in the simulator" is true for swerve only with maple-sim
-  wired up, which the notes do not mention.*
+  wired up — which the notes do not mention, and which is ~200 lines of hand-written bridge.*
 - **Test coverage is 16 tests in 3 files** (`TurretMathTest` 4, `AimingSolverTest` 8,
   `AllianceFlipUtilTest` 4). All pass. The release notes claim mechanisms, swerve, the behavior
   framework, logging, and `SimDashboard` are "covered by a real unit test suite" — none of them are.
@@ -93,8 +95,8 @@ Filed upstream as **[FrcCatalyst#17](https://github.com/TomAs-1226/FrcCatalyst/i
   and exposes a `coordinator(...)` builder method (`:205`). Recorded here so the claim does not get
   re-raised.
 - **Swerve simulation is not broken.** An early pass called it a P1 bug. It is a deliberate
-  architecture — maple-sim owns the physics, `setSimPose()` is the seam. See the swerve entry above
-  for why this port takes the CTRE route instead.
+  architecture — maple-sim owns the physics, `setSimPose()` is the seam — and it now works here.
+  See [SIMULATION.md](SIMULATION.md).
 - **Mechanisms self-simulate.** All eight have real `simulationPeriodic()` implementations
   (`setInput(getMotorVoltage())` → `sim.update(0.02)` → `setRotorVelocity(...)`), and `SimDashboard`
   drives them from a browser with no setup. Only swerve needs the external wiring.

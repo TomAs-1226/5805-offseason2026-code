@@ -2,10 +2,12 @@ package frc.robot;
 
 import static edu.wpi.first.units.Units.MetersPerSecond;
 
+import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.robot.generated.TunerConstants;
+import frc.robot.sim.MapleSimSwerve;
 
 /** Wires the hardware, the subsystems, and the driver bindings together. */
 public class RobotContainer {
@@ -17,16 +19,20 @@ public class RobotContainer {
 
   public final SwerveSubsystem drive;
 
+  /** Physics simulation. Null on a real robot. */
+  public final MapleSimSwerve simSwerve;
+
   public RobotContainer() {
     // PathPlannerConfig is null: no autos yet, and Catalyst's configurePathPlanner() only
     // reports a missing GUI settings file via DriverStation.reportError rather than
     // throwing, so passing a config before the PathPlanner deploy files exist would fail
     // silently rather than loudly.
+    var drivetrain = TunerConstants.createDrivetrain();
     drive =
         new SwerveSubsystem(
-            TunerConstants.createDrivetrain(),
-            TunerConstants.kSpeedAt12Volts.in(MetersPerSecond),
-            null);
+            drivetrain, TunerConstants.kSpeedAt12Volts.in(MetersPerSecond), null);
+
+    simSwerve = RobotBase.isSimulation() ? new MapleSimSwerve(drive, drivetrain) : null;
 
     // 581 runs their heading snap at kP 7.5; Catalyst defaults to 5.0. This single PID
     // instance backs every heading-holding drive mode, not just advancedDrive.

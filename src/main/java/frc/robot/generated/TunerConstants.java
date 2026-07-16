@@ -43,6 +43,20 @@ import frc.robot.Constants;
  */
 @SuppressWarnings({"ConstantNaming", "InconsistentCapitalization"})
 public class TunerConstants {
+  /**
+   * True while this file still holds Team 581's numbers instead of ours.
+   *
+   * <p>{@code Robot} refuses to let the drivetrain move on a real robot while this is true, because
+   * the CANcoder offsets below describe where 581's modules were pointing when 581 zeroed them.
+   * Deploying with them means each wheel thinks straight-ahead is somewhere else, and the robot
+   * drives off in directions nobody asked for. A simulator cannot catch this: sim reads these same
+   * numbers and cheerfully confirms they agree with themselves.
+   *
+   * <p><b>When you regenerate this file from Tuner X on 5805's chassis, set this to false.</b> That
+   * is the whole ceremony — one line.
+   */
+  public static final boolean IS_PLACEHOLDER = true;
+
   // Both sets of gains need to be tuned to your individual robot.
 
   // The steer motor uses any SwerveModule.SteerRequestType control request with the
@@ -279,40 +293,6 @@ public class TunerConstants {
 
   /** Swerve Drive class utilizing CTR Electronics' Phoenix 6 API with the selected device types. */
   public static class TunerSwerveDrivetrain extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> {
-    /** Sim runs faster than the 20 ms main loop so the steer PID gains behave sanely. */
-    private static final double SIM_LOOP_PERIOD = 0.005;
-
-    private Notifier simNotifier = null;
-    private double lastSimTime;
-
-    /**
-     * Pumps the Phoenix 6 simulation.
-     *
-     * <p>Without this nothing writes the simulated motors' state, every status signal stays stale,
-     * and the drivetrain does not move in the simulator. Catalyst's {@code SwerveSubsystem}
-     * deliberately does not do this: it delegates swerve physics to maple-sim and offers {@code
-     * setSimPose()} as the seam. We take CTRE's route instead — it needs no extra dependency and a
-     * driveable base does not need full-field physics. CTRE's Tuner X template puts this in the
-     * generated drivetrain class, so it lives here.
-     *
-     * <p><b>If maple-sim is ever added, delete this first</b> — {@code updateSimState()} and {@code
-     * setSimPose()} would both be driving the pose and would fight each other.
-     */
-    private void startSimThread() {
-      lastSimTime = Utils.getCurrentTimeSeconds();
-
-      simNotifier =
-          new Notifier(
-              () -> {
-                final double currentTime = Utils.getCurrentTimeSeconds();
-                double deltaTime = currentTime - lastSimTime;
-                lastSimTime = currentTime;
-
-                updateSimState(deltaTime, RobotController.getBatteryVoltage());
-              });
-      simNotifier.startPeriodic(SIM_LOOP_PERIOD);
-    }
-
     /**
      * Constructs a CTRE SwerveDrivetrain using the specified constants.
      *
@@ -325,9 +305,9 @@ public class TunerConstants {
     public TunerSwerveDrivetrain(
         SwerveDrivetrainConstants drivetrainConstants, SwerveModuleConstants<?, ?, ?>... modules) {
       super(TalonFX::new, TalonFX::new, CANcoder::new, drivetrainConstants, modules);
-      if (Utils.isSimulation()) {
-        startSimThread();
-      }
+      // No Phoenix sim thread here on purpose. Simulation physics come from maple-sim via
+      // frc.robot.sim.MapleSimSwerve, which writes the module rotor states itself. Calling
+      // updateSimState() as well would have both writing the same values every tick and fighting.
     }
 
     /**
