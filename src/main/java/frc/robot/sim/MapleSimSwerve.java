@@ -178,6 +178,25 @@ public class MapleSimSwerve {
   private final GyroSimulation gyroSim;
   private final com.ctre.phoenix6.sim.Pigeon2SimState pigeonSim;
 
+  /**
+   * maple-sim's name for the 2026 game piece. Getting this wrong is silent — you just get an empty
+   * array and an empty field in AdvantageScope.
+   */
+  private static final String FUEL_TYPE = "Fuel";
+
+  private final edu.wpi.first.networktables.StructPublisher<Pose2d> truePosePub =
+      edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+          .getTable("Sim")
+          .getStructTopic("TruePose", Pose2d.struct)
+          .publish();
+
+  private final edu.wpi.first.networktables.StructArrayPublisher<edu.wpi.first.math.geometry.Pose3d>
+      fuelPub =
+          edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+              .getTable("Sim")
+              .getStructArrayTopic("Fuel", edu.wpi.first.math.geometry.Pose3d.struct)
+              .publish();
+
   /** Call once per {@code simulationPeriodic()}. Steps physics, then syncs Catalyst to it. */
   public void update() {
     SimulatedArena.getInstance().simulationPeriodic();
@@ -189,6 +208,21 @@ public class MapleSimSwerve {
     // Pin Catalyst's estimator to the physics truth. Without this, Catalyst's odometry drifts from
     // the simulated world on every wheel slip — which is exactly what maple-sim is modelling.
     swerve.setSimPose(driveSim.getSimulatedDriveTrainPose());
+
+    publishForAdvantageScope();
+  }
+
+  /**
+   * Streams the physics world to NetworkTables so AdvantageScope can draw it. See
+   * docs/SIMULATION.md for which keys to add.
+   */
+  private void publishForAdvantageScope() {
+    truePosePub.set(driveSim.getSimulatedDriveTrainPose());
+
+    // Every fuel ball currently on the field, as maple-sim sees it. Publishing the array straight
+    // through rather than via SimGamePieces: that class is built for tracking pieces by id, and
+    // here the arena already hands us exactly the Pose3d[] AdvantageScope wants.
+    fuelPub.set(SimulatedArena.getInstance().getGamePiecesArrayByType(FUEL_TYPE));
   }
 
   /** The physics robot's true pose — the ground truth a real robot never gets to see. */
