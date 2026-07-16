@@ -1,0 +1,140 @@
+# Deltas, defects, and deliberate divergences
+
+Three lists, kept current as the port proceeds:
+
+1. **Catalyst gaps and bugs** — things wrong or missing in FrcCatalyst v1.0.0.
+2. **581 defects** — bugs in the source we are cloning. Policy: **port verbatim, flag here, fix
+   deliberately after bringup** so the clone matches the robot it is copying and behavior changes
+   are attributable.
+3. **Deliberate divergences** — where this port knowingly differs from 581.
+
+Findings came from a 25-agent read of both codebases (2026-07-15). Full analysis in
+[PORT_SPEC.md](PORT_SPEC.md).
+
+---
+
+## 1. FrcCatalyst v1.0.0 — gaps and bugs
+
+### Confirmed by running the code
+
+- **`SwerveSubsystem` cannot simulate.** It never calls `updateSimState()` and has no sim thread;
+  it only exposes `setSimPose()`, which teleports. Without a sim thread every status signal stays
+  stale and the drivetrain does not move. **Worked around** in `TunerConstants.TunerSwerveDrivetrain`
+  by adding CTRE's standard `startSimThread()` (200 Hz Notifier), which is where the Tuner X
+  template puts it. Verified by `SwerveSimTest.commandingTheDriveMovesTheSimulatedRobot`.
+  *The v1.0.0 release notes claim swerve is "verified in the simulator"; it is not verifiable
+  through the library alone.*
+- **Test coverage is 16 tests in 3 files** (`TurretMathTest` 4, `AimingSolverTest` 8,
+  `AllianceFlipUtilTest` 4). All pass. The release notes claim mechanisms, swerve, the behavior
+  framework, logging, and `SimDashboard` are "covered by a real unit test suite" — none of them are.
+  A green build against Catalyst is not evidence of correctness; verify in sim.
+- **The advertised Maven coordinate does not exist.** Release notes say
+  `com.frccatalyst:FrcCatalyst:1.0.0`; Maven Central 404s. The vendordep resolves via JitPack as
+  `com.github.TomAs-1226:FrcCatalyst:v1.0.0`. Trust the vendordep.
+- **Catalyst's `api` dependencies leak.** WPILib/Phoenix/PhotonVision/PathPlanner arrive as
+  compile-scope transitives, so consumers must declare the PhotonVision and PathPlanner repos or
+  resolution fails, and Phoenix resolves to `26.1.1 -> 26.3.0` against the vendordep. Consider
+  `implementation` over `api`, or documenting the required repos.
+
+### Found by reading, not yet exercised
+
+- **`CatalystGyro`'s constructor applies a default `Pigeon2Configuration`**, silently wiping the
+  mount pose. Real hazard — a yaw offset set in Tuner X disappears. *Not hit here: the port takes
+  heading from the drivetrain pose, not `CatalystGyro`.*
+- **`LinearMechanism.zero()` never sets `hasBeenZeroed = true`.**
+- **`RotationalMechanism` has no public `hasBeenZeroed()` getter** (`LinearMechanism` has one).
+- **`SuperstructureCoordinator` is dead code** — nothing references it, its javadoc example does not
+  compile, and its default transition composes `runOnce`, so it completes in ~1 tick and never waits.
+- **`xBrake()` is `runOnce`** — it requires the subsystem but ends after one loop, so the default
+  drive command resumes and un-brakes immediately. Even `whileTrue` will not hold it. *Worked around
+  in `RobotContainer` with `drive.run(drive::setBrake)`.*
+- **`idle()` overrides WPILib's `Subsystem.idle()` with `runOnce`**, breaking the contract that
+  `idle()` holds the requirement.
+- **`pathfindToPose()` calls `targetPose.get()` eagerly** inside the factory body, so the
+  pathfinding leg uses a snapshot taken at construction (i.e. at RobotContainer time), not at
+  schedule time.
+- **`configurePathPlanner()` swallows errors** — a missing PathPlanner GUI settings file leaves
+  AutoBuilder unconfigured with only a `DriverStation.reportError`, and construction still succeeds.
+- **PathPlanner output is open-loop** — the AutoBuilder consumer discards feedforwards and both
+  requests use `DriveRequestType.OpenLoopVoltage`. No closed-loop option. Measured: commanding
+  2.0 m/s settles at ~1.695 m/s (85%).
+- **Max angular rate is not configurable** — derived as `maxSpeedMPS / moduleLocation.getNorm()`,
+  wrong for asymmetric modules, with no setter.
+- **Feature flags apply only to `advancedDrive()`** — skew correction, slew limiting, and
+  snap-to-angle are ignored by every other drive command.
+- **One shared heading PID** backs `headingLockDrive`, `driveWithHeading`, `pointAtTarget`,
+  `autoAlignDrive`, `driveToPose`, and `advancedDrive`; `setHeadingPIDGains()` retunes all at once.
+
+### Additions the port needs (step 4 — upstream into Catalyst)
+
+- `CatalystMotor.setSupplyCurrentLimit(double)` — limits are written only in `build()`; there is no
+  runtime setter, and 581's power manager rewrites them on every state change. Phoenix's
+  `apply(CurrentLimitsConfigs)` overwrites the whole group, so the stator limit must be stashed and
+  re-sent or thermal protection is silently dropped.
+- **Current-spike homing** on `RotationalMechanism`/`LinearMechanism` — only DIO limit-switch homing
+  exists today, and none of the three mechanisms that need homing has a switch.
+- **Torque-current velocity requests** on `CatalystMotor` + `TorqueCurrentConfigs` — without these
+  the shooter cannot be ported at all (see PORT_SPEC gap 1).
+
+---
+
+## 2. Team 581 defects — ported verbatim, fix deliberately
+
+- **`Swerve.applyCurrentLimits` ternary precedence bug** (`Swerve.java:665-674`): on the comp bot the
+  `supplyCurrentLimit` argument is discarded. Their entire swerve power column (20–70 A) has never
+  taken effect and is therefore **unvalidated**. Applying it correctly will change drive behavior.
+- **`CompTunerConstants` module positions are half the practice bot's** (5.5 / 5.875 in vs 11 /
+  11.75 in). An 11 × 11.75 in wheelbase is not physically plausible — almost certainly a Tuner X
+  regeneration error. **This port uses the practice values.** 5805 must re-run Tuner X regardless.
+- **`SubsystemExecutionSequencer` iterates a `PriorityQueue` with for-each**, which does not iterate
+  in priority order. Their documented "managers before actuators" guarantee is only partly
+  delivered. Expect a real (probably beneficial) behavior delta once ordering is correct.
+- **`SCORE_COMPACTION` is declared at 1.0 in but clamped to 5.0 in when commanded**, while `atGoal`
+  compares against the unclamped 1.0 — so `atGoal(SCORE_COMPACTION)` can never be true. Latent;
+  nothing waits on it today.
+- **`Deploy.homingRequest()` has no return/else** — it always ends in `HOME_OUTWARD` regardless of
+  match phase.
+- **ClusterMap's deploy interlock is inverted** (`&&` where `||` was meant) — it has never fired.
+- **`TrustFactor.ingestTagResult` weights by `std/total`**, so higher-std (worse) estimates are
+  weighted *more*. The comment says `1 - std/total`.
+- **`Shooter`'s "top left motor is the leader" comment is wrong** — topRight (CAN 26) leads.
+- **`Shooter.turboMode` / `setTurboMode()` are dead** (never read). Real turbo is a current-limit
+  change only.
+- **`Localization.ingestTagResult` divides by zero on an empty result list** (NaN timestamp);
+  harmless only by luck.
+- **`TunablePid` MaxAccel tunable is seeded from `MotionMagicCruiseVelocity`.**
+- **`CROSS_BUMP_TO_SHOOT_3` sets `crossBumpToShootTwo`** — harmless, identical geometry.
+
+---
+
+## 3. Deliberate divergences
+
+- **Java 17, not 21.** Matches WPILib 2026's bundled JDK (17.0.16) and Catalyst's compile target.
+  581's 21 is their own override.
+- **Phoenix 26.3.0, not 26.1.0.** Catalyst compiles against 26.1.1; the current vendordep is 26.3.0.
+  Gradle resolves to the highest, which keeps the Java API aligned with the JNI natives.
+- **Practice `TunerConstants`, not comp.** See the module-position defect above.
+- **Tunables are live on a real robot.** 581's `FeatureFlag` collapses to a constant off-simulation
+  (`GlobalConfig.IS_DEVELOPMENT = RobotBase.isSimulation()`), so their tunables are dead on the
+  field by construction. Catalyst's `TunableNumber` reads live unless disabled. `Robot` calls
+  `TunableNumber.disableTuning()` at boot; re-enable deliberately, per mechanism, while tuning.
+  `FeatureFlag`'s asymmetric semantics are ported verbatim; `DSOption` stays live either way.
+- **No DogLog.** `CatalystLog` + `WpilogSink` instead. `WpilogSink()` mirrors to NetworkTables
+  internally, so it must not be wrapped in a `CompoundSink` with a `NetworkTablesSink` — that
+  double-publishes.
+- **`FeatureFlag` uses NetworkTables directly** rather than `DogLog.tunable`. Same observable
+  behavior.
+
+---
+
+## 4. Open questions for 5805
+
+- **Phoenix Pro license?** 581's shooter is entirely torque-current FOC, which requires Pro per
+  device. Without it the shooter control scheme must be redesigned and PORT_SPEC step 8 changes
+  fundamentally. (Swerve is fine either way — `FusedCANcoder` degrades to `RemoteCANcoder`
+  automatically.)
+- **The cluster-map SnapScript is not in the repo.** ClusterMap reads a custom Limelight Python
+  SnapScript via the `llpython` NT array. That script lives on 581's physical camera. Cloning the
+  code will not reproduce ball detection — we need the script off their camera, or a rewrite.
+- **Is our robot a true physical clone?** If yes, the CAN IDs in `Constants.java` carry over. If
+  not, that file is the single edit point.
