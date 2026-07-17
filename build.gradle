@@ -40,9 +40,15 @@ wpi.java.debugJni = false
 def includeDesktopSupport = false
 
 repositories {
+	// FrcCatalyst is consumed from mavenLocal, not JitPack: JitPack's build of v1.1.0
+	// failed on a transient DNS error reaching PhotonVision's maven and it caches the
+	// failure, so com.github.TomAs-1226:FrcCatalyst:v1.1.0 resolves for nobody. Build it
+	// with `./gradlew publishToMavenLocal` in the FrcCatalyst checkout. Switch back to the
+	// vendordep's JitPack coordinate once a rebuild is triggered upstream.
+	mavenLocal()
 	mavenCentral()
 
-	// FrcCatalyst is published through JitPack. The vendordep declares this URL too,
+	// Kept for FrcCatalyst's own transitives. The vendordep declares this URL too,
 	// but Catalyst exposes WPILib/Phoenix/PhotonVision/PathPlanner as `api`
 	// dependencies, so those arrive as compile-scope transitives and Gradle needs a
 	// repository for each of them or resolution fails.

@@ -4,60 +4,51 @@ import static edu.wpi.first.units.Units.Inches;
 import static edu.wpi.first.units.Units.KilogramSquareMeters;
 import static edu.wpi.first.units.Units.Meters;
 import static edu.wpi.first.units.Units.Pounds;
-import static edu.wpi.first.units.Units.RadiansPerSecond;
 import static edu.wpi.first.units.Units.Volts;
 
-import com.ctre.phoenix6.hardware.TalonFX;
-import com.ctre.phoenix6.sim.TalonFXSimState;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.system.plant.DCMotor;
-import edu.wpi.first.units.measure.Angle;
-import edu.wpi.first.units.measure.AngularVelocity;
-import edu.wpi.first.units.measure.Voltage;
-import edu.wpi.first.wpilibj.RobotController;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.robot.generated.TunerConstants;
 import org.ironmaple.simulation.SimulatedArena;
 import org.ironmaple.simulation.drivesims.COTS;
-import org.ironmaple.simulation.drivesims.GyroSimulation;
+import org.ironmaple.simulation.drivesims.SelfControlledSwerveDriveSimulation;
 import org.ironmaple.simulation.drivesims.SwerveDriveSimulation;
 import org.ironmaple.simulation.drivesims.SwerveModuleSimulation;
 import org.ironmaple.simulation.drivesims.configs.DriveTrainSimulationConfig;
-import org.ironmaple.simulation.motorsims.SimulatedMotorController;
+import org.ironmaple.simulation.drivesims.configs.SwerveModuleSimulationConfig;
 
 /**
  * Runs the drivetrain inside maple-sim's physics world instead of Phoenix's built-in simulation.
  *
  * <p>Phoenix's own sim is kinematic: tell a wheel to spin and it spins, forever, through walls.
- * maple-sim runs real physics — mass, wheel friction, slip, and collisions with the field — so the
- * robot behaves like an object rather than a diagram. This is the setup Catalyst's {@code
- * docs/advanced/simulation.md} refers to as {@code /* maple-sim setup *}{@code /}.
+ * maple-sim runs real physics — mass, wheel friction, slip, and collisions with the field.
  *
- * <h2>Why this class has to exist</h2>
+ * <h2>How this bridges (and why at the mechanism level)</h2>
  *
- * maple-sim ships no CTRE integration — there is not a single Phoenix class in its jar. It hands
- * you {@link SimulatedMotorController} and expects you to bridge your own motors. Catalyst, for its
- * part, owns the CTRE drivetrain privately and exposes only {@link SwerveSubsystem#setSimPose} — a
- * pose-in seam, with no matching way to get commanded speeds out. So the two ends are wired
- * together here:
+ * Every loop, {@link #update()} reads the module <b>targets</b> Phoenix computed from the last
+ * drive request ({@code drivetrain.getState().ModuleTargets}), hands them to maple-sim's {@link
+ * SelfControlledSwerveDriveSimulation} — which chases them with its own module closed-loops inside
+ * the physics — and then pins Catalyst's odometry to the physics pose via {@link
+ * SwerveSubsystem#setSimPose}.
  *
- * <ol>
- *   <li>Each module's drive and steer {@link TalonFX} is bridged to a maple-sim motor. Every
- *       physics sub-tick, the bridge reads the voltage Phoenix wants to apply and hands it to
- *       maple-sim, then writes maple-sim's resulting rotor position and velocity back into the
- *       TalonFX's sim state. Phoenix's closed-loop control and odometry therefore run against
- *       physics-derived encoder values and never know the difference.
- *   <li>The Pigeon 2's sim state is driven from maple-sim's gyro, so heading comes from the same
- *       physics.
- *   <li>{@link SwerveSubsystem#setSimPose} pins Catalyst's estimator to the physics pose.
- * </ol>
+ * <p>A first version of this class bridged at the <b>device</b> level instead: each TalonFX and
+ * CANcoder sim state written from maple-sim motors every sub-tick, so Phoenix's real control loops
+ * ran in sim. That is higher fidelity on paper and was a reliability disaster in practice — the
+ * steer loops closed through {@code FusedCANcoder} sim states whose rotor/encoder/offset/inversion
+ * conventions all had to be reproduced exactly, and getting any of them subtly wrong made the loop
+ * <i>marginally stable</i>: some runs drove straight, other runs a module latched 90 degrees off
+ * and the robot pirouetted. Run-to-run nondeterminism in a simulator is worse than lower fidelity.
+ * The mechanism-level bridge has no device sim states to corrupt, so that entire failure class is
+ * gone.
  *
- * <h2>Do not run this alongside Phoenix's sim thread</h2>
+ * <p>The trade: Phoenix's device-side behavior (its exact steer PID, current limits, voltage sag)
+ * is not what is being simulated — maple-sim's module model chases the same targets instead. For
+ * verifying robot <i>logic</i> against field <i>physics</i>, that is the right fidelity.
  *
- * {@code TunerConstants.TunerSwerveDrivetrain} must not also be calling {@code updateSimState()} —
- * both would be writing the same rotor positions every tick and fighting. That sim thread is
- * removed while this class is in use.
+ * <p>{@code disableInternalSim()} is still required: Catalyst's internal Phoenix sim thread would
+ * advance its own kinematic model between our pose pins and fight the physics.
  *
  * <p>Simulation only. Constructing this on a real robot throws.
  */
@@ -66,8 +57,8 @@ public class MapleSimSwerve {
    * Robot mass including bumpers and battery.
    *
    * <p>TODO(5805): a guess, in the normal range for a competition swerve bot. Weigh ours. Mass
-   * drives acceleration and how the robot behaves in a collision, so a bad number makes the physics
-   * plausible-looking but wrong.
+   * drives acceleration and collision behavior, so a bad number makes the physics plausible-looking
+   * but wrong.
    */
   private static final double ROBOT_MASS_LBS = 115.0;
 
@@ -83,9 +74,8 @@ public class MapleSimSwerve {
   private static final double WHEEL_COF = 1.2;
 
   /**
-   * Voltage needed just to overcome friction and start moving. Taken from the same values Tuner X
-   * put in TunerConstants for Phoenix's own sim ({@code kDriveFrictionVoltage} / {@code
-   * kSteerFrictionVoltage}), which are private there, so they are repeated rather than imported.
+   * Sim voltage needed to overcome friction. From the same values Tuner X emitted into
+   * TunerConstants for Phoenix's own sim; private there, so repeated rather than imported.
    */
   private static final double FRICTION_VOLTAGE_DRIVE = 0.2;
 
@@ -94,35 +84,57 @@ public class MapleSimSwerve {
   /**
    * Rotational inertia of a module's steering assembly, in kg·m².
    *
-   * <p>Do <b>not</b> use {@code TunerConstants.FrontLeft.SteerInertia} here. Tuner X emits 0.0005
-   * for that, which is a tuning knob for Phoenix's own simplified sim rather than a physical
-   * measurement — maple-sim's presets all use 0.03, sixty times larger. Feeding Phoenix's number to
-   * a real physics engine makes the steering accelerate ~60x too hard, and with the steer kP of 200
-   * the loop diverges: current runs away to 1e15 A and beyond within a few ticks, the simulated
-   * battery browns out, the drive motors get nothing, and the robot sits there twitching.
-   *
-   * <p>0.03 is maple-sim's value for a comparable COTS module.
+   * <p>Do <b>not</b> use {@code TunerConstants.FrontLeft.SteerInertia}. Tuner X emits 0.0005 there,
+   * a tuning knob for Phoenix's simplified sim, not a physical measurement — maple-sim's presets
+   * use 0.03, sixty times larger. Feeding the Phoenix number to a real physics engine makes the
+   * steering accelerate ~60x too hard and the module control diverge.
    */
   private static final double STEER_MOI_KG_M2 = 0.03;
 
+  /**
+   * maple-sim's name for the 2026 game piece. Getting this wrong is silent — you just get an empty
+   * array and an empty field in AdvantageScope.
+   */
+  private static final String FUEL_TYPE = "Fuel";
+
   private final SwerveDriveSimulation driveSim;
+  private final SelfControlledSwerveDriveSimulation selfSim;
   private final SwerveSubsystem swerve;
+  private final TunerConstants.TunerSwerveDrivetrain drivetrain;
+
+  private final edu.wpi.first.networktables.StructPublisher<Pose2d> truePosePub =
+      edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+          .getTable("Sim")
+          .getStructTopic("TruePose", Pose2d.struct)
+          .publish();
+
+  private final edu.wpi.first.networktables.StructArrayPublisher<edu.wpi.first.math.geometry.Pose3d>
+      fuelPub =
+          edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+              .getTable("Sim")
+              .getStructArrayTopic("Fuel", edu.wpi.first.math.geometry.Pose3d.struct)
+              .publish();
 
   public MapleSimSwerve(SwerveSubsystem swerve, TunerConstants.TunerSwerveDrivetrain drivetrain) {
     if (!edu.wpi.first.wpilibj.RobotBase.isSimulation()) {
       throw new IllegalStateException("MapleSimSwerve is simulation-only");
     }
     this.swerve = swerve;
+    this.drivetrain = drivetrain;
 
-    // Module corner positions, taken from the same constants Phoenix uses, so the two agree.
+    // Catalyst's internal Phoenix sim would advance its own kinematic model between our pose pins
+    // and fight the physics. Stand it down before it ever runs (Catalyst starts it lazily on the
+    // first periodic(), so doing this in our constructor is early enough).
+    swerve.disableInternalSim();
+
+    // Module corner positions from the same constants Phoenix uses, so the two agree.
     Translation2d[] moduleLocations = drivetrain.getModuleLocations();
 
-    // Built from TunerConstants directly rather than a COTS preset. The presets take a gearing
-    // *index* and would quietly disagree with whatever Tuner X actually generated; these are the
-    // real numbers, so the physics matches the drivetrain Phoenix is controlling.
+    // Built from TunerConstants directly rather than a COTS preset: the presets take a gearing
+    // index and would quietly disagree with whatever Tuner X actually generated.
     var m = TunerConstants.FrontLeft;
     var moduleConfig =
-        new org.ironmaple.simulation.drivesims.configs.SwerveModuleSimulationConfig(
+        new SwerveModuleSimulationConfig(
             DCMotor.getKrakenX60Foc(1),
             DCMotor.getFalcon500Foc(1),
             m.DriveMotorGearRatio,
@@ -141,171 +153,55 @@ public class MapleSimSwerve {
             .withGyro(COTS.ofPigeon2())
             .withSwerveModule(moduleConfig);
 
-    driveSim = new SwerveDriveSimulation(config, new Pose2d());
+    driveSim = new SwerveDriveSimulation(config, new Pose2d(2.0, 4.0, new edu.wpi.first.math.geometry.Rotation2d()));
     SimulatedArena.getInstance().addDriveTrainSimulation(driveSim);
-
-    // Per-module constants — each module has its own inversions and, crucially, its own CANcoder
-    // magnet offset. Using FrontLeft's for all four leaves three modules steering to the wrong
-    // angle.
-    var moduleConstants =
-        new com.ctre.phoenix6.swerve.SwerveModuleConstants<?, ?, ?>[] {
-          TunerConstants.FrontLeft,
-          TunerConstants.FrontRight,
-          TunerConstants.BackLeft,
-          TunerConstants.BackRight
-        };
-
-    SwerveModuleSimulation[] modules = driveSim.getModules();
-    for (int i = 0; i < modules.length; i++) {
-      var ctreModule = drivetrain.getModule(i);
-      var mc = moduleConstants[i];
-      modules[i].useDriveMotorController(
-          new TalonFXBridge(ctreModule.getDriveMotor(), mc.DriveMotorInverted, null, 0.0));
-      // The steer motor also carries the CANcoder. Steer closed-loop feedback is FusedCANcoder, so
-      // the CANcoder has to move too — see TalonFXBridge.
-      modules[i].useSteerMotorController(
-          new TalonFXBridge(
-              ctreModule.getSteerMotor(),
-              mc.SteerMotorInverted,
-              ctreModule.getEncoder(),
-              mc.EncoderOffset));
-    }
-
-    gyroSim = driveSim.getGyroSimulation();
-    pigeonSim = drivetrain.getPigeon2().getSimState();
+    selfSim = new SelfControlledSwerveDriveSimulation(driveSim);
   }
-
-  private final GyroSimulation gyroSim;
-  private final com.ctre.phoenix6.sim.Pigeon2SimState pigeonSim;
-
-  /**
-   * maple-sim's name for the 2026 game piece. Getting this wrong is silent — you just get an empty
-   * array and an empty field in AdvantageScope.
-   */
-  private static final String FUEL_TYPE = "Fuel";
-
-  private final edu.wpi.first.networktables.StructPublisher<Pose2d> truePosePub =
-      edu.wpi.first.networktables.NetworkTableInstance.getDefault()
-          .getTable("Sim")
-          .getStructTopic("TruePose", Pose2d.struct)
-          .publish();
-
-  private final edu.wpi.first.networktables.StructArrayPublisher<edu.wpi.first.math.geometry.Pose3d>
-      fuelPub =
-          edu.wpi.first.networktables.NetworkTableInstance.getDefault()
-              .getTable("Sim")
-              .getStructArrayTopic("Fuel", edu.wpi.first.math.geometry.Pose3d.struct)
-              .publish();
 
   /** Call once per {@code simulationPeriodic()}. Steps physics, then syncs Catalyst to it. */
   public void update() {
+    // Feed Phoenix's commanded module targets to maple-sim's self-controlled modules. Targets are
+    // computed request-side (kinematics of the last drive call), so they are valid even though no
+    // device sim states are being written.
+    var targets = drivetrain.getState().ModuleTargets;
+    if (targets != null && targets.length == moduleLocationsCount()) {
+      selfSim.runSwerveStates(targets);
+    }
+
+    selfSim.periodic();
     SimulatedArena.getInstance().simulationPeriodic();
 
-    pigeonSim.setSupplyVoltage(RobotController.getBatteryVoltage());
-    pigeonSim.setRawYaw(gyroSim.getGyroReading().getDegrees());
-    pigeonSim.setAngularVelocityZ(gyroSim.getMeasuredAngularVelocity().in(RadiansPerSecond));
-
-    // Pin Catalyst's estimator to the physics truth. Without this, Catalyst's odometry drifts from
-    // the simulated world on every wheel slip — which is exactly what maple-sim is modelling.
-    swerve.setSimPose(driveSim.getSimulatedDriveTrainPose());
+    // Pin Catalyst's estimator to the physics truth. This also gives field-centric requests their
+    // heading: the drivetrain's operator-perspective math reads the pose we pin here.
+    swerve.setSimPose(selfSim.getActualPoseInSimulationWorld());
 
     publishForAdvantageScope();
   }
 
-  /**
-   * Streams the physics world to NetworkTables so AdvantageScope can draw it. See
-   * docs/SIMULATION.md for which keys to add.
-   */
-  private void publishForAdvantageScope() {
-    truePosePub.set(driveSim.getSimulatedDriveTrainPose());
+  private int moduleLocationsCount() {
+    return drivetrain.getModuleLocations().length;
+  }
 
-    // Every fuel ball currently on the field, as maple-sim sees it. Publishing the array straight
-    // through rather than via SimGamePieces: that class is built for tracking pieces by id, and
-    // here the arena already hands us exactly the Pose3d[] AdvantageScope wants.
+  /** Streams the physics world to NetworkTables so AdvantageScope can draw it. */
+  private void publishForAdvantageScope() {
+    truePosePub.set(selfSim.getActualPoseInSimulationWorld());
     fuelPub.set(SimulatedArena.getInstance().getGamePiecesArrayByType(FUEL_TYPE));
   }
 
   /** The physics robot's true pose — the ground truth a real robot never gets to see. */
   public Pose2d getTruePose() {
-    return driveSim.getSimulatedDriveTrainPose();
+    return selfSim.getActualPoseInSimulationWorld();
+  }
+
+  /** Teleport the physics robot. For test setup, not for robot code. */
+  public void resetPose(Pose2d pose) {
+    selfSim.setSimulationWorldPose(pose);
+    selfSim.resetOdometry(pose);
+    swerve.setSimPose(pose);
   }
 
   /** The physics modules. Exposed for tests and diagnostics. */
   public SwerveModuleSimulation[] getModules() {
     return driveSim.getModules();
-  }
-
-  /** Teleport the physics robot. For test setup, not for robot code. */
-  public void resetPose(Pose2d pose) {
-    driveSim.setSimulationWorldPose(pose);
-  }
-
-  /**
-   * Ties one {@link TalonFX} — and, for steer, its CANcoder — to one maple-sim motor.
-   *
-   * <p>maple-sim calls {@link #updateControlSignal} each physics sub-tick with where the mechanism
-   * actually is. The bridge pushes that into the Phoenix sim states so Phoenix's PID and odometry
-   * see physics-derived sensor values, then returns whatever voltage Phoenix decided to apply so
-   * maple-sim can integrate it forward.
-   *
-   * <p><b>The CANcoder is not optional.</b> The steer loop's feedback source is {@code
-   * FusedCANcoder}, so if only the TalonFX rotor is updated, the CANcoder sits frozen at its
-   * offset, the steer PID (kP = 200) never sees the module turn, winds up to full output, and the
-   * simulated battery browns out — which starves the drive motors and leaves the robot twitching in
-   * place. That failure looks nothing like its cause, so: if it steers, feed the CANcoder.
-   */
-  private static final class TalonFXBridge implements SimulatedMotorController {
-    private final TalonFXSimState simState;
-    private final com.ctre.phoenix6.sim.CANcoderSimState encoderSimState;
-    private final double encoderOffsetRotations;
-
-    private TalonFXBridge(
-        TalonFX motor,
-        boolean inverted,
-        com.ctre.phoenix6.hardware.CANcoder encoder,
-        double encoderOffsetRotations) {
-      this.simState = motor.getSimState();
-      this.encoderOffsetRotations = encoderOffsetRotations;
-      // Phoenix reports rotor position in the motor's own frame; maple-sim works in the
-      // mechanism's. If the motor is inverted, the two disagree by a sign and the module will
-      // fight itself — the wheel drives one way while the encoder insists it went the other.
-      this.simState.Orientation =
-          inverted
-              ? com.ctre.phoenix6.sim.ChassisReference.Clockwise_Positive
-              : com.ctre.phoenix6.sim.ChassisReference.CounterClockwise_Positive;
-
-      this.encoderSimState = encoder == null ? null : encoder.getSimState();
-      if (this.encoderSimState != null) {
-        // The magnet offset is applied on top of whatever raw value is written here, so it has to
-        // be cancelled out or the reported angle is wrong by exactly that offset.
-        this.encoderSimState.Orientation = com.ctre.phoenix6.sim.ChassisReference.CounterClockwise_Positive;
-      }
-    }
-
-    @Override
-    public Voltage updateControlSignal(
-        Angle mechanismAngle,
-        AngularVelocity mechanismVelocity,
-        Angle encoderAngle,
-        AngularVelocity encoderVelocity) {
-      simState.setRawRotorPosition(encoderAngle);
-      simState.setRotorVelocity(encoderVelocity);
-      simState.setSupplyVoltage(RobotController.getBatteryVoltage());
-
-      if (encoderSimState != null) {
-        // mechanismAngle is the module's actual facing, which is what we want Phoenix to read.
-        // But Phoenix reports position = raw + MagnetOffset, so writing the facing straight into
-        // raw makes Phoenix believe the module sits MagnetOffset away from where it is (79.5 deg,
-        // for this robot). It then steers to cancel an error that does not exist and the wheels end
-        // up pointing somewhere else entirely. Subtracting the offset here cancels the one Phoenix
-        // is about to add.
-        encoderSimState.setSupplyVoltage(RobotController.getBatteryVoltage());
-        encoderSimState.setRawPosition(
-            mechanismAngle.minus(edu.wpi.first.units.Units.Rotations.of(encoderOffsetRotations)));
-        encoderSimState.setVelocity(mechanismVelocity);
-      }
-
-      return simState.getMotorVoltageMeasure();
-    }
   }
 }

@@ -120,6 +120,57 @@ class SwerveSimTest {
   }
 
   @Test
+  void fieldCentricDrivesStraightDownfield() throws InterruptedException {
+    simSwerve.resetPose(OPEN_SPACE);
+    Pose2d start = simSwerve.getTruePose();
+
+    for (int i = 0; i < 150; i++) {
+      drive.driveFieldCentric(2.0, 0.0, 0.0);
+      drive.periodic();
+      simSwerve.update();
+      Thread.sleep(20);
+    }
+
+    Pose2d end = simSwerve.getTruePose();
+    assertTrue(
+        end.getX() - start.getX() > 2.0,
+        "field-centric +X should travel downfield; moved " + (end.getX() - start.getX()) + " m");
+    assertTrue(
+        Math.abs(end.getY() - start.getY()) < 0.25,
+        "field-centric +X drifted sideways: y=" + end.getY());
+  }
+
+  @Test
+  void fieldCentricIsFieldCentric_robotFacing90StillTravelsPlusX() throws InterruptedException {
+    // The property that DEFINES field-centric: the commanded +X is the FIELD's +X regardless of
+    // which way the robot faces. Spawn facing 90 deg; the robot must crab sideways in its own
+    // frame and still travel +X on the field. A robot-centric bug here shows up as motion in +Y.
+    simSwerve.resetPose(new Pose2d(OPEN_SPACE.getX(), OPEN_SPACE.getY(), Rotation2d.kCCW_90deg));
+    Pose2d start = simSwerve.getTruePose();
+
+    for (int i = 0; i < 150; i++) {
+      drive.driveFieldCentric(2.0, 0.0, 0.0);
+      drive.periodic();
+      simSwerve.update();
+      Thread.sleep(20);
+    }
+
+    Pose2d end = simSwerve.getTruePose();
+    assertTrue(
+        end.getX() - start.getX() > 2.0,
+        "field +X with robot facing 90 deg should still travel field +X; moved "
+            + (end.getX() - start.getX())
+            + " m");
+    assertTrue(
+        Math.abs(end.getY() - start.getY()) < 0.3,
+        "field +X leaked into field Y (robot-centric behavior?): y drift = "
+            + (end.getY() - start.getY()));
+    assertTrue(
+        Math.abs(end.getRotation().minus(Rotation2d.kCCW_90deg).getDegrees()) < 10.0,
+        "heading should hold ~90 deg while crabbing; ended at " + end.getRotation().getDegrees());
+  }
+
+  @Test
   void catalystOdometryTracksThePhysicsWorld() throws InterruptedException {
     simSwerve.resetPose(OPEN_SPACE);
 
