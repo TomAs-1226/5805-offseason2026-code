@@ -5,8 +5,9 @@ rebuilt on [FrcCatalyst](https://github.com/TomAs-1226/FrcCatalyst) v1.0.0.
 
 ## Status
 
-**Driveable base, on physics.** Swerve drives field-centric inside maple-sim — real mass, wheel
-grip, and field walls — and is covered by tests. No mechanisms yet; see the implementation order in
+**Drives and shoots, in simulation.** Swerve runs on maple-sim physics; all six mechanisms and both
+managers are ported with 581's constants verbatim, and `ShootSequenceSimTest` drives the whole robot
+through home → intake → spin-up → SCORE → hub-window abort. Autos and vision remain; see
 [docs/PORT_SPEC.md](docs/PORT_SPEC.md).
 
 | Step | | |
@@ -15,9 +16,10 @@ grip, and field walls — and is covered by tests. No mechanisms yet; see the im
 | 2 | Driveable base | done (placeholder `TunerConstants`) |
 | 3 | Logging + config plumbing | done |
 | — | maple-sim physics simulation | done (pulled forward) |
-| 1 | Pure functions + unit tests | not started |
-| 4 | Catalyst library changes | not started |
-| 5–20 | Mechanisms, managers, autos | not started |
+| 1 | Pure functions + unit tests | done (FmsUtil, table-driven) |
+| 4 | Catalyst library changes | done (upstream PRs #19, #20) |
+| 5–17 | Mechanisms + managers | done — full shoot sequence verified in sim |
+| 18–20 | Autos, vision, cluster map | not started |
 
 ## Before this drives a real robot
 
