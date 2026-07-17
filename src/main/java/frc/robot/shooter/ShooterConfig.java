@@ -1,0 +1,172 @@
+package frc.robot.shooter;
+
+import frc.lib.catalyst.util.InterpolatingTable;
+
+/**
+ * Tuning constants and lookup tables for the {@link Shooter}.
+ *
+ * <p>Every numeric value here is ported VERBATIM from team581's {@code
+ * frc.robot.shooter.ShooterConfig} (comp-bot, 2026). Where 581 exposed a value through a live NT
+ * tuning surface ({@code DogLog.tunable(...)} or {@code TunableInterpolatingDoubleTreeMap}), this
+ * port ships the tuned value as a plain {@code static final} constant / Catalyst {@link
+ * InterpolatingTable}. The 5805 port ships the numbers, not the tuning plumbing.
+ *
+ * <p>UNITS: every RPM table and every {@code *_RPM} constant is in ROTATIONS PER MINUTE, exactly as
+ * 581 authored them. The {@link Shooter} actuator API is in RPS, so the manager that reads these
+ * tables must convert at the boundary ({@code rpm / 60.0 -> rps}). Distances are meters; time-of-
+ * flight is seconds; feedforward and current limits are amps.
+ *
+ * <p>NOT ported (581 dead/vestigial code, per the shooter spec): {@code GP_DETECT_CURRENT_THRESHOLD},
+ * {@code TEST_VOLTAGE}, {@code TURBO_MODE_FF_CURRENT} (all declared-but-never-read), the MotionMagic
+ * configs (velocity loop never uses them), and the quadratic {@code PolynomialRegression} models
+ * (both {@code REGRESSION_MODEL} feature flags ship FALSE, so the tables are the shipped path —
+ * Catalyst {@link InterpolatingTable#get} clamps to endpoints, which matches 581's
+ * {@code InterpolatingDoubleTreeMap}). The aiming geometry statics ({@code SHOOTER_TO_ROBOT},
+ * {@code calculateAimingAngle}, {@code getShooterPose}, {@code getShooterSpeeds}) are the aiming
+ * task's concern and depend on {@code com.team581.math.MathHelpers}; Catalyst supplies {@code
+ * AimingSolver} for that path, so they are intentionally absent here.
+ */
+public final class ShooterConfig {
+  private ShooterConfig() {}
+
+  // ===========================================================================
+  // Closed-loop gains — 581 ShooterConfig.TOP_RIGHT_MOTOR_CONFIG Slot0
+  // ===========================================================================
+  // Torque-current FOC units (NOT voltage): kP is amps per rps of error, kS is
+  // amps, kV is amps per rps. In 581 the three OTHER motors carry kP=0/kV=0
+  // because they are Phoenix Followers and their gains are inert; in this port
+  // there is exactly one closed loop (the CAN 26 leader), so only these gains
+  // exist at all.
+  public static final double KP = 14.0;
+  public static final double KS = 6.4;
+  public static final double KV = 0.13;
+
+  // ===========================================================================
+  // Current limits — 581 ShooterConfig.createMotorConfig()
+  // ===========================================================================
+  /**
+   * Baseline supply current limit (A). 581 overrides this at runtime per PowerManager state (50 A
+   * scoring / 35 A feeding / 30 A turbo); this is only the build-time floor.
+   */
+  public static final double SUPPLY_CURRENT_LIMIT = 25.0;
+
+  public static final double STATOR_CURRENT_LIMIT = 150.0;
+
+  /** Peak torque current for the FOC velocity request (A) — 581 TorqueCurrentConfigs. */
+  public static final double PEAK_FORWARD_TORQUE_CURRENT = 200.0;
+
+  public static final double PEAK_REVERSE_TORQUE_CURRENT = -200.0;
+
+  // ===========================================================================
+  // atGoal tolerances (RPM) and debounce — 581 ShooterConfig
+  // ===========================================================================
+  /** PREPARE_SCORE tolerance: tight, gates entry into SCORE. */
+  public static final double RPM_TOLERANCE = 50.0;
+
+  /** SCORE tolerance: loose, so a ball knocking RPM down mid-shot does not cancel the shot. */
+  public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 300.0;
+
+  /** PREPARE_FEED and FEED tolerance (feeding is accuracy-insensitive). */
+  public static final double RPM_TOLERANCE_FEEDING = 500.0;
+
+  /**
+   * atGoal debounce window (s), applied falling-edge, sized for a 15 balls-per-second cadence so a
+   * momentary RPM dip from a ball passing through does not read as "not at goal" (581).
+   */
+  public static final double AT_GOAL_DEBOUNCE_SECONDS = 1.0 / 15.0;
+
+  // ===========================================================================
+  // Setpoint constants (RPM) — 581 ShooterConfig
+  // ===========================================================================
+  /** Warm-idle speed. 581's IDLE state spins the wheels at this rather than stopping them. */
+  public static final double IDLE_RPM = 750.0;
+
+  /** DS pit-mode override applied to BOTH shooting and feeding RPM after the distance lookup. */
+  public static final double PIT_FUNCTIONALITY_RPM = 800.0;
+
+  /** Hard clamp applied to both shooting and feeding RPM (581 {@code Math.min(MAX_SAFE_RPM, ...)}). */
+  public static final double MAX_SAFE_RPM = 6000.0;
+
+  // ===========================================================================
+  // Feeder-current feedforward floor gating — 581 Shooter.collectInputs()
+  // ===========================================================================
+  // The base feedforward is always FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD.get(feederCurrentAmps).
+  // In SCORE / FEED ONLY, the manager raises a time-limited FLOOR over the table for the first
+  // moments after entering the state (seconds measured from the last transition):
+  //
+  //   if (secondsInState <= 0.7 && hopperFull) ff = max(table.get(A), FULL_HOPPER_INITIAL_FF /*20*/)
+  //   else if (secondsInState <= 0.1)          ff = max(table.get(A), LOW_HOPPER_INITIAL_FF  /*15*/)
+  //   else                                     ff = table.get(A)
+  //
+  // In every OTHER state ff = table.get(A) with no floor, and IDLE forces ff = 0.0 (the only state
+  // that zeroes it). Branch ORDER is load-bearing: once past 0.7 s the second branch is also false,
+  // so the value degrades straight to the raw table. This whole block lives in the manager (the
+  // Shooter takes the finished value via setFeedforwardAmps); these constants are its inputs.
+  /** Feedforward floor (A) for the first {@link #FULL_HOPPER_FF_WINDOW_SECONDS} of SCORE/FEED when the hopper is full. */
+  public static final double FULL_HOPPER_INITIAL_FF = 20.0;
+
+  public static final double FULL_HOPPER_FF_WINDOW_SECONDS = 0.7;
+
+  /**
+   * Feedforward floor (A) for the first {@link #LOW_HOPPER_FF_WINDOW_SECONDS} of SCORE/FEED
+   * otherwise. (581's field is spelled {@code LOW_HOPPER_INITIAL_FFF} — three F's, a typo; the value
+   * is ported verbatim, the name is corrected.)
+   */
+  public static final double LOW_HOPPER_INITIAL_FF = 15.0;
+
+  public static final double LOW_HOPPER_FF_WINDOW_SECONDS = 0.1;
+
+  /**
+   * Ball travel time feeder-to-shooter (s). Not used inside the Shooter — RobotManager passes it as
+   * the lookahead to {@code swerve.atGoal(...)} in every score/feed gate. 581 comment: "Calculated
+   * from average of CAPIN logs".
+   */
+  public static final double FEEDER_TO_SHOOTER_TRAVEL_TIME = 0.25;
+
+  // ===========================================================================
+  // Lookup tables — 581 ShooterConfig, entries VERBATIM
+  // ===========================================================================
+  // Catalyst InterpolatingTable is backed by a TreeMap, so add() order does not affect lookups;
+  // 581's source order is preserved below for traceability. get() CLAMPS to the nearest endpoint
+  // outside the table's range (it never extrapolates), matching 581's InterpolatingDoubleTreeMap.
+
+  /**
+   * Feeder average stator current (A) -&gt; shooter torque-current feedforward (A). Note the
+   * deliberate 0..20 A deadband: no feedforward until the feeder is actually loaded by a ball.
+   * Sorted: 0A-&gt;0, 20A-&gt;0, 30A-&gt;15, 50A-&gt;22.
+   */
+  public static final InterpolatingTable FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD =
+      new InterpolatingTable().add(0.0, 0.0).add(50.0, 22.0).add(20.0, 0.0).add(30.0, 15.0);
+
+  /**
+   * Distance (m) -&gt; scoring flywheel RPM. Clamps to the endpoints outside [1.42, 4.92]. Sorted:
+   * 1.42m-&gt;1350, 2.79m-&gt;1560, 3.46m-&gt;1610, 4.92m-&gt;1900.
+   */
+  public static final InterpolatingTable DISTANCE_TO_SCORE_RPM =
+      new InterpolatingTable().add(4.92, 1900.0).add(3.46, 1610.0).add(2.79, 1560.0).add(1.42, 1350.0);
+
+  /**
+   * Distance (m) -&gt; feeding flywheel RPM. Note the flat 2500 RPM plateau from 8.71 m to 13.6 m.
+   */
+  public static final InterpolatingTable DISTANCE_TO_FEEDING_RPM =
+      new InterpolatingTable().add(6.0, 1500.0).add(8.71, 2500.0).add(13.6, 2500.0);
+
+  /**
+   * Distance (m) -&gt; scoring time of flight (s), with 581's source comments. NON-MONOTONIC: TOF
+   * DROPS from 1.233 s at 2.42 m to 1.148 s at 3.54 m — these are measured field values, do not
+   * "smooth" or reorder them.
+   */
+  public static final InterpolatingTable DISTANCE_TO_SCORE_TOF =
+      new InterpolatingTable()
+          .add(1.36, 1.017) // near
+          .add(2.42, 1.233) // tower
+          .add(3.54, 1.148) // trench
+          .add(5.5, 1.348); // corner
+
+  /**
+   * Distance (m) -&gt; feeding time of flight (s), at full 581 precision. Also NON-MONOTONIC (dips
+   * at 8.71 m). Measured values — preserve exactly.
+   */
+  public static final InterpolatingTable DISTANCE_TO_FEED_TOF =
+      new InterpolatingTable().add(6.0, 1.305555556).add(8.71, 1.275555556).add(13.6, 1.530952381);
+}

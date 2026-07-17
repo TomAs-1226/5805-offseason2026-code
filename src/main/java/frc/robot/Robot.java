@@ -58,9 +58,27 @@ public class Robot extends TimedRobot {
     // run even though this port is not command-based overall.
     CommandScheduler.getInstance().run();
 
+    // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
+    // tick. Runs after the scheduler so manager decisions land last within a loop.
+    robotContainer.periodicManagers();
+
     if (UNSAFE_TO_DRIVE) {
       // Runs after the scheduler, so it overrides whatever the drive command just requested.
       robotContainer.drive.setBrake();
+    }
+  }
+
+  private boolean hasArmedHoming = false;
+
+  /**
+   * Arms the hood and deploy homing sequences the first time the robot is enabled. Both mechanisms
+   * refuse position requests until homed (no absolute encoders — they find zero on a hard stop by
+   * current spike), so this must happen before anything asks them to move.
+   */
+  private void armHomingOnFirstEnable() {
+    if (!hasArmedHoming) {
+      hasArmedHoming = true;
+      robotContainer.armHoming();
     }
   }
 
@@ -72,6 +90,8 @@ public class Robot extends TimedRobot {
 
   @Override
   public void autonomousInit() {
+    armHomingOnFirstEnable();
+
     if (UNSAFE_TO_DRIVE) {
       DriverStation.reportError(GUARD_MESSAGE, false);
       return;
@@ -85,6 +105,8 @@ public class Robot extends TimedRobot {
 
   @Override
   public void teleopInit() {
+    armHomingOnFirstEnable();
+
     if (autonomousCommand != null) {
       autonomousCommand.cancel();
     }

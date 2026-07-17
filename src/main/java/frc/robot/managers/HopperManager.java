@@ -1,0 +1,559 @@
+package frc.robot.managers;
+
+import edu.wpi.first.math.filter.Debouncer;
+import edu.wpi.first.math.filter.Debouncer.DebounceType;
+import edu.wpi.first.wpilibj.RobotBase;
+import edu.wpi.first.wpilibj.Timer;
+import frc.lib.catalyst.logging.CatalystLog;
+import frc.robot.conveyor.Conveyor;
+import frc.robot.deploy.Deploy;
+import frc.robot.feeder.Feeder;
+import frc.robot.intake.Intake;
+import java.util.function.BooleanSupplier;
+
+/**
+ * The fuel-path coordinator: deploy + intake + conveyor + feeder, ported from team581's {@code
+ * frc.robot.robot_manager.hopper_manager.HopperManager} (comp-bot, 2026).
+ *
+ * <p>This is a <b>plain class</b>, not a WPILib subsystem and not command-based: {@link #periodic()}
+ * is called every loop from {@code Robot.robotPeriodic()} and drives everything. It replicates 581's
+ * {@code StateMachineSubsystem} contract by hand — {@code collectInputs()} then {@code
+ * getNextState()} then {@code whileInState()} each loop, with {@link #setStateFromRequest} firing
+ * {@code afterTransition} exactly once on a real state change (a self-request is a no-op, so
+ * afterTransition never re-fires while parked in a state).
+ *
+ * <p><b>Reduced hardware surface.</b> 581's HopperManager owned a CANrange (hopper fuel level) and a
+ * DigitalInput (tower sensor) and did all the CANrange configuration, moving-average filtering, and
+ * capacity thresholding inline. Here that hardware wiring lives in {@code RobotContainer}: the
+ * constructor takes two {@link BooleanSupplier}s instead —
+ * <ul>
+ *   <li>{@code hopperFull}: 581's {@code isFull()} (hopper CANrange at HIGH capacity), and
+ *   <li>{@code towerSensor}: the raw "fuel is at the shooter" boolean (already de-polarised for the
+ *       comp/practice bot and gated by {@code USE_TOWER_SENSOR} in the wiring).
+ * </ul>
+ * The 0.25 s falling-edge debounce on the tower sensor is behaviour, not wiring, so it is kept here
+ * (581 {@code towerSensorDebouncer}).
+ *
+ * <p><b>Reduced Deploy surface.</b> 581's Deploy was itself a state machine with named poses
+ * ({@code INTAKE}, {@code STOW}, {@code SCORE_COMPACTION}, ...). The ported {@link Deploy} exposes
+ * only {@code setLengthInches}/{@code idle}/{@code home}, so the poses become explicit length
+ * commands here (see {@link DeployPose}). The one place 581 reads {@code deploy.getState()} — the
+ * "don't yank the deploy back out mid-compaction" interlock on entering SCORE/FEED — is reproduced
+ * by tracking the last pose we commanded in {@link #deployPose}, since this manager is the sole
+ * commander of the deploy's position.
+ */
+public class HopperManager {
+
+  // 581 HopperManagerConfig.HOPPER_COMPACTION_DELAY (tunable, default 0.7 s): how long after
+  // entering SCORE/FEED before the deploy sweeps in to compact the remaining fuel.
+  private static final double HOPPER_COMPACTION_DELAY_SECONDS = 0.7;
+
+  // 581 towerSensorDebouncer = new Debouncer(0.25, kFalling): holds "fuel present" true through a
+  // brief sensor dropout so a passing ball doesn't flicker the reading.
+  private static final double TOWER_SENSOR_DEBOUNCE_SECONDS = 0.25;
+
+  // Reduction of 581's intake.hasBeenIntaking(): the ported roller Intake has no state introspection,
+  // so we treat "have we been intaking for a beat" as a time-in-intaking check. This is the
+  // CANrange-unavailable fallback path in shouldFillBalls() — 581 measured it inside the Intake
+  // subsystem, which was dropped in the reduced roller port.
+  // TODO(5805): recover 581 Intake.hasBeenIntaking()'s exact debounce window and match it here.
+  private static final double INTAKE_FILL_DELAY_SECONDS = 0.5;
+
+  /**
+   * The deploy poses this manager commands, with their 581 lengths (inches). Ported verbatim from
+   * 581 {@code DeployState}; {@link Deploy#setLengthInches} clamps to {@code [5.0, 11.8]}, so {@code
+   * SCORE_COMPACTION}'s placeholder 1.0 lands at the 5.0 floor exactly as it did on 581.
+   */
+  private enum DeployPose {
+    INTAKE(Deploy.MAX_LENGTH_INCHES), // 581 DeployState.INTAKE (MAX_LENGTH = 11.8)
+    STOW(5.0), // 581 DeployState.STOW (raised 1.0 -> 5.0 in commit 84074ccc)
+    SAFE_KICKER_STOW(7.915), // 581 DeployState.SAFE_KICKER_STOW
+    SCORE_COMPACTION_WAITING(Deploy.MAX_LENGTH_INCHES - 3.5), // 581 SCORE_COMPACTION_WAITING (MAX-3.5 = 8.3)
+    SCORE_COMPACTION(1.0), // 581 SCORE_COMPACTION (placeholder 1.0, clamps to the 5.0 floor)
+    FEED_COMPACTION(6.915), // 581 FEED_COMPACTION
+    BEAST_MODE_COMPACTION(5.0); // 581 BEAST_MODE_COMPACTION
+
+    private final double lengthInches;
+
+    DeployPose(double lengthInches) {
+      this.lengthInches = lengthInches;
+    }
+  }
+
+  /** Deploy — public so {@code RobotManager} can read {@code isFullyStowed()} for its shoot gate. */
+  public final Deploy deploy;
+
+  public final Intake intake;
+  public final Conveyor conveyor;
+
+  /** Feeder — public so {@code RobotManager} can read {@code getAverageCurrentAmps()} for the shooter feedforward. */
+  public final Feeder feeder;
+
+  private final BooleanSupplier hopperFull;
+  private final BooleanSupplier towerSensor;
+
+  private final Debouncer towerSensorDebouncer =
+      new Debouncer(TOWER_SENSOR_DEBOUNCE_SECONDS, DebounceType.kFalling);
+  private final Timer intakingTimer = new Timer();
+
+  private HopperManagerState state = HopperManagerState.IDLE_DEPLOYED;
+  private double lastTransitionTimestamp = Timer.getFPGATimestamp();
+
+  // Last deploy pose commanded — stands in for 581's deploy.getState() (see class javadoc).
+  private DeployPose deployPose = DeployPose.INTAKE;
+
+  private boolean towerSensorDebounced = false;
+
+  private boolean driverWantsIntake = false;
+  private boolean driverWantsEject = false;
+  private boolean operatorWantsStow = false;
+  private boolean wantsSafeStow = false;
+
+  // Latched by scoreRequest(shouldBeastMode); drives the SCORE beast-mode branch in whileInState.
+  private boolean shouldBeastMode = false;
+
+  /**
+   * Builds the hopper coordinator.
+   *
+   * @param deploy the extension/compaction mechanism (this class ticks its {@link Deploy#periodic()})
+   * @param intake the front intake rollers
+   * @param conveyor the hopper-to-tower conveyor rollers
+   * @param feeder the tower-to-shooter feeder rollers
+   * @param hopperFull 581 {@code isFull()} — hopper CANrange at HIGH capacity, wired in RobotContainer
+   * @param towerSensor raw "fuel at the shooter" boolean, de-polarised and gated in RobotContainer
+   */
+  public HopperManager(
+      Deploy deploy,
+      Intake intake,
+      Conveyor conveyor,
+      Feeder feeder,
+      BooleanSupplier hopperFull,
+      BooleanSupplier towerSensor) {
+    this.deploy = deploy;
+    this.intake = intake;
+    this.conveyor = conveyor;
+    this.feeder = feeder;
+    this.hopperFull = hopperFull;
+    this.towerSensor = towerSensor;
+    intakingTimer.start();
+  }
+
+  // ==========================================================================================
+  // Per-loop entry point
+  // ==========================================================================================
+
+  /**
+   * Runs one loop of the hopper coordinator: samples inputs, evaluates auto-transitions, applies the
+   * current state's per-loop actuation, and ticks the deploy. Call once per loop from {@code
+   * Robot.robotPeriodic()} — <b>after</b> {@code RobotManager.periodic()}, so the score/feed/idle
+   * request the robot manager issues this loop is acted on this loop rather than next.
+   */
+  public void periodic() {
+    collectInputs();
+    setStateFromRequest(getNextState(state));
+    whileInState(state);
+
+    // The reduced Deploy is a plain class, not a scheduler-driven subsystem, so its homing state
+    // machine and goal re-assertion only advance when we tick it. 581's Deploy was a Subsystem the
+    // framework ticked automatically.
+    deploy.periodic();
+
+    logTelemetry();
+  }
+
+  private void collectInputs() {
+    // 581 read a DigitalInput here (with comp/practice polarity inversion and a USE_TOWER_SENSOR
+    // gate); that wiring now lives in RobotContainer behind the towerSensor supplier. We keep only
+    // the load-bearing 0.25 s falling debounce.
+    towerSensorDebounced = towerSensorDebouncer.calculate(towerSensor.getAsBoolean());
+
+    // Accumulate intaking time for hasBeenIntaking(); reset whenever we are not intaking.
+    if (!isIntakingState()) {
+      intakingTimer.reset();
+    }
+  }
+
+  // ==========================================================================================
+  // State machine core (hand-rolled StateMachineSubsystem contract)
+  // ==========================================================================================
+
+  private void setStateFromRequest(HopperManagerState newState) {
+    // Self-request is a no-op so afterTransition does not re-fire while parked (581 semantics).
+    if (state == newState) {
+      return;
+    }
+    state = newState;
+    lastTransitionTimestamp = Timer.getFPGATimestamp();
+    afterTransition(newState);
+  }
+
+  private HopperManagerState getNextState(HopperManagerState currentState) {
+    // Only the idle/intaking/ejecting family auto-transitions (they resolve to the current idle
+    // intent every loop); every shooting/unjamming/safe-stow state stays until externally requested.
+    return switch (currentState) {
+      case IDLE_DEPLOYED, IDLE_STOWED, INTAKING, EJECTING -> resolveIdleState();
+      default -> currentState;
+    };
+  }
+
+  private void afterTransition(HopperManagerState newState) {
+    switch (newState) {
+      case IDLE_DEPLOYED -> {
+        intake.idle();
+        commandDeploy(DeployPose.INTAKE);
+        smartBallFill();
+      }
+      case IDLE_STOWED -> {
+        commandDeploy(DeployPose.STOW);
+        intake.idle();
+        conveyor.idle();
+        feeder.idle();
+      }
+      case IDLE_SAFE_KICKER_STOW -> {
+        commandDeploy(DeployPose.SAFE_KICKER_STOW);
+        intake.idle();
+        smartBallFill();
+      }
+      case INTAKING -> {
+        commandDeploy(DeployPose.INTAKE);
+        intake.intake();
+        smartIntakeBallFill();
+      }
+      case EJECTING -> {
+        commandDeploy(DeployPose.INTAKE);
+        intake.eject();
+        conveyor.ejectBalls();
+        feeder.idle(); // 581: feeder OFF while ejecting so fuel doesn't climb the tower.
+      }
+      case UNJAMMING -> {
+        commandDeploy(DeployPose.INTAKE);
+        intake.eject(); // intake runs BACKWARD while conveyor + feeder run FORWARD — clears both ways.
+        conveyor.shoot();
+        feeder.shoot();
+      }
+      case SCORE -> {
+        // INTERLOCK (581): don't move the deploy back out to intake if it's already compacting from
+        // a previous shot cycle. 581 checks deploy.getState(); we check our tracked deployPose.
+        if (deployPose != DeployPose.SCORE_COMPACTION
+            && deployPose != DeployPose.SCORE_COMPACTION_WAITING) {
+          commandDeploy(DeployPose.INTAKE);
+        }
+        intake.shoot();
+        conveyor.initialShot();
+        feeder.shoot();
+      }
+      case SCORE_AND_INTAKE -> {
+        commandDeploy(DeployPose.INTAKE);
+        intake.intake();
+        conveyor.shoot();
+        feeder.shoot();
+      }
+      case FEED -> {
+        // INTERLOCK (581): same as SCORE, guarding the feed compaction pose.
+        if (deployPose != DeployPose.FEED_COMPACTION) {
+          commandDeploy(DeployPose.INTAKE);
+        }
+        intake.shoot();
+        conveyor.initialShot();
+        feeder.shoot();
+      }
+      case FEED_AND_INTAKE -> {
+        commandDeploy(DeployPose.INTAKE);
+        intake.intake();
+        conveyor.shoot();
+        feeder.shoot();
+      }
+    }
+  }
+
+  private void whileInState(HopperManagerState currentState) {
+    if (currentState.canBallFill) {
+      if (currentState == HopperManagerState.INTAKING) {
+        smartIntakeBallFill();
+      } else {
+        smartBallFill();
+      }
+    }
+
+    switch (currentState) {
+      case SCORE -> {
+        if (shouldBeastMode) {
+          // Beast mode skips the compaction delay and uses a dedicated deploy motion.
+          commandDeploy(DeployPose.BEAST_MODE_COMPACTION);
+          intake.shoot();
+          conveyor.shoot();
+        } else if (timeout(HOPPER_COMPACTION_DELAY_SECONDS)) {
+          // 0.7 s after entering SCORE: sweep the deploy in to compact remaining fuel, intake off.
+          commandDeploy(DeployPose.SCORE_COMPACTION);
+          intake.idle();
+          conveyor.shoot();
+        } else {
+          commandDeploy(DeployPose.SCORE_COMPACTION_WAITING);
+        }
+      }
+      case IDLE_STOWED -> {
+        // 581 re-issues the full stow every loop as a latching guard.
+        commandDeploy(DeployPose.STOW);
+        intake.idle();
+        conveyor.idle();
+        feeder.idle();
+      }
+      case FEED -> {
+        if (timeout(HOPPER_COMPACTION_DELAY_SECONDS)) {
+          commandDeploy(DeployPose.FEED_COMPACTION);
+          intake.idle();
+          conveyor.shoot();
+        }
+        // 581 has no else branch here (no beast-mode feed and no explicit wait pose) — kept verbatim.
+      }
+      default -> {}
+    }
+  }
+
+  // ==========================================================================================
+  // Ball-fill logic + the deploy-stowed interlock
+  // ==========================================================================================
+
+  /**
+   * The central fuel-path interlock. Decides whether fuel is creeped up into the tower.
+   *
+   * <p>581's recent commits added the deploy guard: <b>never run the conveyor or feeder while the
+   * deploy is retracted</b> — creeping fuel up with the deploy in jams the mechanism. 581 checks
+   * {@code deploy.isFullyExtended()}; the reduced Deploy API exposes only {@code isFullyStowed()}, so
+   * this port gates on "not stowed" instead (a documented relaxation — it permits filling while the
+   * deploy is mid-travel, which 581 did not).
+   */
+  private boolean shouldFillBalls() {
+    if (towerSensorDebounced) {
+      // The tower sensor shows we're already holding fuel at the shooter, so we can't fill more.
+      return false;
+    }
+    // INTERLOCK: never creep fuel up while the deploy is stowed.
+    if (deploy.isFullyStowed()) {
+      return false;
+    }
+    // 581 started filling once the hopper CANrange reached MEDIUM capacity. The reduced API supplies
+    // only a single hopperFull (HIGH) boolean, so we fill once the hopper reports full OR once we've
+    // been intaking a beat — 581's own CANrange-unavailable fallback (intake.hasBeenIntaking()).
+    return hopperFull.getAsBoolean() || hasBeenIntaking();
+  }
+
+  /** 581 smartBallFillRequest(): fill both rollers if allowed, else idle both. */
+  private void smartBallFill() {
+    if (shouldFillBalls()) {
+      conveyor.ballFilling();
+      feeder.ballFilling();
+    } else {
+      conveyor.idle();
+      feeder.idle();
+    }
+  }
+
+  /**
+   * 581 smartIntakeBallFillRequest(): fill if allowed; else if the tower already holds fuel, idle;
+   * otherwise run the intake-assist churn (conveyor forward at low volts, feeder <b>backward</b> to
+   * hold fuel below the tower sensor).
+   */
+  private void smartIntakeBallFill() {
+    if (shouldFillBalls()) {
+      conveyor.ballFilling();
+      feeder.ballFilling();
+    } else if (towerSensorDebounced) {
+      conveyor.idle();
+      feeder.idle();
+    } else {
+      conveyor.intakeAssist(); // 581 conveyor.intakeRequest() (INTAKE state, ";TBD" 2 V)
+      feeder.intaking(); // 581 feeder.intakeRequest() (INTAKING state, -1 V backward)
+    }
+  }
+
+  // ==========================================================================================
+  // State resolution ladders (581)
+  // ==========================================================================================
+
+  private HopperManagerState resolveIdleState() {
+    if (driverWantsEject) {
+      return HopperManagerState.EJECTING;
+    }
+    if (driverWantsIntake) {
+      return HopperManagerState.INTAKING;
+    }
+    if (operatorWantsStow) {
+      return HopperManagerState.IDLE_STOWED;
+    }
+    if (wantsSafeStow) {
+      return HopperManagerState.IDLE_SAFE_KICKER_STOW;
+    }
+    return HopperManagerState.IDLE_DEPLOYED;
+  }
+
+  private HopperManagerState resolveScoreState() {
+    // Eject outranks everything, even an active shot (581).
+    if (driverWantsEject) {
+      return HopperManagerState.EJECTING;
+    }
+    if (driverWantsIntake) {
+      return HopperManagerState.SCORE_AND_INTAKE;
+    }
+    return HopperManagerState.SCORE;
+  }
+
+  private HopperManagerState resolveFeedState() {
+    if (driverWantsEject) {
+      return HopperManagerState.EJECTING;
+    }
+    if (driverWantsIntake) {
+      return HopperManagerState.FEED_AND_INTAKE;
+    }
+    return HopperManagerState.FEED;
+  }
+
+  // ==========================================================================================
+  // Public request API (called by RobotManager and by driver bindings)
+  // ==========================================================================================
+
+  /**
+   * Requests a scoring feed. Eject/intake overrides are resolved into the concrete state.
+   *
+   * @param shouldBeastMode true to skip the compaction delay and use the beast-mode deploy sweep
+   */
+  public void scoreRequest(boolean shouldBeastMode) {
+    this.shouldBeastMode = shouldBeastMode;
+    setStateFromRequest(resolveScoreState());
+  }
+
+  /** Requests a scoring feed with beast mode off. */
+  public void scoreRequest() {
+    scoreRequest(false);
+  }
+
+  /** Requests a lob/feed. */
+  public void feedRequest() {
+    setStateFromRequest(resolveFeedState());
+  }
+
+  /** Returns the hopper to its resolved idle intent (deployed / stowed / safe-stow). */
+  public void idleRequest() {
+    setStateFromRequest(resolveIdleState());
+  }
+
+  /** Requests the two-way jam clear. */
+  public void unjamRequest() {
+    setStateFromRequest(HopperManagerState.UNJAMMING);
+  }
+
+  /** Starts current-homing the deploy. One call kicks it off; {@link Deploy#periodic()} finishes it. */
+  public void homeDeployRequest() {
+    deploy.home();
+    deployPose = DeployPose.INTAKE; // 581 homing always ends at full extension.
+  }
+
+  /** Sets whether the driver is holding eject. Eject outranks intake, stow, and active shots. */
+  public void setDriverWantsEject(boolean wantsEject) {
+    driverWantsEject = wantsEject;
+  }
+
+  /**
+   * Sets whether the driver wants to intake. Side effect (581): always clears the safe-stow request
+   * first, so asking to intake cancels a pending safe stow.
+   */
+  public void setDriverWantsIntake(boolean wantsIntake) {
+    wantsSafeStow = false;
+    driverWantsIntake = wantsIntake;
+  }
+
+  /** Sets whether the operator wants a full stow. */
+  public void setOperatorWantsStow(boolean wantsStow) {
+    operatorWantsStow = wantsStow;
+  }
+
+  /** Sets whether a kicker-clearing safe stow is wanted. */
+  public void setWantsSafeStow(boolean wantsSafeStow) {
+    this.wantsSafeStow = wantsSafeStow;
+  }
+
+  // ==========================================================================================
+  // Queries consumed by RobotManager
+  // ==========================================================================================
+
+  /**
+   * 581 {@code isFull()}: the hopper is at HIGH capacity. Delegates to the injected supplier, which
+   * carries 581's sim/real + CANrange logic in the RobotContainer wiring.
+   */
+  public boolean isFull() {
+    return hopperFull.getAsBoolean();
+  }
+
+  /**
+   * 581 {@code isIntaking()} (was {@code intake.getState() == INTAKE}). The reduced Intake has no
+   * state introspection, so we report it from the hopper states that command {@code intake.intake()}.
+   */
+  public boolean isIntaking() {
+    return isIntakingState();
+  }
+
+  /**
+   * 581 {@code isShooting()}. 581 defect, kept deliberately: the early return yields {@code true}
+   * when we are NOT in a shooting state, which reads inverted — but callers depend on it, so it is
+   * preserved verbatim. Only inside a real shooting state does it fall through to the strict check.
+   */
+  public boolean isShooting() {
+    if (state != HopperManagerState.SCORE
+        && state != HopperManagerState.SCORE_AND_INTAKE
+        && state != HopperManagerState.FEED
+        && state != HopperManagerState.FEED_AND_INTAKE) {
+      // You need to actually be in a shooting state.
+      return true;
+    }
+    return isShootingStrict();
+  }
+
+  private boolean isShootingStrict() {
+    if (RobotBase.isSimulation()) {
+      return !timeout(1.5);
+    }
+    return towerSensorDebounced;
+  }
+
+  /** The current coordinator state, for telemetry and tests. */
+  public HopperManagerState getState() {
+    return state;
+  }
+
+  // ==========================================================================================
+  // Helpers
+  // ==========================================================================================
+
+  private boolean isIntakingState() {
+    return state == HopperManagerState.INTAKING
+        || state == HopperManagerState.SCORE_AND_INTAKE
+        || state == HopperManagerState.FEED_AND_INTAKE;
+  }
+
+  private boolean hasBeenIntaking() {
+    return isIntakingState() && intakingTimer.hasElapsed(INTAKE_FILL_DELAY_SECONDS);
+  }
+
+  private void commandDeploy(DeployPose pose) {
+    deployPose = pose;
+    deploy.setLengthInches(pose.lengthInches);
+  }
+
+  private double timeInState() {
+    return Timer.getFPGATimestamp() - lastTransitionTimestamp;
+  }
+
+  private boolean timeout(double seconds) {
+    return timeInState() >= seconds;
+  }
+
+  private void logTelemetry() {
+    CatalystLog.log("HopperManager/State", state.name());
+    CatalystLog.log("HopperManager/DeployPose", deployPose.name());
+    CatalystLog.log("HopperManager/TowerSensorDebounced", towerSensorDebounced);
+    CatalystLog.log("HopperManager/DriverWantsIntake", driverWantsIntake);
+    CatalystLog.log("HopperManager/DriverWantsEject", driverWantsEject);
+    CatalystLog.log("HopperManager/OperatorWantsStow", operatorWantsStow);
+    CatalystLog.log("HopperManager/IsFull", isFull());
+  }
+}

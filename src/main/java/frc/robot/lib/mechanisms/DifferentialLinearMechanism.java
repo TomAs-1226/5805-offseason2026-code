@@ -1,0 +1,425 @@
+package frc.robot.lib.mechanisms;
+
+import com.ctre.phoenix6.BaseStatusSignal;
+import com.ctre.phoenix6.StatusSignal;
+import com.ctre.phoenix6.controls.MotionMagicTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.VoltageOut;
+import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.mechanisms.DifferentialMechanism;
+import edu.wpi.first.math.MathUtil;
+import edu.wpi.first.units.measure.Angle;
+import edu.wpi.first.units.measure.Current;
+import edu.wpi.first.wpilibj.RobotBase;
+
+/**
+ * Generic, reusable linear extension mechanism driven by a CTRE Phoenix&nbsp;6 {@link
+ * DifferentialMechanism} of two opposed {@link TalonFX} motors.
+ *
+ * <p>Catalyst's {@link frc.lib.catalyst.mechanisms.LinearMechanism} assumes a single control axis
+ * (a leader plus plain Phoenix followers). This mechanism instead uses the firmware's two-axis
+ * differential control, which is the right model when two motors are rigidly coupled to the same
+ * carriage but mounted facing opposite directions:
+ *
+ * <ul>
+ *   <li><b>Average axis</b> (Slot&nbsp;0) carries the extension-length setpoint, in the same units
+ *       the motors' {@code SensorToMechanismRatio} produces (fold the drum radius into that ratio so
+ *       positions read directly in inches).
+ *   <li><b>Difference axis</b> (Slot&nbsp;1) is pinned to a fixed hold value (normally {@code 0.0})
+ *       so the two sides cannot drift apart. Any nonzero left/right difference means the mechanism
+ *       has racked/skipped and is binding — that is the failure mode this design exists to catch.
+ *   <li><b>Slot&nbsp;2</b> holds railed desync-recovery gains, applied to the average axis by {@link
+ *       #fixDifferentialDesync(double)} to force the two sides back into sync in-match.
+ * </ul>
+ *
+ * <p>There is no absolute encoder or limit switch. Position is established purely by current-spike
+ * homing against a hardstop, requiring <b>both</b> motors to spike (an AND, never an OR — one side
+ * spiking alone is racking, not the stop). Until homing completes the mechanism is {@code UNHOMED}
+ * and every position command is refused, because an unhomed mechanism has no valid encoder zero.
+ *
+ * <p>This class owns the low-level differential plumbing (control requests, signal refresh, the
+ * homing state machine, the software clamp, and the homed interlock). Robot-specific wiring — CAN
+ * IDs, the {@link com.ctre.phoenix6.configs.TalonFXConfiguration}s (gear ratio, gains, current
+ * limits, Motion Magic), and the choice of when to home or extend — belongs in the wrapper that owns
+ * an instance of this class.
+ */
+public class DifferentialLinearMechanism {
+
+  /** Homing lifecycle. All position commands are refused unless the state is {@link #HOMED}. */
+  public enum HomingState {
+    /** No valid zero yet. Motors held neutral; position commands refused. */
+    UNHOMED,
+    /** Driving into the inner hardstop, waiting for both motors to spike. */
+    HOMING_INWARD,
+    /** Driving into the outer hardstop, waiting for both motors to spike. */
+    HOMING_OUTWARD,
+    /** Zero established. Position commands accepted. */
+    HOMED
+  }
+
+  private final Config config;
+  private final DifferentialMechanism<TalonFX> differentialMechanism;
+  private final TalonFX leaderMotor;
+  private final TalonFX followerMotor;
+
+  // Reused control requests — avoid per-loop allocation. The average-axis Position request is reused
+  // across Slot 0 (normal) and Slot 2 (desync fix); .withSlot(...) selects the slot at call time,
+  // exactly as team581's Deploy does.
+  private final PositionTorqueCurrentFOC positionRequest = new PositionTorqueCurrentFOC(0).withSlot(0);
+  private final MotionMagicTorqueCurrentFOC motionMagicRequest =
+      new MotionMagicTorqueCurrentFOC(0).withSlot(0);
+  private final PositionTorqueCurrentFOC differenceRequest = new PositionTorqueCurrentFOC(0).withSlot(1);
+  private final VoltageOut voltageRequest = new VoltageOut(0).withEnableFOC(false);
+  private final VoltageOut voltageDifferenceRequest = new VoltageOut(0).withEnableFOC(false);
+
+  private final StatusSignal<Angle> leaderPositionSignal;
+  private final StatusSignal<Angle> followerPositionSignal;
+  private final StatusSignal<Angle> averagePositionSignal;
+  private final StatusSignal<Current> leaderStatorCurrentSignal;
+  private final StatusSignal<Current> followerStatorCurrentSignal;
+
+  private HomingState homingState = HomingState.UNHOMED;
+  private double leaderPosition = 0.0;
+  private double followerPosition = 0.0;
+  private double averagePosition = 0.0;
+  private double leaderStatorCurrent = 0.0;
+  private double followerStatorCurrent = 0.0;
+
+  /**
+   * @param differentialMechanism the already-constructed opposed two-motor mechanism (the caller
+   *     owns its CAN IDs, bus, alignment, and per-motor configs)
+   * @param config clamp bounds, tolerance, and homing parameters for this mechanism
+   */
+  public DifferentialLinearMechanism(
+      DifferentialMechanism<TalonFX> differentialMechanism, Config config) {
+    this.differentialMechanism = differentialMechanism;
+    this.config = config;
+    this.leaderMotor = differentialMechanism.getLeader();
+    this.followerMotor = differentialMechanism.getFollower();
+
+    // Prime both average-axis request objects with the firmware before settling to neutral, so the
+    // first real setControl() doesn't stall. Ported from team581's Deploy constructor.
+    differentialMechanism.setControl(
+        positionRequest.withPosition(0), differenceRequest.withPosition(config.differenceHoldPosition));
+    differentialMechanism.setControl(
+        motionMagicRequest.withPosition(0), differenceRequest.withPosition(config.differenceHoldPosition));
+    differentialMechanism.setNeutralOut();
+
+    leaderPositionSignal = leaderMotor.getPosition(false);
+    followerPositionSignal = followerMotor.getPosition(false);
+    averagePositionSignal = differentialMechanism.getAveragePosition(false);
+    leaderStatorCurrentSignal = leaderMotor.getStatorCurrent(false);
+    followerStatorCurrentSignal = followerMotor.getStatorCurrent(false);
+  }
+
+  /**
+   * Refresh inputs and advance the homing state machine. Call once per robot loop <b>before</b>
+   * issuing any command for this loop. While {@link HomingState#UNHOMED} it holds the motors neutral;
+   * while homing it drives into the hardstop and, on a dual current spike, seeds the encoder and
+   * transitions to {@link HomingState#HOMED}. In {@link HomingState#HOMED} it does not command
+   * anything itself — the owner re-asserts the position (or neutral) each loop.
+   */
+  public void periodic() {
+    refreshSignals();
+
+    switch (homingState) {
+      case HOMING_INWARD -> {
+        // Both motors must spike — one side alone means racking, not the stop. In simulation no
+        // current spike is modeled, so seed and complete instantly (mirrors team581's sim path).
+        boolean spiked =
+            leaderStatorCurrent > config.inwardHomingCurrent
+                && followerStatorCurrent > config.inwardHomingCurrent;
+        if (RobotBase.isSimulation() || spiked) {
+          differentialMechanism.setPosition(config.inwardHomingSeed);
+          homingState = HomingState.HOMED;
+        } else {
+          applyHomingVoltage(config.inwardHomingVoltage);
+        }
+      }
+      case HOMING_OUTWARD -> {
+        boolean spiked =
+            leaderStatorCurrent > config.outwardHomingCurrent
+                && followerStatorCurrent > config.outwardHomingCurrent;
+        if (RobotBase.isSimulation() || spiked) {
+          differentialMechanism.setPosition(config.outwardHomingSeed);
+          homingState = HomingState.HOMED;
+        } else {
+          applyHomingVoltage(config.outwardHomingVoltage);
+        }
+      }
+      case UNHOMED -> differentialMechanism.setNeutralOut();
+      case HOMED -> {
+        // Holding is driven by the owner via the command methods below.
+      }
+    }
+  }
+
+  private void refreshSignals() {
+    BaseStatusSignal.refreshAll(
+        leaderPositionSignal,
+        followerPositionSignal,
+        averagePositionSignal,
+        leaderStatorCurrentSignal,
+        followerStatorCurrentSignal);
+    leaderPosition = leaderPositionSignal.getValueAsDouble();
+    followerPosition = followerPositionSignal.getValueAsDouble();
+    leaderStatorCurrent = leaderStatorCurrentSignal.getValueAsDouble();
+    followerStatorCurrent = followerStatorCurrentSignal.getValueAsDouble();
+    if (RobotBase.isSimulation()) {
+      // The firmware's DifferentialAveragePosition isn't reliably computed in sim, so derive it from
+      // the individual motor positions instead (team581 Deploy.collectInputs).
+      averagePosition = (leaderPosition + followerPosition) / 2.0;
+    } else {
+      averagePosition = averagePositionSignal.getValueAsDouble();
+    }
+  }
+
+  private void applyHomingVoltage(double volts) {
+    differentialMechanism.setControl(
+        voltageRequest.withOutput(volts), voltageDifferenceRequest.withOutput(0));
+  }
+
+  // --- Position commands (all refused unless HOMED — the unhomed interlock) ---
+
+  /**
+   * Command the average axis to {@code inches} using plain position control (Slot&nbsp;0), clamped
+   * to the configured range, with the difference axis pinned to its hold value. No-op unless homed.
+   */
+  public void setPosition(double inches) {
+    if (!isHomed()) {
+      return;
+    }
+    differentialMechanism.setControl(
+        positionRequest.withPosition(clamp(inches)).withSlot(0),
+        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+    simArrive(clamp(inches));
+  }
+
+  /**
+   * Simulation-only: report instant arrival at the commanded position. The CTRE differential
+   * hardware has no usable sim model here, so without this the position signals read zero forever
+   * and every atLength()/sequencing gate stalls. TalonFX.setPosition() writes in mechanism units
+   * (inches, given the SensorToMechanismRatio), which sidesteps rotor/offset bookkeeping entirely.
+   * Sim verifies sequencing and interlocks, not the differential control loop — that is hardware's
+   * job.
+   */
+  private void simArrive(double inches) {
+    if (RobotBase.isSimulation() && isHomed()) {
+      leaderMotor.setPosition(inches);
+      followerMotor.setPosition(inches);
+    }
+  }
+
+  /**
+   * Command the average axis to {@code inches} using plain position control (Slot&nbsp;0),
+   * <b>without</b> the software clamp, with the difference axis pinned. Use for setpoints that are
+   * deliberately allowed below the clamp floor. No-op unless homed.
+   */
+  public void setPositionUnclamped(double inches) {
+    if (!isHomed()) {
+      return;
+    }
+    differentialMechanism.setControl(
+        positionRequest.withPosition(inches).withSlot(0),
+        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+    if (RobotBase.isSimulation() && isHomed()) {
+      leaderMotor.setPosition(inches);
+      followerMotor.setPosition(inches);
+    }
+  }
+
+  /**
+   * Command the average axis to {@code inches} using Motion Magic (Slot&nbsp;0), clamped, with the
+   * difference axis pinned. Use for profiled moves such as a compaction squeeze. No-op unless homed.
+   */
+  public void setMotionMagicPosition(double inches) {
+    if (!isHomed()) {
+      return;
+    }
+    differentialMechanism.setControl(
+        motionMagicRequest.withPosition(clamp(inches)).withSlot(0),
+        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+    simArrive(clamp(inches));
+  }
+
+  /**
+   * Drive the average axis to {@code inches} using the railed Slot&nbsp;2 gains to force the two
+   * sides back into sync after a rack/desync, clamped, with the difference axis pinned. Hold this
+   * every loop while recovering. No-op unless homed.
+   */
+  public void fixDifferentialDesync(double inches) {
+    if (!isHomed()) {
+      return;
+    }
+    differentialMechanism.setControl(
+        positionRequest.withPosition(clamp(inches)).withSlot(2),
+        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+  }
+
+  /** Hold both motors in neutral output (brake or coast per the motor config). Always allowed. */
+  public void neutral() {
+    differentialMechanism.setNeutralOut();
+  }
+
+  // --- Homing ---
+
+  /** Begin homing into the inner hardstop. Allowed from any state (re-homes if already homed). */
+  public void requestHomeInward() {
+    homingState = HomingState.HOMING_INWARD;
+  }
+
+  /** Begin homing into the outer hardstop. Allowed from any state (re-homes if already homed). */
+  public void requestHomeOutward() {
+    homingState = HomingState.HOMING_OUTWARD;
+  }
+
+  // --- Queries ---
+
+  /** Clamp {@code inches} to the configured travel range. */
+  public double clamp(double inches) {
+    return MathUtil.clamp(inches, config.minInches, config.maxInches);
+  }
+
+  /** True once homing has established a valid encoder zero. */
+  public boolean isHomed() {
+    return homingState == HomingState.HOMED;
+  }
+
+  /** The current homing lifecycle state. */
+  public HomingState getHomingState() {
+    return homingState;
+  }
+
+  /**
+   * True when <b>both</b> motors are individually within tolerance of {@code inches}. Checking each
+   * side (not the average) is the sync guard: a racked mechanism whose average happens to be correct
+   * still reports false.
+   */
+  public boolean atLength(double inches) {
+    return MathUtil.isNear(inches, leaderPosition, config.toleranceInches)
+        && MathUtil.isNear(inches, followerPosition, config.toleranceInches);
+  }
+
+  /** The firmware average-axis position, in the mechanism's linear units (inches). */
+  public double getAveragePosition() {
+    return averagePosition;
+  }
+
+  /** The leader motor's measured position, in inches. */
+  public double getLeaderPosition() {
+    return leaderPosition;
+  }
+
+  /** The follower motor's measured position, in inches. */
+  public double getFollowerPosition() {
+    return followerPosition;
+  }
+
+  /** The leader motor's stator current, in amps. */
+  public double getLeaderStatorCurrent() {
+    return leaderStatorCurrent;
+  }
+
+  /** The follower motor's stator current, in amps. */
+  public double getFollowerStatorCurrent() {
+    return followerStatorCurrent;
+  }
+
+  /** The underlying CTRE mechanism, for advanced or robot-specific use. */
+  public DifferentialMechanism<TalonFX> getDifferentialMechanism() {
+    return differentialMechanism;
+  }
+
+  // ===========================================
+  //                  CONFIG
+  // ===========================================
+
+  /** Clamp bounds, position tolerance, and current-homing parameters for a differential linear axis. */
+  public static class Config {
+    final double minInches;
+    final double maxInches;
+    final double toleranceInches;
+    final double differenceHoldPosition;
+    final double inwardHomingVoltage;
+    final double inwardHomingCurrent;
+    final double inwardHomingSeed;
+    final double outwardHomingVoltage;
+    final double outwardHomingCurrent;
+    final double outwardHomingSeed;
+
+    private Config(Builder b) {
+      this.minInches = b.minInches;
+      this.maxInches = b.maxInches;
+      this.toleranceInches = b.toleranceInches;
+      this.differenceHoldPosition = b.differenceHoldPosition;
+      this.inwardHomingVoltage = b.inwardHomingVoltage;
+      this.inwardHomingCurrent = b.inwardHomingCurrent;
+      this.inwardHomingSeed = b.inwardHomingSeed;
+      this.outwardHomingVoltage = b.outwardHomingVoltage;
+      this.outwardHomingCurrent = b.outwardHomingCurrent;
+      this.outwardHomingSeed = b.outwardHomingSeed;
+    }
+
+    public static Builder builder() {
+      return new Builder();
+    }
+
+    public static class Builder {
+      private double minInches = 0.0;
+      private double maxInches = 1.0;
+      private double toleranceInches = 0.25;
+      private double differenceHoldPosition = 0.0;
+      private double inwardHomingVoltage = -2.0;
+      private double inwardHomingCurrent = 20.0;
+      private double inwardHomingSeed = 0.0;
+      private double outwardHomingVoltage = 4.0;
+      private double outwardHomingCurrent = 35.0;
+      private double outwardHomingSeed = 0.0;
+
+      /** Software clamp range for the average (length) axis, in inches. */
+      public Builder range(double minInches, double maxInches) {
+        this.minInches = minInches;
+        this.maxInches = maxInches;
+        return this;
+      }
+
+      /** Per-motor position tolerance for {@link DifferentialLinearMechanism#atLength(double)}, in inches. */
+      public Builder tolerance(double inches) {
+        this.toleranceInches = inches;
+        return this;
+      }
+
+      /** The value the difference axis is pinned to (normally {@code 0.0} — keep the sides synced). */
+      public Builder differenceHold(double inches) {
+        this.differenceHoldPosition = inches;
+        return this;
+      }
+
+      /**
+       * Inward (retract) homing: drive at {@code volts} until <b>both</b> stator currents exceed
+       * {@code currentThresholdAmps}, then seed the encoder to {@code seedInches}.
+       */
+      public Builder inwardHoming(double volts, double currentThresholdAmps, double seedInches) {
+        this.inwardHomingVoltage = volts;
+        this.inwardHomingCurrent = currentThresholdAmps;
+        this.inwardHomingSeed = seedInches;
+        return this;
+      }
+
+      /**
+       * Outward (extend) homing: drive at {@code volts} until <b>both</b> stator currents exceed
+       * {@code currentThresholdAmps}, then seed the encoder to {@code seedInches}.
+       */
+      public Builder outwardHoming(double volts, double currentThresholdAmps, double seedInches) {
+        this.outwardHomingVoltage = volts;
+        this.outwardHomingCurrent = currentThresholdAmps;
+        this.outwardHomingSeed = seedInches;
+        return this;
+      }
+
+      public Config build() {
+        return new Config(this);
+      }
+    }
+  }
+}
