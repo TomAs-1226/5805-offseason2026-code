@@ -16,6 +16,7 @@ import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import edu.wpi.first.wpilibj.DriverStation;
+import frc.lib.catalyst.logging.CatalystLog;
 import frc.robot.Constants;
 import frc.robot.config.RobotKind;
 import frc.robot.lib.mechanisms.DifferentialLinearMechanism;
@@ -288,6 +289,20 @@ public class Deploy {
     wasHomed = mechanism.isHomed();
 
     actuate();
+    publish();
+  }
+
+  /**
+   * The deploy's position for dashboards, every loop, the way {@code Hood} publishes its angle. Without
+   * it nothing outside the robot can tell how far the intake is out: {@code HopperManager/DeployPose}
+   * names the pose that was asked for, not where the carriage is. The length means nothing until
+   * {@code Deploy/Homed} is true.
+   */
+  private void publish() {
+    CatalystLog.log("Deploy/LengthInches", getLengthInches());
+    CatalystLog.log("Deploy/GoalInches", goalInches);
+    CatalystLog.log("Deploy/Homed", mechanism.isHomed());
+    CatalystLog.log("Deploy/AtGoal", atGoal());
   }
 
   /**
