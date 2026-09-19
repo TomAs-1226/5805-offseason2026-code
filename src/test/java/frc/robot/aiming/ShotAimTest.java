@@ -110,6 +110,23 @@ class ShotAimTest {
     }
 
     @Test
+    void theTablesAreReadAtTheDistanceFromTheCentreAs581MeasuredThem() {
+        // The CAD's exit, 0.286 m behind the centre: aimed from 3 m, the ball leaves 2.714 m from the hub, but 581's
+        // tables and tolerance are keyed by the centre's 3 m.
+        ShotAim a = aim();
+        double[] readAt = {Double.NaN};
+        a.setTimeOfFlight(d -> {
+            readAt[0] = d;
+            return 1.2;
+        });
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        stand(a, HUB_X + 3.0, HUB_Y, 0.0, 60);
+        assertEquals(3.0, a.distanceM(), 1e-9);
+        assertEquals(3.0, readAt[0], 1e-9);
+        assertEquals(Math.atan2(0.254, 3.0), a.toleranceRad(), 1e-9);
+    }
+
+    @Test
     void safeSpeedNearGoalAngleAndMovingAreThe581HooksAnswers() {
         ShotAim a = aim();
         a.start(ShotAim.Mode.SCORE, 0.0);

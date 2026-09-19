@@ -91,9 +91,14 @@ public final class ShotAim {
     /**
      * The time of flight the lead uses: the robot's table ({@code tableTof}, distance to seconds, measured and
      * non-monotonic on this robot) decayed for drag as 581 does. {@code null} aims at the goal itself.
+     *
+     * <p>581 measured its tables by the distance from the robot's centre (its SHOOTER_TO_ROBOT has no translation);
+     * the solve measures from the exit, which, aimed, is on the line to the goal {@code exitBehindM} nearer. The
+     * table is read at the centre's distance so it answers for the distance it was measured at.
      */
     public void setTimeOfFlight(DoubleUnaryOperator tableTof) {
-        tracker.setTimeOfFlight(tableTof == null ? null : d -> effectiveTimeOfFlight(tableTof.applyAsDouble(d)));
+        tracker.setTimeOfFlight(tableTof == null ? null
+                : d -> effectiveTimeOfFlight(tableTof.applyAsDouble(d + exitBehindM)));
     }
 
     /** 581's effective time of flight: the ball keeps less of the robot's velocity the longer it flies. */
@@ -187,7 +192,9 @@ public final class ShotAim {
             toleranceRad = Double.NaN;
             return;
         }
-        distanceM = aim.distanceM();
+        // From the robot's centre to the led goal, as 581 measures the distance its shot tables and tolerance are read
+        // at - not from the exit, which would read every table a hood-pivot's length short.
+        distanceM = Math.hypot(aim.aimX() - x, aim.aimY() - y);
         double tolM = mode == Mode.SCORE ? SCORING_TOLERANCE_M : FEEDING_TOLERANCE_M;
         toleranceRad = Double.isFinite(distanceM) && distanceM > 1e-3 ? Math.atan2(tolM, distanceM) : Double.NaN;
         HeadingTracker.Config c = tracker.config();
@@ -211,7 +218,10 @@ public final class ShotAim {
         return tracker.feedforwardRadps();
     }
 
-    /** The distance the shooter's speed and hood should be set for, m (to the led goal); NaN until aimed. */
+    /**
+     * The distance the shooter's speed and hood should be set for, m: from the robot's centre to the led goal, the
+     * distance 581's tables are keyed by. NaN until aimed.
+     */
     public double distanceM() {
         return distanceM;
     }
