@@ -1,0 +1,156 @@
+package frc.robot.aiming;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+/** Numbers' shot aim: 581's shot model for this robot on V8's heading control. */
+class ShotAimTest {
+
+    private static final double HUB_X = 10.0;
+    private static final double HUB_Y = 4.0;
+    /** Numbers' wheel positions for the tests, m: 581's practice-bot constants, which Numbers' placeholders hold. */
+    private static final double[][] WHEELS = {{0.2794, 0.2985}, {0.2794, -0.2985}, {-0.2794, 0.2985}, {-0.2794, -0.2985}};
+
+    private static ShotAim aim() {
+        return new ShotAim(new AimDriveShaper(new AimDriveShaper.Config(), WHEELS));
+    }
+
+    /** Standing {@code loops} loops at (x, y) with the robot's front at {@code heading}, the driver still. */
+    private static void stand(ShotAim a, double x, double y, double heading, int loops) {
+        for (int i = 0; i < loops; i++) {
+            a.update(i * 0.02, x, y, heading, 0.0, 0.0, 0.0, HUB_X, HUB_Y);
+        }
+    }
+
+    @Test
+    void theShooterFacesBackwardSoTheRobotsFrontPointsAwayFromTheHub() {
+        ShotAim a = aim();
+        a.setExitBehindM(0.0);
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        // Three metres east of the hub, the hub due west: the back faces west, so the front faces east, 0 rad.
+        stand(a, HUB_X + 3.0, HUB_Y, 0.0, 50);
+        assertEquals(0.0, a.robotDirectionRad(), 1e-6);
+        // Due south of it, the front faces south (-pi/2) so the back faces the hub to the north.
+        ShotAim b = aim();
+        b.setExitBehindM(0.0);
+        b.start(ShotAim.Mode.SCORE, 0.0);
+        stand(b, HUB_X, HUB_Y - 3.0, -Math.PI / 2, 50);
+        assertEquals(-Math.PI / 2, b.robotDirectionRad(), 1e-6);
+    }
+
+    @Test
+    void theEffectiveTimeOfFlightIs581sDragDecay() {
+        // (1 - e^(-0.465 * 1.2)) / 0.465 = (1 - e^(-0.558)) / 0.465 = (1 - 0.572353) / 0.465 = 0.919672
+        assertEquals(0.919672, ShotAim.effectiveTimeOfFlight(1.2), 1e-6);
+        // A short flight keeps almost all of it: the first-order term is t itself.
+        assertEquals(0.01, ShotAim.effectiveTimeOfFlight(0.01), 3e-5);
+        assertEquals(0.0, ShotAim.effectiveTimeOfFlight(0.0), 0.0);
+        assertEquals(0.0, ShotAim.effectiveTimeOfFlight(Double.NaN), 0.0);
+    }
+
+    @Test
+    void scoringEasesTheDriverDownTo581sCapAtTenMetresPerSecondSquared() {
+        ShotAim a = aim();
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        // Driving straight at the hub at 4 m/s: closing on it swings nothing, so only the mode's cap acts.
+        double x = HUB_X + 4.0;
+        double firstLoop = 0;
+        for (int i = 0; i < 40; i++) {
+            a.update(i * 0.02, x, HUB_Y, 0.0, 0.0, -4.0, 0.0, HUB_X, HUB_Y);
+            double speed = Math.hypot(a.velocity()[0], a.velocity()[1]);
+            if (i == 1) {
+                firstLoop = speed;
+            }
+            x -= speed * 0.02;
+        }
+        // The cap starts at the top speed (5.24) and falls 0.2 m/s a loop: after the second loop it is 4.84, above
+        // the 4 m/s asked, so the driver still has all of it.
+        assertEquals(4.0, firstLoop, 1e-9);
+        // (5.24 - 1.5) / 10 = 0.374 s: by 0.8 s the cap is 1.5.
+        assertEquals(ShotAim.SCORE_SPEED_CAP_MPS, Math.hypot(a.velocity()[0], a.velocity()[1]), 1e-9);
+        assertEquals(ShotAim.SCORE_SPEED_CAP_MPS, a.capMps(), 1e-9);
+    }
+
+    @Test
+    void theFirstThreeTenthsWithTheSticksMovingAreTheDriverStillDeciding() {
+        ShotAim a = aim();
+        a.start(ShotAim.Mode.FEED, 10.0);
+        a.update(10.0, 5.0, 2.0, 0.0, 0.0, 1.0, 0.0, HUB_X, HUB_Y);
+        assertTrue(a.driverStillDecidingSotm());
+        a.update(10.25, 5.0, 2.0, 0.0, 0.0, 1.0, 0.0, HUB_X, HUB_Y);
+        assertTrue(a.driverStillDecidingSotm(), "0.25 s in");
+        a.update(10.35, 5.0, 2.0, 0.0, 0.0, 1.0, 0.0, HUB_X, HUB_Y);
+        assertFalse(a.driverStillDecidingSotm(), "0.35 s in");
+        ShotAim still = aim();
+        still.start(ShotAim.Mode.FEED, 0.0);
+        still.update(0.0, 5.0, 2.0, 0.0, 0.0, 0.0, 0.0, HUB_X, HUB_Y);
+        assertFalse(still.driverStillDecidingSotm(), "sticks still: nothing to decide");
+    }
+
+    @Test
+    void atGoalWhenTheBackFacesTheHubWithinTheGoalCentricTolerance() {
+        ShotAim a = aim();
+        a.setExitBehindM(0.0);
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        stand(a, HUB_X + 3.0, HUB_Y, 0.0, 60);
+        // 10 in at 3 m is atan2(0.254, 3) = 4.84 degrees either side.
+        assertEquals(Math.atan2(0.254, 3.0), a.toleranceRad(), 1e-9);
+        assertTrue(a.atGoal(0.25), "facing away from the hub, the back on it");
+        ShotAim wrong = aim();
+        wrong.setExitBehindM(0.0);
+        wrong.start(ShotAim.Mode.SCORE, 0.0);
+        // Front toward the hub: the shooter points the wrong way entirely, and holding still it will not get there.
+        for (int i = 0; i < 5; i++) {
+            wrong.update(i * 0.02, HUB_X + 3.0, HUB_Y, Math.PI, 0.0, 0.0, 0.0, HUB_X, HUB_Y);
+        }
+        assertFalse(wrong.atGoal(0.25));
+    }
+
+    @Test
+    void theTablesAreReadAtTheDistanceFromTheCentreAs581MeasuredThem() {
+        // The CAD's exit, 0.286 m behind the centre: aimed from 3 m, the ball leaves 2.714 m from the hub, but 581's
+        // tables and tolerance are keyed by the centre's 3 m.
+        ShotAim a = aim();
+        double[] readAt = {Double.NaN};
+        a.setTimeOfFlight(d -> {
+            readAt[0] = d;
+            return 1.2;
+        });
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        stand(a, HUB_X + 3.0, HUB_Y, 0.0, 60);
+        assertEquals(3.0, a.distanceM(), 1e-9);
+        assertEquals(3.0, readAt[0], 1e-9);
+        assertEquals(Math.atan2(0.254, 3.0), a.toleranceRad(), 1e-9);
+    }
+
+    @Test
+    void safeSpeedNearGoalAngleAndMovingAreThe581HooksAnswers() {
+        ShotAim a = aim();
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        stand(a, HUB_X + 3.0, HUB_Y, 0.0, 60);
+        assertTrue(a.movingBeyondSafeSpeed(2.0), "2 m/s is past scoring's 1.5");
+        assertFalse(a.movingBeyondSafeSpeed(1.0));
+        assertTrue(a.nearGoalAngle(Math.toRadians(30), Math.toRadians(90)));
+        assertFalse(a.nearGoalAngle(Math.toRadians(120), Math.toRadians(90)));
+        assertTrue(ShotAim.isMoving(0.25));
+        assertFalse(ShotAim.isMoving(0.1));
+        a.stop();
+        assertFalse(a.movingBeyondSafeSpeed(9.0), "not aiming, no cap");
+        assertFalse(a.atGoal(0.25));
+    }
+
+    @Test
+    void aLoopWithoutAPoseSendsTheDriversCappedVelocityAndNothingElse() {
+        ShotAim a = aim();
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        stand(a, HUB_X + 3.0, HUB_Y, 0.0, 10);
+        a.update(0.3, Double.NaN, HUB_Y, 0.0, 0.0, 1.0, 0.0, HUB_X, HUB_Y);
+        assertTrue(Double.isNaN(a.distanceM()));
+        assertTrue(Double.isFinite(a.velocity()[0]) && Double.isFinite(a.velocity()[1]));
+        a.update(0.32, HUB_X + 3.0, HUB_Y, 0.0, 0.0, 0.0, 0.0, HUB_X, HUB_Y);
+        assertTrue(Double.isFinite(a.robotDirectionRad()) && Double.isFinite(a.feedforwardRadps()), "back on the next good loop");
+    }
+}

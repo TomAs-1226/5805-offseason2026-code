@@ -151,9 +151,9 @@ public final class ShooterConfig {
   /**
    * Ball travel time feeder-to-shooter (s). Not used inside the Shooter — RobotManager passes it as
    * the lookahead to {@code swerve.atGoal(...)} in every score/feed gate. 581 comment: "Calculated
-   * from average of CAPIN logs".
+   * from average of CAPIN logs": 0.15 s on 581's comp bot of 2026-09-18 (0.25 s in July).
    */
-  public static final double FEEDER_TO_SHOOTER_TRAVEL_TIME = 0.25;
+  public static final double FEEDER_TO_SHOOTER_TRAVEL_TIME = 0.15;
 
   // ===========================================================================
   // Lookup tables — 581 ShooterConfig, entries VERBATIM
@@ -163,12 +163,12 @@ public final class ShooterConfig {
   // outside the table's range (it never extrapolates), matching 581's InterpolatingDoubleTreeMap.
 
   /**
-   * Feeder average stator current (A) -&gt; shooter torque-current feedforward (A). Note the
-   * deliberate 0..20 A deadband: no feedforward until the feeder is actually loaded by a ball.
-   * Sorted: 0A-&gt;0, 20A-&gt;0, 30A-&gt;15, 50A-&gt;22.
+   * Feeder average stator current (A) -&gt; shooter torque-current feedforward (A), as 581's comp
+   * bot had it on 2026-09-18. Sorted: 0A-&gt;0, 20A-&gt;10, 30A-&gt;24, 50A-&gt;27. (July's port had a
+   * 0..20 A deadband and less above it: 20A-&gt;0, 30A-&gt;15, 50A-&gt;22.)
    */
   public static final InterpolatingTable FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD =
-      new InterpolatingTable().add(0.0, 0.0).add(50.0, 22.0).add(20.0, 0.0).add(30.0, 15.0);
+      new InterpolatingTable().add(0.0, 0.0).add(50.0, 27.0).add(20.0, 10.0).add(30.0, 24.0);
 
   /**
    * Distance (m) -&gt; scoring flywheel RPM. Clamps to the endpoints outside [1.42, 4.92]. Sorted:
@@ -178,10 +178,11 @@ public final class ShooterConfig {
       new InterpolatingTable().add(4.92, 1900.0).add(3.46, 1610.0).add(2.79, 1560.0).add(1.42, 1350.0);
 
   /**
-   * Distance (m) -&gt; feeding flywheel RPM. Note the flat 2500 RPM plateau from 8.71 m to 13.6 m.
+   * Distance (m) -&gt; feeding flywheel RPM, as 581's comp bot had it on 2026-09-18: 8.71 m lowered
+   * from July's 2500 RPM to 2300.
    */
   public static final InterpolatingTable DISTANCE_TO_FEEDING_RPM =
-      new InterpolatingTable().add(6.0, 1500.0).add(8.71, 2500.0).add(13.6, 2500.0);
+      new InterpolatingTable().add(6.0, 1500.0).add(8.71, 2300.0).add(13.6, 2500.0);
 
   /**
    * Distance (m) -&gt; scoring time of flight (s), with 581's source comments. NON-MONOTONIC: TOF
