@@ -3,9 +3,12 @@ package frc.robot;
 import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
 import frc.lib.catalyst.sysid.SysIdRoutine;
+import frc.lib.catalyst.util.Preflight;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
+import org.wpilib.driverstation.DriverStation;
 import org.wpilib.framework.OpModeRobot;
+import org.wpilib.system.DataLogManager;
 import org.wpilib.opmode.Autonomous;
 import org.wpilib.opmode.Teleop;
 import org.wpilib.opmode.Utility;
@@ -25,6 +28,16 @@ import org.wpilib.opmode.Utility;
 public class Robot extends OpModeRobot {
 
   static final Numbers ROBOT = new Numbers();
+
+  public Robot() {
+    // A log file on the robot: every NetworkTables value Catalyst and Numbers publish, and the Driver
+    // Station's own state and joysticks, to /home/systemcore/logs (or a USB stick's logs folder).
+    // WpilogSink has already started DataLogManager (see Numbers); this adds the Driver Station.
+    DataLogManager.start();
+    DriverStation.startDataLog(DataLogManager.getLog());
+    // Is this robot fit to enable? Read once, at the laptop, before anyone walks to the field.
+    Preflight.run().printToConsole();
+  }
 
   @Override
   public void robotPeriodic() {
@@ -110,6 +123,14 @@ public class Robot extends OpModeRobot {
       } finally {
         ROBOT.exitBringUp();
       }
+    }
+  }
+
+  @Utility(name = "System check", group = "Bring-up",
+           description = "Devices, battery, cameras, placeholders, then wheels forward")
+  public static class SystemCheckMode extends BringUp {
+    public SystemCheckMode() {
+      super(ROBOT::systemCheck, true, false);
     }
   }
 

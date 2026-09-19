@@ -10,8 +10,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Properties;
+import org.wpilib.hardware.imu.OnboardIMU;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
 
 /**
@@ -289,9 +291,18 @@ public final class Constants {
     public static final String DRIVE_MOTOR = "Kraken X60";
     public static final String STEER_MOTOR = "Kraken X44";
 
-    /** PLACEHOLDER: where the Pigeon sits, metres from robot centre, X forward, Y left. */
-    public static final double PIGEON_X_M = placeholder("Chassis.PIGEON_X_M", 0.0);
-    public static final double PIGEON_Y_M = placeholder("Chassis.PIGEON_Y_M", 0.0);
+    /**
+     * PLACEHOLDER: where the Pigeon and the Systemcore sit, metres from robot centre, X forward, Y
+     * left - for the IMU pair, which compares their accelerations. The CAD export does not place the
+     * electronics.
+     */
+    public static final Translation2d PIGEON_POSITION =
+        placeholder("Chassis.PIGEON_POSITION", new Translation2d(0.0, 0.0));
+    public static final Translation2d SYSTEMCORE_POSITION =
+        placeholder("Chassis.SYSTEMCORE_POSITION", new Translation2d(0.0, 0.0));
+    /** PLACEHOLDER: how the Systemcore is mounted, for its own IMU. */
+    public static final OnboardIMU.MountOrientation SYSTEMCORE_MOUNT =
+        placeholder("Chassis.SYSTEMCORE_MOUNT", OnboardIMU.MountOrientation.FLAT);
     /** PLACEHOLDER: the Pigeon's mount yaw, degrees; 581 mounted theirs at -90. */
     public static final double PIGEON_MOUNT_YAW_DEG = placeholder("Chassis.PIGEON_MOUNT_YAW_DEG", -90.0);
   }

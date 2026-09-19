@@ -1,0 +1,110 @@
+package frc.robot;
+
+import frc.robot.ConsoleManifest.Tunable;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Every live setting Numbers honours, by its NetworkTables key, and the manifest that tells Catalyst
+ * Console about them ({@code /Catalyst/Tunables/.manifest}). Adapted from Catalyst X1's.
+ *
+ * <p>The keys are the ones {@link Numbers} opens its entries on, so the manifest and the code that
+ * reads the values cannot name different topics. Nothing is declared that nothing reads. One live
+ * setting is deliberately not declared: {@code Driver/Curve} is a string (LINEAR, QUADRATIC, CUBIC,
+ * EXPO), and the Console only draws sliders and switches.
+ *
+ * <p>Not here on purpose: the mechanisms' gains and voltages. Those are 581's and stay in code until
+ * someone tunes one deliberately (Catalyst's TunableNumber is switched off at boot, see Numbers).
+ */
+final class NumbersTunables {
+  private NumbersTunables() {}
+
+  static final String DRIVER = "/Catalyst/Numbers/Driver/";
+  static final String RUMBLE = "/Catalyst/Numbers/Rumble/";
+  static final String SETUP = "/Catalyst/Numbers/Setup/";
+
+  // ------------------------------------------------------------------ driver feel
+  /** The translation sticks' deadband, through the DriverProfile. 581's 0.07 by default. */
+  static final String DEADBAND = DRIVER + "Deadband";
+  /** The DriverProfile's cap on the translation sticks, a fraction of top speed. */
+  static final String SPEED_CAP = DRIVER + "SpeedCap";
+  /** Not declared - a string. See the class comment. */
+  static final String CURVE = DRIVER + "Curve";
+
+  // ------------------------------------------------------------------ rumble
+  /** Scales every buzz, 0 to 1. */
+  static final String RUMBLE_STRENGTH = RUMBLE + "Strength";
+
+  /** Every event Numbers buzzes a pad for, each with its own on/off switch. */
+  enum Rumble {
+    SHOOTING("Shooting", "Buzz the driver when the robot starts shooting"),
+    HOPPER_FULL("HopperFull", "Buzz the operator when the hopper reads full"),
+    DRIVE_REFUSED("DriveRefused", "Buzz the driver when the drive guard holds the drivetrain"),
+    BROWNOUT("Brownout", "Buzz both pads when a brownout is predicted"),
+    TIP_RISK("TipRisk", "Buzz the driver when the tipping risk is high"),
+    SAFETY_TRIP("SafetyTrip", "Buzz both pads when the safety watchdog trips");
+
+    private final String leaf;
+    private final String label;
+
+    Rumble(String leaf, String label) {
+      this.leaf = leaf;
+      this.label = label;
+    }
+
+    String key() {
+      return RUMBLE + leaf;
+    }
+
+    String label() {
+      return label;
+    }
+  }
+
+  // ------------------------------------------------------------------ bring-up
+  /** Which CAN id the Find motor mode runs. */
+  static final String FIND_MOTOR_ID = SETUP + "FindMotorId";
+
+  /** The tunable manifest's entries, in the order the Console lists them. */
+  static List<Tunable> all() {
+    List<Tunable> t = new ArrayList<>();
+
+    String feel = "Driver feel";
+    t.add(Tunable.number(DEADBAND, "Stick deadband", feel, 0.0, 0.3, 0.005, null));
+    t.add(Tunable.number(SPEED_CAP, "Speed cap (driving sticks)", feel, 0.2, 1.0, 0.05, null));
+
+    String rumble = "Rumble";
+    t.add(Tunable.number(RUMBLE_STRENGTH, "Strength", rumble, 0.0, 1.0, 0.05, null));
+    for (Rumble r : Rumble.values()) {
+      t.add(Tunable.toggle(r.key(), r.label(), rumble));
+    }
+
+    String bringUp = "Bring-up";
+    t.add(Tunable.number(FIND_MOTOR_ID, "Find motor: CAN id to run (applies when the mode starts)",
+        bringUp, 0, 62, 1, null));
+    return t;
+  }
+
+  /** The manifest as the Console reads it. */
+  static String manifest() {
+    return ConsoleManifest.tunables(all());
+  }
+
+  /**
+   * A live number, made safe: the fallback when it is not a number at all, else clamped. Any
+   * NetworkTables client can write any double to these topics, and a NaN deadband is a stick that
+   * reads NaN.
+   */
+  static double knob(double value, double min, double max, double fallback) {
+    return Double.isFinite(value) ? Math.clamp(value, min, max) : fallback;
+  }
+
+  /**
+   * A rumble pattern's value at the live strength (see ScaledRumble): both clamped to 0-1, and full
+   * strength when the setting is not a number.
+   */
+  static double rumble(double value, double strength) {
+    double v = Double.isFinite(value) ? Math.clamp(value, 0.0, 1.0) : 0.0;
+    return v * knob(strength, 0.0, 1.0, 1.0);
+  }
+}

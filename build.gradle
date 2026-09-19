@@ -184,3 +184,45 @@ wpi.java.configureTestTasks(test)
 tasks.withType(JavaCompile) {
     options.compilerArgs.add '-XDstringConcat=inline'
 }
+
+// Which commit is on the robot. Written from git on every build and compiled in, so the robot can say
+// exactly what it runs (/Catalyst/Numbers/Build/Commit and /Dirty) and tools/preflight.py and tools/deploy.py
+// can check it against this checkout. The file is rewritten only when its text changes, so an unchanged
+// commit does not force a recompile.
+def buildInfoDir = layout.buildDirectory.dir("generated/sources/buildinfo/java/main")
+def writeBuildInfo = tasks.register("writeBuildInfo") {
+    def root = projectDir
+    outputs.dir(buildInfoDir)
+    outputs.upToDateWhen { false }
+    doLast {
+        def git = { List<String> args ->
+            try {
+                def p = new ProcessBuilder(["git"] + args).directory(root).redirectErrorStream(true).start()
+                def out = p.inputStream.text.trim()
+                p.waitFor() == 0 ? out : ""
+            } catch (Exception ignored) {
+                ""
+            }
+        }
+        def commit = git(["rev-parse", "HEAD"]) ?: "unknown"
+        def dirty = !git(["status", "--porcelain", "--untracked-files=no"]).isEmpty()
+        def file = buildInfoDir.get().file("frc/robot/BuildInfo.java").asFile
+        file.parentFile.mkdirs()
+        def text = """package frc.robot;
+
+/** Written by build.gradle's writeBuildInfo from git at build time. Do not edit. */
+public final class BuildInfo {
+    /** The commit this program was built from. */
+    public static final String COMMIT = "${commit}";
+    /** Whether tracked files had uncommitted changes when it was built. */
+    public static final boolean DIRTY = ${dirty};
+
+    private BuildInfo() {}
+}
+"""
+        if (!file.exists() || file.text != text) {
+            file.text = text
+        }
+    }
+}
+sourceSets.main.java.srcDir(writeBuildInfo)

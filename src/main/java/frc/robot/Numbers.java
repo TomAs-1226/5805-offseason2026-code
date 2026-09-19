@@ -13,13 +13,36 @@ import com.ctre.phoenix6.swerve.SwerveRequest;
 import frc.lib.catalyst.command.CatalystCommand;
 import frc.lib.catalyst.command.Commands;
 import frc.lib.catalyst.hardware.CANRegistry;
+import frc.lib.catalyst.hardware.CatalystGyro;
+import frc.lib.catalyst.hardware.DualIMU;
+import frc.lib.catalyst.hardware.SystemCoreIMU;
+import frc.lib.catalyst.identity.RobotIdentity;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.logging.WpilogSink;
+import frc.lib.catalyst.physics.PhysicsCore;
+import frc.lib.catalyst.physics.constraints.PhysicsConstraints;
+import frc.lib.catalyst.physics.model.RobotModel;
+import frc.lib.catalyst.physics.model.StabilityModel;
+import frc.lib.catalyst.physics.observation.PoseObservation;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.lib.catalyst.subsystems.swerve.WheelRadiusCalibration;
+import frc.lib.catalyst.subsystems.vision.VisionConfig;
+import frc.lib.catalyst.subsystems.vision.VisionPoseSink;
+import frc.lib.catalyst.subsystems.vision.VisionSubsystem;
 import frc.lib.catalyst.sysid.SysIdRoutine;
+import frc.lib.catalyst.system.SystemCoreStatus;
 import frc.lib.catalyst.util.AlertManager;
+import frc.lib.catalyst.util.AllianceFlipUtil;
+import frc.lib.catalyst.util.AutoStartCheck;
+import frc.lib.catalyst.util.BrownoutMonitor;
+import frc.lib.catalyst.util.DriverProfile;
+import frc.lib.catalyst.util.HealthMonitor;
+import frc.lib.catalyst.util.LoopMonitor;
+import frc.lib.catalyst.util.RobotSafety;
+import frc.lib.catalyst.util.RumbleEvents;
+import frc.lib.catalyst.util.SystemCheck;
 import frc.lib.catalyst.util.TunableNumber;
+import frc.robot.NumbersTunables.Rumble;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
 import frc.robot.feeder.Feeder;
@@ -30,20 +53,35 @@ import frc.robot.managers.HopperManager;
 import frc.robot.managers.RobotManager;
 import frc.robot.shooter.Shooter;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Coroutine;
 import org.wpilib.command3.Scheduler;
+import org.wpilib.command3.Trigger;
 import org.wpilib.command3.button.CommandNiDsXboxController;
 import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.hardware.discrete.DigitalInput;
+import org.wpilib.hardware.power.PowerDistribution;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.math.linalg.Matrix;
+import org.wpilib.math.linalg.VecBuilder;
+import org.wpilib.math.numbers.N1;
+import org.wpilib.math.numbers.N3;
+import org.wpilib.math.util.MathUtil;
+import org.wpilib.networktables.BooleanEntry;
 import org.wpilib.networktables.DoubleEntry;
 import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.StringEntry;
+import org.wpilib.system.RobotController;
 import org.wpilib.system.Timer;
 
 /**
@@ -55,10 +93,18 @@ import org.wpilib.system.Timer;
  * is reaped when that op mode ends. Bindings are the opposite - {@link #bindControls} is called from
  * the Drive op mode's start, so Commands v3 scopes them to it and they go away with it.
  *
+ * <p>Everything Catalyst 2.x offers that applies to Numbers is wired the way Catalyst X1 wires it:
+ * the spec sheet and device roster (Console's Park view), the CAN plan in CANRegistry and its bus
+ * health, the Pigeon and the Systemcore's own IMU as a pair, Physics Core with its constraints on the
+ * driver's speed, three Limelights through VisionSubsystem, alerts, the auto chooser and its start
+ * check, brownout prediction, driver feel and rumble, health checks, the loop monitor, the safety
+ * watchdog, the pre-drive system check, Systemcore status, and the Console's tunables and controls
+ * manifests.
+ *
  * <p>Seams left for the follow-ups: aiming lands in {@link RobotManager}'s {@code TODO(aiming)}
- * stubs (the pose it needs is {@link #drive}'s); autonomous routines go in {@link NumbersAutos} plus
- * one annotated class in {@link Robot} each; an overdrive mode is one more held binding in {@link
- * #bindControls}.
+ * stubs (the pose it needs is {@link #drive}'s, corrected by {@link #vision}); autonomous routines go
+ * in {@link NumbersAutos} plus one annotated class in {@link Robot} each; an overdrive mode is one
+ * more held binding in {@link #bindControls}.
  */
 public final class Numbers {
 
@@ -89,6 +135,14 @@ public final class Numbers {
   public final Hood hood;
   public final Shooter shooter;
   public final Deploy deploy;
+  /** The Pigeon, through Catalyst: the drivetrain's own Pigeon object is Phoenix's. */
+  public final CatalystGyro pigeon;
+  /** Systemcore's own IMU, paired with the Pigeon for angular acceleration and a cross-check. */
+  public final SystemCoreIMU onboard;
+  public final DualIMU imu;
+  /** Null unless Constants.Power.PDH_PRESENT. */
+  public final PowerDistribution pdh;
+  public final VisionSubsystem vision;
   // Sensors stay here so the managers depend on BooleanSuppliers, not devices. Both are in the
   // wiring plan (Constants): the CANrange on the mechanism bus with everything else it serves, the
   // tower sensor on a Systemcore SmartIO port - 581's DIO 9 does not exist on Systemcore.
@@ -100,6 +154,11 @@ public final class Numbers {
   public final HopperManager hopperManager;
   public final RobotManager robotManager;
   public final NumbersAutos autos;
+  public final AutoStartCheck startCheck;
+  public final PhysicsCore physics;
+  public final PhysicsConstraints constraints;
+  /** The pre-drive system check (the System check mode; Console's pre-match card). */
+  public final SystemCheck checks;
   /** Wheel zeroing, the module map and ratio checks, and coast-while-disabled. */
   final WheelSetup setup;
   /** The Find motor mode. */
@@ -109,7 +168,15 @@ public final class Numbers {
   /** Which id the Find motor mode runs; set it from the laptop before enabling. 581's front-left drive. */
   static final long FIND_MOTOR_ID_DEFAULT = 3;
   private final DoubleEntry findMotorId = NetworkTableInstance.getDefault()
-      .getDoubleTopic("/Catalyst/Numbers/Setup/FindMotorId").getEntry(FIND_MOTOR_ID_DEFAULT);
+      .getDoubleTopic(NumbersTunables.FIND_MOTOR_ID).getEntry(FIND_MOTOR_ID_DEFAULT);
+
+  // ------------------------------------------------------------------ watchers
+  public final LoopMonitor loop = new LoopMonitor();
+  public final BrownoutMonitor brownout;
+  /** What Catalyst Console reads that nothing else publishes - see ConsoleFeeds. */
+  private final ConsoleFeeds feeds;
+  /** A heading standard deviation no filter listens to: vision never moves the heading. */
+  private static final double NO_VISION_HEADING = 1e9;
 
   // ------------------------------------------------------------------ people
   /**
@@ -121,6 +188,29 @@ public final class Numbers {
   final CommandNiDsXboxController driver = new CommandNiDsXboxController(Constants.Controllers.DRIVER);
   final CommandNiDsXboxController operator = new CommandNiDsXboxController(Constants.Controllers.OPERATOR);
 
+  /**
+   * Driver feel, through Catalyst's DriverProfile: the translation sticks' deadband, response curve
+   * and speed cap, live from /Catalyst/Numbers/Driver/. LINEAR at 581's 0.07 drives exactly as 581's
+   * advancedDrive deadband did, so a fresh robot drives like theirs. Rebuilt when a setting changes -
+   * a DriverProfile is immutable.
+   */
+  private volatile DriverProfile profile =
+      buildProfile(Constants.Driving.DEFAULT_CURVE, Constants.Driving.DEADBAND, Constants.Driving.MAX_SPEED);
+  private final StringEntry curveEntry = NetworkTableInstance.getDefault()
+      .getStringTopic(NumbersTunables.CURVE).getEntry(Constants.Driving.DEFAULT_CURVE.name());
+  private final DoubleEntry stickDeadband = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.DEADBAND).getEntry(Constants.Driving.DEADBAND);
+  private final DoubleEntry speedCap = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.SPEED_CAP).getEntry(Constants.Driving.MAX_SPEED);
+  private final DoubleEntry rumbleStrength = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.RUMBLE_STRENGTH).getEntry(1.0);
+  /** One switch per event Numbers buzzes for, all on by default - see buzz. */
+  private final Map<Rumble, BooleanEntry> rumbleOn = rumbleSwitches();
+  /** Both pads' rumble, through Catalyst's RumbleEvents and the live strength. */
+  private final RumbleEvents rumble = new RumbleEvents(
+      new ScaledRumble(Constants.Controllers.DRIVER, this::buzzStrength),
+      new ScaledRumble(Constants.Controllers.OPERATOR, this::buzzStrength));
+
   // ------------------------------------------------------------------ state
   private boolean hasArmedHoming = false;
   /** Set by a bring-up mode: the managers skip their loop and every mechanism is left neutral. */
@@ -130,6 +220,20 @@ public final class Numbers {
   private DriveGuard.Verdict calibrateVerdict;
 
   Numbers() {
+    curveEntry.set(Constants.Driving.DEFAULT_CURVE.name());
+    stickDeadband.set(Constants.Driving.DEADBAND);
+    speedCap.set(Constants.Driving.MAX_SPEED);
+    rumbleStrength.set(1.0);
+    rumbleOn.values().forEach(on -> on.set(true));
+
+    // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
+    // Catalyst motor - adds itself to it (Console's Park view reads it).
+    pdh = Constants.Power.PDH_PRESENT
+        ? new PowerDistribution(Constants.Power.PDH_BUS_INDEX, Constants.Power.PDH_ID,
+            PowerDistribution.ModuleType.REV)
+        : null;
+    publishIdentity();
+
     // The drivetrain claims its CAN ids before Phoenix builds a single device, so a clash with the
     // plan is an exception naming both rather than two devices answering one id.
     drivetrain = NumbersDrivetrain.createDrivetrain();
@@ -140,6 +244,12 @@ public final class Numbers {
     setup = new WheelSetup(drivetrain);
     driveSysId = new SysIdRoutine(new SysIdRoutine.Config(), new SysIdRoutine.Mechanism(
         volts -> drivetrain.setControl(sysIdRequest.withVolts(volts.in(Volts))), null, drive));
+    NumbersChecks.registerHealthChecks(drivetrain);
+
+    // CatalystGyro claims the Pigeon's id itself; the drivetrain plan leaves it out for that reason.
+    pigeon = new CatalystGyro(Constants.Drivetrain.PIGEON, Constants.DRIVETRAIN_BUS);
+    onboard = new SystemCoreIMU(Constants.Chassis.SYSTEMCORE_MOUNT);
+    imu = new DualIMU(pigeon, onboard, Constants.Chassis.PIGEON_POSITION, Constants.Chassis.SYSTEMCORE_POSITION);
 
     intake = new Intake();
     conveyor = new Conveyor();
@@ -165,9 +275,68 @@ public final class Numbers {
             () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
 
+    RobotModel model = RobotModel.builder()
+        .massKg(Constants.Chassis.MASS_KG)
+        .footprintMeters(Constants.Chassis.TRACK_WIDTH_M, Constants.Chassis.WHEELBASE_M)
+        .wheelRadiusMeters(TunerConstants.kWheelRadius.in(Meters))
+        .centerOfMassHeightMeters(Constants.Chassis.CENTER_OF_MASS_HEIGHT_M)
+        .coefficientOfFriction(Constants.Chassis.WHEEL_FRICTION)
+        .momentOfInertiaKgM2(Constants.Chassis.MOI_KG_M2)
+        .build();
+    physics = PhysicsCore.builder()
+        .robotModel(model)
+        .kinematics(drivetrain.getKinematics())
+        .poseSource(drive::getPose)
+        .chassisSpeedsSource(drive::getChassisSpeeds)
+        .moduleStatesSource(drive::getModuleVelocities)
+        .dualIMU(imu)
+        .accelerationSource(() -> pigeon.getAcceleration().orElse(new Translation2d()))
+        .build();
+    // Physics Core computes limits; applying them is this class's decision, in periodic(). The
+    // chassis-only stability model ignores the deploy and the hood moving the centre of mass - a
+    // follow-up can hand it an articulated model once those masses are known.
+    constraints = PhysicsConstraints.builder()
+        .physics(physics)
+        .stability(StabilityModel.ofChassisOnly(model))
+        .maxSpeedMps(drive.getMaxSpeedMPS())
+        .build();
+
+    vision = new VisionSubsystem(visionConfig());
+
     autos = new NumbersAutos(drive);
+    startCheck = autos.startCheck(drive::getPose).tolerances(0.30, 10.0);
+    checks = NumbersChecks.preDrive(this);
+    HealthMonitor.systemCoreChecks();
+    // Without a PDH the monitor still predicts from voltage alone; it just cannot see the load.
+    brownout = BrownoutMonitor.builder()
+        .totalCurrent(pdh != null ? pdh::getTotalCurrent : () -> 0.0)
+        .build();
+    // Two concurrent errors for half a second is a robot that should stop on its own: the drive
+    // stops and the robot manager idles, which stops the shooter and the hopper.
+    RobotSafety.configure(RobotSafety.Config.builder()
+        .maxConcurrentErrors(2)
+        .debounce(0.5)
+        .onTrip(() -> {
+          drive.driveRobotCentric(0, 0, 0);
+          robotManager.idleRequest();
+        })
+        .build());
+    // 581's field is rotationally symmetric, and so are their paths (docs/PORT_SPEC.md).
+    AllianceFlipUtil.configure(Constants.FIELD_LENGTH_M, Constants.FIELD_WIDTH_M,
+        AllianceFlipUtil.Symmetry.ROTATIONAL);
+
     finder = new MotorFinder(drivetrain, allTalons());
     findMotorId.set(FIND_MOTOR_ID_DEFAULT);
+
+    // Which commit this is, compiled in by build.gradle's writeBuildInfo: tools/preflight.py and
+    // tools/deploy.py compare it with the laptop's checkout, so nobody drives yesterday's code.
+    CatalystLog.log("Numbers/Build/Commit", BuildInfo.COMMIT);
+    CatalystLog.log("Numbers/Build/Dirty", BuildInfo.DIRTY);
+    // After the autos: the feeds mirror the auto chooser, which NumbersAutos made. "Auto Selector" is
+    // the key AutoSelector's no-argument constructor publishes under.
+    feeds = new ConsoleFeeds(drive, drivetrain, "Auto Selector");
+    CatalystLog.log("Tunables/.manifest", NumbersTunables.manifest());
+    CatalystLog.log("Controls/.manifest", NumbersControls.manifest());
 
     // maple-sim has no WPILib 2027 build (its only release is compiled against edu.wpi.first), so
     // the drivetrain simulates on Phoenix's own model, stepped by Catalyst's SwerveSubsystem.
@@ -184,12 +353,18 @@ public final class Numbers {
 
   /** Every loop, enabled or not, from Robot.robotPeriodic(). */
   void periodic() {
+    // record() is the loop period, and it is what publishes /Catalyst/Loop/Robot/ - begin() and end()
+    // only time the work between them (Catalyst X1 brackets with those alone, and publishes nothing).
+    loop.record();
+    loop.begin();
     // With no op mode selected nothing runs the command scheduler - no Driver Station, or a pit
     // bench with none selected - so the mechanisms' and the drivetrain's periodics never tick and
     // the robot publishes nothing. Tick it here only then; the moment the Driver Station picks a
-    // mode, that mode owns the scheduler, so nothing is ever ticked twice in a loop.
+    // mode, that mode owns the scheduler, so nothing is ever ticked twice in a loop. The same goes
+    // for Systemcore's own status, which the op mode publishes once a loop.
     if (RobotState.getOpModeId() == 0) {
       Scheduler.getDefault().run();
+      SystemCoreStatus.getInstance().publish();
     }
 
     // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
@@ -202,8 +377,32 @@ public final class Numbers {
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
 
+    physics.update();
+    // The one place the drivetrain's speed multiplier is written: Physics Core's scale (slip,
+    // localisation confidence, tipping). Only ever below 1, and explained beside it.
+    double scale = constraints.speedScale();
+    drive.setSpeedMultiplier(scale);
+    brownout.update();
+    applyDriverFeel();
+    // Stepped after the scheduler has run, as RumbleEvents asks.
+    rumble.update();
+    // CatalystOpMode ticks this too while a mode is selected; the monitor rate-limits itself.
+    HealthMonitor.getInstance().update();
+    if (!RobotState.isEnabled()) {
+      startCheck.update();
+    }
     setup.periodic();
+    feeds.update();
     refreshGuard();
+    CatalystLog.log("Numbers/Speed", drive.getCurrentSpeed());
+    CatalystLog.log("Numbers/SpeedScale", scale);
+    CatalystLog.log("Numbers/PhysicsAdvice", constraints.explain());
+    CatalystLog.log("Numbers/PhysicsCaution", constraints.isCautionAdvised());
+    CatalystLog.log("Numbers/Driver/ActiveCurve", profile.curve().name());
+    // From the controller, not the PDH: the same number, and a PDH that is not on the bus reports a
+    // CAN error every call.
+    CatalystLog.log("Numbers/BatteryVolts", RobotController.getBatteryVoltage());
+    loop.end();
   }
 
   // ---------------------------------------------------------------- match phases
@@ -266,11 +465,70 @@ public final class Numbers {
   /**
    * 581's teleop drive: field-centric, left stick translates, right stick turns, through
    * advancedDrive - the only Catalyst drive command honouring slew, snap and the speed multiplier.
+   * The translation sticks go through the DriverProfile, which owns their deadband, so advancedDrive
+   * applies none of its own; the turn stick keeps the same deadband, linear, as 581's did.
    */
   CatalystCommand teleopDrive() {
     return drive.advancedDrive(
-        () -> -driver.getLeftY(), () -> -driver.getLeftX(), () -> -driver.getRightX(),
+        () -> profile.apply(-driver.getLeftY()),
+        () -> profile.apply(-driver.getLeftX()),
+        () -> MathUtil.applyDeadband(-driver.getRightX(), profile.deadband()),
+        0.0);
+  }
+
+  private static DriverProfile buildProfile(DriverProfile.Curve curve, double deadband, double maxSpeed) {
+    return DriverProfile.builder().deadband(deadband).curve(curve).maxSpeed(maxSpeed).build();
+  }
+
+  /**
+   * The live driver feel, once a loop: rebuild the profile when Driver/Deadband, Driver/SpeedCap or
+   * Driver/Curve has changed. Written from any NetworkTables client, so each is made safe first.
+   */
+  private void applyDriverFeel() {
+    double deadband = NumbersTunables.knob(stickDeadband.get(Constants.Driving.DEADBAND), 0.0, 0.3,
         Constants.Driving.DEADBAND);
+    double cap = NumbersTunables.knob(speedCap.get(Constants.Driving.MAX_SPEED), 0.2, 1.0,
+        Constants.Driving.MAX_SPEED);
+    DriverProfile.Curve curve = parseCurve(curveEntry.get(), profile.curve());
+    DriverProfile current = profile;
+    if (deadband != current.deadband() || cap != current.maxSpeed() || curve != current.curve()) {
+      profile = buildProfile(curve, deadband, cap);
+    }
+  }
+
+  private static DriverProfile.Curve parseCurve(String name, DriverProfile.Curve fallback) {
+    try {
+      return DriverProfile.Curve.valueOf(name.trim().toUpperCase());
+    } catch (RuntimeException e) {
+      return fallback;
+    }
+  }
+
+  // ---------------------------------------------------------------- rumble
+
+  private double buzzStrength() {
+    return rumbleStrength.get(1.0);
+  }
+
+  /** Buzz for {@code event}, unless its switch is off. */
+  private void buzz(Rumble event, RumbleEvents.Pattern pattern, RumbleEvents.Channel channel) {
+    if (rumbleOn.get(event).get(true)) {
+      rumble.fire(pattern, channel);
+    }
+  }
+
+  /** Buzz on each rising edge of {@code trigger}, with the event's switch. */
+  private void buzzOn(Trigger trigger, Rumble event, RumbleEvents.Pattern pattern, RumbleEvents.Channel channel) {
+    trigger.onTrue(Commands.runOnce(() -> buzz(event, pattern, channel)).ignoringDisable(true)
+        .withName("rumble: " + event.label()));
+  }
+
+  private static Map<Rumble, BooleanEntry> rumbleSwitches() {
+    Map<Rumble, BooleanEntry> m = new EnumMap<>(Rumble.class);
+    for (Rumble r : Rumble.values()) {
+      m.put(r, NetworkTableInstance.getDefault().getBooleanTopic(r.key()).getEntry(true));
+    }
+    return m;
   }
 
   /**
@@ -306,6 +564,18 @@ public final class Numbers {
 
     operator.y().onTrue(runOnceIgnoringDisable(robotManager::unjamRequest));
     operator.x().onTrue(runOnceIgnoringDisable(this::armHoming));
+
+    // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.
+    buzzOn(new Trigger(() -> robotManager.getState() == frc.robot.managers.RobotManagerState.SCORE),
+        Rumble.SHOOTING, RumbleEvents.Pattern.DOUBLE_TAP, RumbleEvents.Channel.DRIVER);
+    buzzOn(new Trigger(hopperManager::isFull), Rumble.HOPPER_FULL, RumbleEvents.Pattern.SHORT,
+        RumbleEvents.Channel.OPERATOR);
+    buzzOn(new Trigger(brownout::atRisk), Rumble.BROWNOUT, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.BOTH);
+    buzzOn(constraints.tipRiskHigh(), Rumble.TIP_RISK, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
+    buzzOn(RobotSafety.trippedTrigger(), Rumble.SAFETY_TRIP, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.BOTH);
+    if (!driving) {
+      buzz(Rumble.DRIVE_REFUSED, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
+    }
   }
 
   private static Command runOnceIgnoringDisable(Runnable action) {
@@ -518,6 +788,108 @@ public final class Numbers {
     talons.add(deploy.getMechanism().getDifferentialMechanism().getLeader());
     talons.add(deploy.getMechanism().getDifferentialMechanism().getFollower());
     return talons;
+  }
+
+  // ---------------------------------------------------------------- self-reporting
+
+  /**
+   * The spec sheet: name, code version and build, frame, height, battery. A fact that is still a
+   * placeholder is left off - the sheet cannot tell a guess from a measurement, and Console shows
+   * whatever is on it as fact - so the swerve modules (which carry the ratios) join it once the
+   * ratios are measured, and the bumpers once they are.
+   */
+  private void publishIdentity() {
+    RobotIdentity.Builder identity = RobotIdentity.named(Constants.ROBOT_NAME)
+        .robotCodeVersion(Constants.CODE_VERSION)
+        .robotCodeBuild(BuildInfo.COMMIT + (BuildInfo.DIRTY ? " (dirty)" : ""))
+        .frameMeters(Constants.Chassis.FRAME_LENGTH_IN * 0.0254, Constants.Chassis.FRAME_WIDTH_IN * 0.0254)
+        .heightMeters(Constants.Chassis.HEIGHT_M)
+        .battery(Constants.Chassis.BATTERY);
+    if (!Constants.isPlaceholder("Chassis.BUMPER_THICKNESS_IN")) {
+      identity.bumperThicknessMeters(Constants.Chassis.BUMPER_THICKNESS_IN * 0.0254);
+    }
+    boolean ratiosMeasured = Constants.placeholderEntries().stream()
+        .noneMatch(e -> e.kind() == Placeholders.Kind.DRIVE_CALIBRATION);
+    if (ratiosMeasured) {
+      identity.swerveModules(TunerConstants.FrontLeft, TunerConstants.FrontRight,
+          TunerConstants.BackLeft, TunerConstants.BackRight);
+    }
+    if (pdh != null) {
+      // No channel map: which channel feeds what is wiring nobody has written down yet.
+      identity.power(pdh);
+    }
+    identity.publish();
+  }
+
+  /**
+   * Vision: 581's three tag cameras through VisionSubsystem, MegaTag2 fed from the drivetrain's yaw,
+   * with Catalyst X1's pose sink. The drivetrain fuses every accepted position exactly as Phoenix
+   * would, and Physics Core observes the same pose so its localisation quality reflects vision. The
+   * heading comes from the gyro, never from a tag - a tag seen at a steep angle hands the pose an
+   * arbitrary heading and field-centric forward swings with it (X1, 2026-09-14) - which is 581's
+   * choice too (their vision heading standard deviation is 999).
+   *
+   * <p>The follow-up that finishes vision owns what is not here: 581's hub-tag filtering, their
+   * standard-deviation curve and trust factor, and the ground camera.
+   */
+  private VisionConfig visionConfig() {
+    VisionConfig.Builder config = VisionConfig.builder();
+    for (Constants.Vision.Camera camera : Constants.Vision.ALL) {
+      config.addLimelight(camera.name(), camera.mount());
+    }
+    return config
+        .poseSink(new VisionPoseSink() {
+          @Override
+          public Pose2d getPose() {
+            return drive.getPose();
+          }
+
+          @Override
+          public ChassisVelocities getChassisSpeeds() {
+            return drive.getChassisSpeeds();
+          }
+
+          @Override
+          public void addVisionMeasurement(Pose2d pose, double timestamp, Matrix<N3, N1> stdDevs) {
+            drive.addVisionMeasurement(pose, timestamp,
+                VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
+            physics.observe(PoseObservation.of(pose, timestamp, "vision"));
+          }
+
+          // Seeding and re-anchoring replace the pose outright - heading included only while
+          // disabled. A heading that jumped under a driving robot would swing field-centric forward
+          // under the driver's thumbs; the driver's Start button still resets it.
+          @Override
+          public void resetPose(Pose2d pose, double timestamp) {
+            Pose2d next = RobotState.isEnabled()
+                ? new Pose2d(pose.getTranslation(), drive.getPose().getRotation())
+                : pose;
+            drive.resetPose(next);
+            physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
+          }
+        })
+        .fieldDimensions(Constants.FIELD_LENGTH_M, Constants.FIELD_WIDTH_M)
+        .maxAcceptableDistance(2.0)
+        // 581 drops tag fixes while turning faster than 100 deg/s. Catalyst takes rad/s.
+        .rejectDuringSpin(Math.toRadians(100.0))
+        .cameraHotCelsius(Constants.Vision.CAMERA_HOT_CELSIUS)
+        .build();
+  }
+
+  /**
+   * The System check mode: every device answering, battery up, cameras publishing, no drivetrain
+   * placeholder left, then a second of driving forward with every wheel confirmed moving. It holds the
+   * drivetrain for its whole length, so the drivetrain's idle default cannot interleave with the
+   * drive step. Results under /Catalyst/SystemCheck/, where Console's pre-match card reads them.
+   */
+  CatalystCommand systemCheck() {
+    return Commands.race(checks.run(), drive.run(() -> { }).withName("System check holds the drivetrain"))
+        .withName("System check");
+  }
+
+  /** Whether the hopper CANrange answers, for the system check. */
+  boolean hopperSensorConnected() {
+    return hopperCanRange.isConnected();
   }
 
   // ---------------------------------------------------------------- the drive guard
