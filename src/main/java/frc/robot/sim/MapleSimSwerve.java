@@ -10,7 +10,7 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.system.plant.DCMotor;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
-import frc.robot.generated.TunerConstants;
+import frc.robot.TunerConstants;
 import org.ironmaple.simulation.SimulatedArena;
 import org.ironmaple.simulation.drivesims.COTS;
 import org.ironmaple.simulation.drivesims.SelfControlledSwerveDriveSimulation;

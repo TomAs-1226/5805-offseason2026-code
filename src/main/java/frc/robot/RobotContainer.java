@@ -1,9 +1,10 @@
 package frc.robot;
 
-import com.ctre.phoenix6.CANBus;
-import static org.wpilib.units.Units.MetersPerSecond;
-
 import com.ctre.phoenix6.hardware.CANrange;
+import frc.lib.catalyst.hardware.CANRegistry;
+import frc.lib.catalyst.logging.CatalystLog;
+import frc.lib.catalyst.util.AlertManager;
+import java.util.List;
 import org.wpilib.hardware.discrete.DigitalInput;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.command3.Command;
@@ -12,7 +13,6 @@ import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
 import frc.robot.feeder.Feeder;
-import frc.robot.generated.TunerConstants;
 import frc.robot.hood.Hood;
 import frc.robot.hub.HubActivity;
 import frc.robot.intake.Intake;
@@ -59,23 +59,18 @@ public class RobotContainer {
   public final Deploy deploy = new Deploy();
   public final HubActivity hubActivity = new HubActivity();
 
-  // Sensors stay here so the managers depend on BooleanSuppliers, not devices.
-  // Phoenix 6 alpha dropped the bare-id constructors: every device now names its bus, because
-  // Systemcore has five of them rather than the roboRIO's one. This sensor is not on the CANivore,
-  // so it is on can_s0 - the bus a 2026 project's unnamed devices land on.
-  private final CANrange hopperCanRange =
-      new CANrange(Constants.HOPPER_CANRANGE, CANBus.systemcore(0));
-  private final DigitalInput towerSensor = new DigitalInput(Constants.Dio.TOWER_SENSOR);
+  // Sensors stay here so the managers depend on BooleanSuppliers, not devices. Both are in the
+  // wiring plan (Constants): the CANrange on the mechanism bus with everything else it serves, the
+  // tower sensor on a Systemcore SmartIO port - 581's DIO 9 does not exist on Systemcore.
+  private final CANrange hopperCanRange = newHopperCanRange();
+  private final DigitalInput towerSensor = new DigitalInput(Constants.SmartIo.TOWER_SENSOR);
 
   public final HopperManager hopperManager;
   public final RobotManager robotManager;
 
   public RobotContainer() {
-    var drivetrain = TunerConstants.createDrivetrain();
-    drive =
-        new SwerveSubsystem(
-            drivetrain, TunerConstants.kSpeedAt12Volts.in(MetersPerSecond), null);
-    drive.setHeadingPIDGains(7.5, 0.0, 0.0);
+    var drivetrain = NumbersDrivetrain.createDrivetrain();
+    drive = NumbersDrivetrain.createSubsystem(drivetrain);
 
     // simSwerve = RobotBase.isSimulation() ? new MapleSimSwerve(drive, drivetrain) : null;
     simSwerve = null;   // maple-sim is not available on 2027; see the field's javadoc
@@ -95,6 +90,32 @@ public class RobotContainer {
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
 
     configureBindings();
+    publishPlaceholders();
+  }
+
+  /** The hopper CANrange, claimed in the CAN plan before it exists: Phoenix builds it, not Catalyst. */
+  private static CANrange newHopperCanRange() {
+    CANRegistry.register("HopperCANrange", Constants.Mechanisms.HOPPER_CANRANGE,
+        Constants.MECHANISM_BUS, "CANrange");
+    return new CANrange(Constants.Mechanisms.HOPPER_CANRANGE,
+        Constants.phoenixBus(Constants.MECHANISM_BUS));
+  }
+
+  /**
+   * Every constant still holding a placeholder, under /Catalyst/Numbers/Placeholders, and a warning
+   * while any remain. Stable text on purpose: AlertManager clears by exact message, so the count
+   * lives on its own key.
+   */
+  static void publishPlaceholders() {
+    List<String> names = Constants.placeholders();
+    CatalystLog.log("Numbers/Placeholders", names.toArray(new String[0]));
+    CatalystLog.log("Numbers/PlaceholderCount", (long) names.size());
+    String alert = "Constants still hold placeholder values - see /Catalyst/Numbers/Placeholders";
+    if (names.isEmpty()) {
+      AlertManager.getInstance().clearWarning("Numbers", alert);
+    } else {
+      AlertManager.getInstance().warning("Numbers", alert);
+    }
   }
 
   /** Called from Robot.robotPeriodic() — the imperative, 581-style main loop. */

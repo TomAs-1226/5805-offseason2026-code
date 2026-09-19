@@ -1,95 +1,496 @@
 package frc.robot;
 
+import com.ctre.phoenix6.CANBus;
+import frc.lib.catalyst.hardware.CatalystCANBus;
+import frc.lib.catalyst.util.DriverProfile;
+import frc.robot.Placeholders.Kind;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.List;
+import java.util.Properties;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation3d;
+
 /**
- * Every CAN ID, bus name, DIO port, and controller port on the robot.
+ * Every CAN id, bus, SmartIO port and controller port on Numbers, and everything else about it that
+ * only a tape measure, a scale or the wiring can know.
  *
- * <p>This is the single edit point for hardware. If 5805's offseason robot is a true physical clone
- * of 581's comp bot the IDs carry over unchanged; if anything was wired differently, change it here
- * and nowhere else.
+ * <h2>The CAN plan</h2>
  *
- * <p>The IDs below are transcribed from 581's {@code Hardware.java}. The swerve IDs are duplicated
- * from {@code TunerConstants} rather than referenced, because that file is Tuner X-generated and
- * gets replaced wholesale — they are listed here for documentation only. {@link
- * frc.robot.generated.TunerConstants} remains the source of truth for swerve.
+ * <p>Numbers is not wired yet. The ids below are 581's ({@code Hardware.java} on their comp bot),
+ * kept as the <em>proposed</em> wiring plan: assign each device the id written here and nothing else
+ * in the code changes. Every one is a placeholder until somebody has checked it on the robot with
+ * the Find motor mode (docs/BRING_UP.md); then replace the {@code wiring(...)} or {@code
+ * placeholder(...)} call with the bare number.
+ *
+ * <p>Two buses, one constant each, so moving either is a one-line change:
+ *
+ * <ul>
+ *   <li>{@link #DRIVETRAIN_BUS}: the CANivore, CAN FD. Phoenix swerve needs every module and the
+ *       Pigeon on one bus, and odometry at 250 Hz wants FD. It is the CANivore's <em>name</em>, which
+ *       must match the name it was given when it was configured, or nothing on it constructs.
+ *   <li>{@link #MECHANISM_BUS}: {@code can_s2}, the one Systemcore bus with an SPI controller to itself
+ *       ({@code can_s0/can_s1} and {@code can_s3/can_s4} are pairs that throttle each other). Every
+ *       mechanism, including the intake 581 kept on the roboRIO's bus: Systemcore has no rio bus.
+ * </ul>
+ *
+ * <p>Either can be any bus {@code CatalystCANBus.of} understands: {@code "can_s0"} to {@code
+ * "can_s4"}, or a CANivore's name.
+ *
+ * <h2>Placeholders</h2>
+ *
+ * <p>Every guess is marked, and {@link #placeholders()} lists what is left; the robot publishes the
+ * list under {@code /Catalyst/Numbers/Placeholders} and alerts while it is not empty. What a
+ * placeholder holds back depends on its kind - see {@link Placeholders.Kind} and {@link
+ * DriveGuard}: the robot refuses to drive while any drivetrain id, wheel zero, ratio or wheel
+ * radius is still one.
  */
 public final class Constants {
   private Constants() {}
 
   /**
-   * The CANivore's name, as set on the device itself in Tuner X.
-   *
-   * <p>581 calls theirs "581CANivore". This must match whatever 5805's CANivore is actually named
-   * or every device on the bus fails to construct.
+   * The robot's placeholder registry. Declared before every field that marks one, and it has to be:
+   * static fields initialise in declaration order, and marking into a registry that does not exist
+   * yet is a NullPointerException in the class initialiser - the robot program crash-loops before
+   * it has printed a line. (Found on Catalyst X1 by deploying.)
    */
-  public static final String CANIVORE_BUS_NAME = "5805CANivore";
+  static final Placeholders PLACEHOLDERS = new Placeholders();
 
-  /** Devices on the roboRIO's own CAN bus rather than the CANivore. */
-  public static final class Rio {
-    private Rio() {}
+  /**
+   * Bump this whenever the hardware changes in a way that invalidates a measurement taken on the
+   * robot: modules moved between corners, a module rebuilt, an encoder swapped. Everything in the
+   * stored file was recorded against a revision, and a file from another one is discarded rather
+   * than reused. Offsets are keyed by corner but belong to the module: move a module and its offset
+   * goes with it while the file still says where it used to be, and nothing errors.
+   */
+  public static final int SETUP_REVISION = 1;
 
-    public static final int INTAKE_LEFT_MOTOR = 16;
-    public static final int INTAKE_RIGHT_MOTOR = 17;
+  private static final String REVISION_KEY = "SETUP_REVISION";
+
+  /**
+   * Measurements made on the robot by the setup modes, so they outlive a reboot: a plain properties
+   * file beside the jar, read once when this class loads. Not WPILib Preferences - those live in
+   * NetworkTables, whose persistent file loads on the server thread after this class has already
+   * asked (X1 counted boots to find that out). Same declaration-order rule as the registry.
+   */
+  private static final Properties STORED = loadStored();
+
+  // ------------------------------------------------------------------ the robot itself
+  public static final String ROBOT_NAME = "Numbers";
+  public static final String CODE_VERSION = "0.3.0";
+  public static final int TEAM = 5805;
+  /** What the Systemcore answers on, for the laptop tools; team 5805's 10.TE.AM.2. */
+  public static final String ROBOT_ADDRESS = "10.58.5.2";
+
+  // ------------------------------------------------------------------ CAN buses
+  /**
+   * The CANivore the drivetrain lives on, by the name it was given when it was configured. The
+   * CANivore needs CTRE's IPK package installed through the Systemcore web UI before it appears at
+   * all (docs/BRING_UP.md, step 1).
+   */
+  public static final String DRIVETRAIN_BUS = wiring("DRIVETRAIN_BUS", "5805CANivore");
+
+  /** Every mechanism and the hopper CANrange. See the class comment for why {@code can_s2}. */
+  public static final String MECHANISM_BUS = placeholder("MECHANISM_BUS", "can_s2");
+
+  /** The Phoenix handle for a bus spec, for the Phoenix APIs that take a bus name. */
+  public static CANBus phoenixBus(String spec) {
+    return CatalystCANBus.of(spec).phoenix();
   }
 
-  /** Devices on the CANivore. */
-  public static final class Canivore {
-    private Canivore() {}
+  /** On {@link #DRIVETRAIN_BUS}. 581's ids, as the wiring plan. */
+  public static final class Drivetrain {
+    private Drivetrain() {}
 
-    public static final int PIGEON = 2;
+    public static final int PIGEON = wiring("Drivetrain.PIGEON", 2);
 
-    // Swerve — documentation only; TunerConstants owns these.
-    public static final int FRONT_LEFT_DRIVE_MOTOR = 3;
-    public static final int FRONT_LEFT_STEER_MOTOR = 4;
-    public static final int FRONT_LEFT_ENCODER = 11;
-    public static final int FRONT_RIGHT_DRIVE_MOTOR = 5;
-    public static final int FRONT_RIGHT_STEER_MOTOR = 6;
-    public static final int FRONT_RIGHT_ENCODER = 12;
-    public static final int BACK_LEFT_DRIVE_MOTOR = 7;
-    public static final int BACK_LEFT_STEER_MOTOR = 8;
-    public static final int BACK_LEFT_ENCODER = 13;
-    public static final int BACK_RIGHT_DRIVE_MOTOR = 9;
-    public static final int BACK_RIGHT_STEER_MOTOR = 10;
-    public static final int BACK_RIGHT_ENCODER = 14;
+    public static final int FL_DRIVE = wiring("Drivetrain.FL_DRIVE", 3);
+    public static final int FL_STEER = wiring("Drivetrain.FL_STEER", 4);
+    public static final int FL_ENCODER = wiring("Drivetrain.FL_ENCODER", 11);
+    public static final int FR_DRIVE = wiring("Drivetrain.FR_DRIVE", 5);
+    public static final int FR_STEER = wiring("Drivetrain.FR_STEER", 6);
+    public static final int FR_ENCODER = wiring("Drivetrain.FR_ENCODER", 12);
+    public static final int BL_DRIVE = wiring("Drivetrain.BL_DRIVE", 7);
+    public static final int BL_STEER = wiring("Drivetrain.BL_STEER", 8);
+    public static final int BL_ENCODER = wiring("Drivetrain.BL_ENCODER", 13);
+    public static final int BR_DRIVE = wiring("Drivetrain.BR_DRIVE", 9);
+    public static final int BR_STEER = wiring("Drivetrain.BR_STEER", 10);
+    public static final int BR_ENCODER = wiring("Drivetrain.BR_ENCODER", 14);
+  }
 
-    /** Deploy is a CTRE DifferentialMechanism: 15 leads, 30 follows, mounted opposed. */
-    public static final int DEPLOY_LEADER_MOTOR = 15;
+  /** On {@link #MECHANISM_BUS}. 581's ids, as the wiring plan. */
+  public static final class Mechanisms {
+    private Mechanisms() {}
 
-    public static final int DEPLOY_FOLLOWER_MOTOR = 30;
+    /** Deploy is a CTRE DifferentialMechanism: the leader leads, the follower is mounted opposed. */
+    public static final int DEPLOY_LEADER = placeholder("Mechanisms.DEPLOY_LEADER", 15);
+    public static final int DEPLOY_FOLLOWER = placeholder("Mechanisms.DEPLOY_FOLLOWER", 30);
 
-    public static final int CONVEYOR_TOP_MOTOR = 18;
-    public static final int CONVEYOR_BOTTOM_MOTOR = 19;
+    /** 581 had the intake on the roboRIO's own bus; Systemcore has none, so it joins the rest. */
+    public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 16);
+    public static final int INTAKE_RIGHT = placeholder("Mechanisms.INTAKE_RIGHT", 17);
 
-    public static final int FEEDER_TOP_MOTOR = 20;
-    public static final int FEEDER_BOTTOM_MOTOR = 21;
+    public static final int CONVEYOR_TOP = placeholder("Mechanisms.CONVEYOR_TOP", 18);
+    public static final int CONVEYOR_BOTTOM = placeholder("Mechanisms.CONVEYOR_BOTTOM", 19);
 
-    public static final int SHOOTER_HOOD_MOTOR = 22;
+    public static final int FEEDER_TOP = placeholder("Mechanisms.FEEDER_TOP", 20);
+    public static final int FEEDER_BOTTOM = placeholder("Mechanisms.FEEDER_BOTTOM", 21);
 
-    // Shooter: four motors, but only TOP_RIGHT is ever commanded — the other three are
-    // Phoenix Followers of it. 581's source comments claim top-left leads; it does not.
-    public static final int SHOOTER_BOTTOM_LEFT_MOTOR = 23;
-    public static final int SHOOTER_BOTTOM_RIGHT_MOTOR = 24;
-    public static final int SHOOTER_TOP_LEFT_MOTOR = 25;
-    public static final int SHOOTER_TOP_RIGHT_MOTOR = 26;
+    public static final int HOOD = placeholder("Mechanisms.HOOD", 22);
+
+    // Shooter: four motors, but only TOP_RIGHT is ever commanded - the other three are Phoenix
+    // Followers of it. 581's source comments claim top-left leads; it does not.
+    public static final int SHOOTER_BOTTOM_LEFT = placeholder("Mechanisms.SHOOTER_BOTTOM_LEFT", 23);
+    public static final int SHOOTER_BOTTOM_RIGHT = placeholder("Mechanisms.SHOOTER_BOTTOM_RIGHT", 24);
+    public static final int SHOOTER_TOP_LEFT = placeholder("Mechanisms.SHOOTER_TOP_LEFT", 25);
+    public static final int SHOOTER_TOP_RIGHT = placeholder("Mechanisms.SHOOTER_TOP_RIGHT", 26);
+
+    /** The hopper's fill sensor. 581 put it on the rio bus (comp) or the CANivore (practice). */
+    public static final int HOPPER_CANRANGE = placeholder("Mechanisms.HOPPER_CANRANGE", 27);
   }
 
   /**
-   * The hopper CANrange. 581 puts this on the roboRIO bus for the comp bot and the CANivore for the
-   * practice bot; pick one and wire it consistently.
+   * The power distribution hub. Off until one is on the bus: a {@code PowerDistribution} for a
+   * device that is not there reports a CAN error every time it is read. WPILib addresses it by
+   * Systemcore bus index, so it cannot sit on a CANivore.
    */
-  public static final int HOPPER_CANRANGE = 27;
+  public static final class Power {
+    private Power() {}
 
-  /** roboRIO DIO ports. */
-  public static final class Dio {
-    private Dio() {}
-
-    public static final int TOWER_SENSOR = 9;
+    public static final boolean PDH_PRESENT = placeholder("Power.PDH_PRESENT", false);
+    public static final int PDH_BUS_INDEX = placeholder("Power.PDH_BUS_INDEX", 2);
+    public static final int PDH_ID = placeholder("Power.PDH_ID", 1);
   }
 
-  /** Driver station USB ports. */
+  /**
+   * Systemcore SmartIO ports. Systemcore has six, 0 to 5, where the roboRIO had DIO 0 to 9: 581's
+   * tower sensor on DIO 9 does not exist here, and asking for it is an out-of-range error at boot
+   * on the robot (the simulator allows 31 channels, so it never showed).
+   */
+  public static final class SmartIo {
+    private SmartIo() {}
+
+    public static final int TOWER_SENSOR = placeholder("SmartIo.TOWER_SENSOR", 0);
+  }
+
+  /** Driver Station USB ports. 581 drives with two pads. */
   public static final class Controllers {
     private Controllers() {}
 
     public static final int DRIVER = 0;
     public static final int OPERATOR = 1;
+  }
+
+  /** One device in the CAN plan. */
+  public record CanDevice(String name, String bus, int id, String type) {}
+
+  /**
+   * Every CAN device on the robot, as planned, for the plan's own checks. The robot claims each of
+   * these in CANRegistry as it builds them, which is what turns a duplicate into a boot-time
+   * exception; this list is what a test checks without a robot.
+   */
+  public static List<CanDevice> canPlan() {
+    String d = DRIVETRAIN_BUS;
+    String m = MECHANISM_BUS;
+    List<CanDevice> plan = new java.util.ArrayList<>(List.of(
+        new CanDevice("Pigeon", d, Drivetrain.PIGEON, "Pigeon2"),
+        new CanDevice("FrontLeftDrive", d, Drivetrain.FL_DRIVE, "TalonFX"),
+        new CanDevice("FrontLeftSteer", d, Drivetrain.FL_STEER, "TalonFX"),
+        new CanDevice("FrontLeftEncoder", d, Drivetrain.FL_ENCODER, "CANcoder"),
+        new CanDevice("FrontRightDrive", d, Drivetrain.FR_DRIVE, "TalonFX"),
+        new CanDevice("FrontRightSteer", d, Drivetrain.FR_STEER, "TalonFX"),
+        new CanDevice("FrontRightEncoder", d, Drivetrain.FR_ENCODER, "CANcoder"),
+        new CanDevice("BackLeftDrive", d, Drivetrain.BL_DRIVE, "TalonFX"),
+        new CanDevice("BackLeftSteer", d, Drivetrain.BL_STEER, "TalonFX"),
+        new CanDevice("BackLeftEncoder", d, Drivetrain.BL_ENCODER, "CANcoder"),
+        new CanDevice("BackRightDrive", d, Drivetrain.BR_DRIVE, "TalonFX"),
+        new CanDevice("BackRightSteer", d, Drivetrain.BR_STEER, "TalonFX"),
+        new CanDevice("BackRightEncoder", d, Drivetrain.BR_ENCODER, "CANcoder"),
+        new CanDevice("DeployLeader", m, Mechanisms.DEPLOY_LEADER, "TalonFX"),
+        new CanDevice("DeployFollower", m, Mechanisms.DEPLOY_FOLLOWER, "TalonFX"),
+        new CanDevice("IntakeLeft", m, Mechanisms.INTAKE_LEFT, "TalonFX"),
+        new CanDevice("IntakeRight", m, Mechanisms.INTAKE_RIGHT, "TalonFX"),
+        new CanDevice("ConveyorTop", m, Mechanisms.CONVEYOR_TOP, "TalonFX"),
+        new CanDevice("ConveyorBottom", m, Mechanisms.CONVEYOR_BOTTOM, "TalonFX"),
+        new CanDevice("FeederTop", m, Mechanisms.FEEDER_TOP, "TalonFX"),
+        new CanDevice("FeederBottom", m, Mechanisms.FEEDER_BOTTOM, "TalonFX"),
+        new CanDevice("Hood", m, Mechanisms.HOOD, "TalonFX"),
+        new CanDevice("ShooterBottomLeft", m, Mechanisms.SHOOTER_BOTTOM_LEFT, "TalonFX"),
+        new CanDevice("ShooterBottomRight", m, Mechanisms.SHOOTER_BOTTOM_RIGHT, "TalonFX"),
+        new CanDevice("ShooterTopLeft", m, Mechanisms.SHOOTER_TOP_LEFT, "TalonFX"),
+        new CanDevice("ShooterTopRight", m, Mechanisms.SHOOTER_TOP_RIGHT, "TalonFX"),
+        new CanDevice("HopperCANrange", m, Mechanisms.HOPPER_CANRANGE, "CANrange")));
+    if (Power.PDH_PRESENT) {
+      plan.add(new CanDevice("PDH", "can_s" + Power.PDH_BUS_INDEX, Power.PDH_ID, "PowerDistributionHub"));
+    }
+    return List.copyOf(plan);
+  }
+
+  // ------------------------------------------------------------------ chassis
+  /**
+   * The chassis, as far as the drivetrain math and the spec sheet need it. Module positions are the
+   * geometry {@link TunerConstants} reads, so the two cannot disagree; 581's practice bot's are the
+   * placeholder (their comp bot's were half that, a Tuner X regeneration error).
+   */
+  public static final class Chassis {
+    private Chassis() {}
+
+    /** PLACEHOLDER: robot centre to each module's wheel, front-to-back, inches. */
+    public static final double MODULE_X_IN = placeholder("Chassis.MODULE_X_IN", 11.0);
+    /** PLACEHOLDER: robot centre to each module's wheel, side-to-side, inches. */
+    public static final double MODULE_Y_IN = placeholder("Chassis.MODULE_Y_IN", 11.75);
+
+    public static final double WHEELBASE_M = 2 * MODULE_X_IN * 0.0254;   // front-to-back
+    public static final double TRACK_WIDTH_M = 2 * MODULE_Y_IN * 0.0254;  // side-to-side
+    /** Centre to a wheel: what the wheel radius calibration turns about. */
+    public static final double DRIVE_BASE_RADIUS_M = Math.hypot(WHEELBASE_M / 2, TRACK_WIDTH_M / 2);
+
+    /** PLACEHOLDER: frame perimeter without bumpers, inches. Published only once measured. */
+    public static final double FRAME_LENGTH_IN = placeholder("Chassis.FRAME_LENGTH_IN", 27.25);
+    public static final double FRAME_WIDTH_IN = placeholder("Chassis.FRAME_WIDTH_IN", 28.75);
+    public static final double BUMPER_THICKNESS_IN = placeholder("Chassis.BUMPER_THICKNESS_IN", 3.5);
+    /** PLACEHOLDER: overall height at rest. Published only once measured. */
+    public static final double HEIGHT_M = placeholder("Chassis.HEIGHT_M", 0.55);
+
+    /** PLACEHOLDER: as it competes - battery and bumpers on the scale with it. */
+    public static final double MASS_KG = placeholder("Chassis.MASS_KG", 60.0);
+    /** PLACEHOLDER: a shooter robot carries its weight higher than a bare drivebase. */
+    public static final double CENTER_OF_MASS_HEIGHT_M = placeholder("Chassis.CENTER_OF_MASS_HEIGHT_M", 0.25);
+    /** Uniform-box estimate: m/12 (l^2 + w^2). Refine from a swing test if it ever matters. */
+    public static final double MOI_KG_M2 = MASS_KG / 12.0
+        * (Math.pow(FRAME_LENGTH_IN * 0.0254, 2) + Math.pow(FRAME_WIDTH_IN * 0.0254, 2));
+    /** Carpet against tread, for Physics Core's traction model. */
+    public static final double WHEEL_FRICTION = 1.1;
+
+    public static final String BATTERY = "MK ES17-12";
+    public static final String DRIVE_MOTOR = "Kraken X60";
+    public static final String STEER_MOTOR = "Kraken X44";
+
+    /** PLACEHOLDER: where the Pigeon sits, metres from robot centre, X forward, Y left. */
+    public static final double PIGEON_X_M = placeholder("Chassis.PIGEON_X_M", 0.0);
+    public static final double PIGEON_Y_M = placeholder("Chassis.PIGEON_Y_M", 0.0);
+    /** PLACEHOLDER: the Pigeon's mount yaw, degrees; 581 mounted theirs at -90. */
+    public static final double PIGEON_MOUNT_YAW_DEG = placeholder("Chassis.PIGEON_MOUNT_YAW_DEG", -90.0);
+  }
+
+  // ------------------------------------------------------------------ field
+  /** REBUILT carpet, from the 2026 field drawings. */
+  public static final double FIELD_LENGTH_M = 16.54;
+  public static final double FIELD_WIDTH_M = 8.07;
+
+  // ------------------------------------------------------------------ vision
+  /**
+   * The three AprilTag Limelight 4s 581's comp bot runs, all MegaTag2, with 581's measured mounts
+   * ({@code comp-bot/.../vision/CameraConfigs.java}). 581's fourth camera, the ground camera that
+   * finds game pieces, is not here on purpose: it must never feed the pose.
+   *
+   * <p>Every camera is a PLACEHOLDER - its name, its address and its mount are 581's, not ours. A
+   * wrong mount is a confidently wrong pose, not an error: after the first drive, compare
+   * {@code /Catalyst/Vision/<camera>/RobotToCamera} with the robot and the cameras with each other.
+   */
+  public static final class Vision {
+    private Vision() {}
+
+    /**
+     * One Limelight.
+     *
+     * @param name the NetworkTables name it publishes under, which the camera's own web page sets
+     * @param address its static address on 10.58.5.x, for the laptop tools
+     * @param mount robot centre on the floor to lens, NWU: metres X forward, Y left, Z up; then
+     *     roll, pitch, yaw, right-handed - so a camera tilted UP has a NEGATIVE pitch
+     */
+    public record Camera(String name, String address, Transform3d mount) {}
+
+    public static final Camera SHOOTER = placeholder("Vision.SHOOTER",
+        new Camera("limelight-shooter", "10.58.5.11", from581(-12.6378, -0.0002, 16.156, 20.0, 180.0, 0.0)));
+    public static final Camera LEFT = placeholder("Vision.LEFT",
+        new Camera("limelight-left", "10.58.5.12", from581(-7.5115, -13.9087, 16.5995, 15.0, 90.0, 0.0)));
+    public static final Camera RIGHT = placeholder("Vision.RIGHT",
+        new Camera("limelight-right", "10.58.5.13", from581(-7.5111, 13.9087, 16.5995, 15.0, -90.0, 0.0)));
+
+    /** Every pose camera, in the order VisionSubsystem is given them. */
+    public static final List<Camera> ALL = List.of(SHOOTER, LEFT, RIGHT);
+
+    /** Camera CPU temperature at which vision health calls it hot. LL4s throttle above ~85 C. */
+    public static final double CAMERA_HOT_CELSIUS = 80.0;
+
+    /**
+     * 581's camera numbers to the NWU transform Catalyst's LimelightSource takes (and uploads as
+     * {@code camerapose_robotspace_set}).
+     *
+     * <p>581 wrote them the 2026 Limelight way: forward, <b>right</b>, up in inches, then pitch
+     * <b>up-positive</b>, yaw counter-clockwise-positive, roll - their left camera sits at right =
+     * -13.9 in facing yaw +90, their shooter camera looks up at the hub at pitch +20. NWU puts Y to
+     * the left and, being right-handed, makes a nose-up pitch negative. Limelight OS 2027 unified on
+     * NWU (Catalyst's LimelightSource notes that a 2026 transform needs exactly these two signs
+     * flipped), so the side and the pitch change sign here and nothing else does.
+     */
+    static Transform3d from581(
+        double forwardIn, double rightIn, double upIn, double pitchUpDeg, double yawDeg, double rollDeg) {
+      return new Transform3d(
+          new Translation3d(forwardIn * 0.0254, -rightIn * 0.0254, upIn * 0.0254),
+          new Rotation3d(
+              Math.toRadians(rollDeg), Math.toRadians(-pitchUpDeg), Math.toRadians(yawDeg)));
+    }
+  }
+
+  // ------------------------------------------------------------------ driving feel
+  /** Driver feel, through Catalyst's DriverProfile; live under /Catalyst/Numbers/Driver/. */
+  public static final class Driving {
+    private Driving() {}
+
+    /** 581's stick deadband. LINEAR at this deadband drives exactly as 581's advancedDrive did. */
+    public static final double DEADBAND = 0.07;
+    /** No cap: the driver gets the whole robot. */
+    public static final double MAX_SPEED = 1.0;
+    public static final DriverProfile.Curve DEFAULT_CURVE = DriverProfile.Curve.LINEAR;
+  }
+
+  // ------------------------------------------------------------------ the registry
+
+  /** A placeholder that holds nothing back: reported, counted, alerted on. */
+  static <T> T placeholder(String name, T value) {
+    return PLACEHOLDERS.mark(Kind.OTHER, name, value);
+  }
+
+  /** A drivetrain id or bus that is still the plan. Refuses all drivetrain motion. */
+  static <T> T wiring(String name, T value) {
+    return PLACEHOLDERS.mark(Kind.DRIVE_WIRING, name, value);
+  }
+
+  /** A swerve ratio or radius not yet measured. Refuses teleop and autonomous. */
+  static <T> T calibration(String name, T value) {
+    return PLACEHOLDERS.mark(Kind.DRIVE_CALIBRATION, name, value);
+  }
+
+  /**
+   * A measurement a setup mode makes on the robot and keeps on disk. Until it has been made it is a
+   * placeholder of {@code kind} holding {@code fallback}.
+   */
+  static double stored(Kind kind, String name, double fallback) {
+    return isStored(name) ? storedOr(name, fallback) : PLACEHOLDERS.mark(kind, name, fallback);
+  }
+
+  /** Whether the constant called {@code name} still holds its placeholder value. */
+  static boolean isPlaceholder(String name) {
+    loadAll();
+    return PLACEHOLDERS.contains(name);
+  }
+
+  /** Every placeholder still standing, with its kind, in declaration order. */
+  public static List<Placeholders.Entry> placeholderEntries() {
+    loadAll();
+    return PLACEHOLDERS.all();
+  }
+
+  /** The names of every placeholder still standing, in declaration order. */
+  public static List<String> placeholders() {
+    loadAll();
+    return PLACEHOLDERS.names();
+  }
+
+  /**
+   * The measurement is made: {@code name} stops being a placeholder for the rest of this boot, and
+   * is stored so the next boot starts from it. For a setup mode that has already written the value
+   * to the device.
+   */
+  static void measured(String name, double value) {
+    store(name, value);
+    PLACEHOLDERS.resolve(name);
+  }
+
+  /**
+   * Touch every class that marks placeholders, so a count asked for early is still complete: a
+   * nested class's statics run on first use, not with this class's.
+   */
+  private static void loadAll() {
+    Object[] touch = {
+      Drivetrain.PIGEON, Mechanisms.HOOD, Power.PDH_ID, SmartIo.TOWER_SENSOR, Chassis.MASS_KG,
+      Vision.SHOOTER, TunerConstants.FrontLeft
+    };
+    if (touch.length == 0) {
+      throw new AssertionError();
+    }
+  }
+
+  // ------------------------------------------------------------------ stored measurements
+
+  /** Whether a setup mode has measured this value on this robot. */
+  static boolean isStored(String name) {
+    synchronized (STORED) {
+      return STORED.containsKey(name);
+    }
+  }
+
+  /** The stored value, or the fallback - without counting a placeholder. */
+  static double storedOr(String name, double fallback) {
+    String text;
+    synchronized (STORED) {
+      text = STORED.getProperty(name);
+    }
+    if (text == null) {
+      return fallback;
+    }
+    try {
+      return Double.parseDouble(text.trim());
+    } catch (NumberFormatException e) {
+      return fallback;
+    }
+  }
+
+  /** Record a measurement for the next boot. Written through at once. */
+  static void store(String name, double value) {
+    synchronized (STORED) {
+      STORED.setProperty(name, Double.toString(value));
+      try (FileOutputStream out = new FileOutputStream(storedFile())) {
+        STORED.store(out, "Numbers: measured on the robot by its setup modes. Delete a line to measure it again.");
+      } catch (IOException e) {
+        System.err.println("[Numbers] could not write " + storedFile() + ": " + e);
+      }
+    }
+  }
+
+  /** Every stored measurement, one {@code name=value} per line, for the dashboard. */
+  static String storedSummary() {
+    StringBuilder sb = new StringBuilder();
+    synchronized (STORED) {
+      STORED.stringPropertyNames().stream().sorted()
+          .forEach(k -> sb.append(k).append('=').append(STORED.getProperty(k)).append('\n'));
+    }
+    return sb.toString();
+  }
+
+  /** In the program's working directory - /home/systemcore on the robot - beside its jar. */
+  private static File storedFile() {
+    return new File(System.getProperty("user.dir"), "numbers-setup.properties");
+  }
+
+  private static Properties loadStored() {
+    Properties p = new Properties();
+    File f = storedFile();
+    if (f.exists()) {
+      try (FileInputStream in = new FileInputStream(f)) {
+        p.load(in);
+      } catch (IOException e) {
+        System.err.println("[Numbers] could not read " + f + ": " + e);
+      }
+    }
+    int found;
+    try {
+      found = Integer.parseInt(p.getProperty(REVISION_KEY, "-1").trim());
+    } catch (NumberFormatException e) {
+      found = -1;
+    }
+    if (!p.isEmpty() && found != SETUP_REVISION) {
+      System.err.println("[Numbers] stored measurements are from setup revision " + found
+          + ", this code is revision " + SETUP_REVISION + " - discarding " + p.size()
+          + " value(s). Re-run the setup modes.");
+      p.clear();
+    }
+    p.setProperty(REVISION_KEY, Integer.toString(SETUP_REVISION));
+    return p;
   }
 }

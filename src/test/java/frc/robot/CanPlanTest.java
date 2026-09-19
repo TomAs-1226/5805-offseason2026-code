@@ -1,0 +1,93 @@
+package frc.robot;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import frc.lib.catalyst.hardware.CANRegistry;
+import frc.lib.catalyst.hardware.CatalystCANBus;
+import frc.robot.Constants.CanDevice;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Transform3d;
+
+/** The wiring plan, checked without a robot: ids, buses, and the numbers derived from the plan. */
+class CanPlanTest {
+
+  @Test
+  void noTwoDevicesShareAnIdOnOneBus() {
+    Map<String, CanDevice> seen = new HashMap<>();
+    for (CanDevice d : Constants.canPlan()) {
+      assertTrue(d.id() >= 0 && d.id() <= 62, d + ": CAN ids run 0 to 62");
+      // Normalised the way CANRegistry normalises: "2", "can_s2" and a CANivore's name each mean one
+      // bus, and a raw-string key would alias two spellings of one wire apart.
+      String key = CatalystCANBus.of(d.bus()).name() + "/" + d.id();
+      CanDevice other = seen.put(key, d);
+      assertTrue(other == null, d.name() + " and " + (other == null ? "" : other.name()) + " both claim " + key);
+    }
+  }
+
+  @Test
+  void theDrivetrainSharesOneBusAndTheMechanismsAnother() {
+    // Phoenix swerve needs every module and the Pigeon on one bus.
+    for (CanDevice d : Constants.canPlan()) {
+      boolean drivetrain = d.name().startsWith("Front") || d.name().startsWith("Back") || d.name().equals("Pigeon");
+      if (drivetrain) {
+        assertEquals(Constants.DRIVETRAIN_BUS, d.bus(), d.name());
+      } else if (!d.name().equals("PDH")) {
+        assertEquals(Constants.MECHANISM_BUS, d.bus(), d.name());
+      }
+    }
+    assertTrue(!CatalystCANBus.of(Constants.DRIVETRAIN_BUS).equals(CatalystCANBus.of(Constants.MECHANISM_BUS)),
+        "the drivetrain keeps a bus to itself");
+  }
+
+  @Test
+  void theRegistryRefusesASecondDeviceOnAClaimedId() {
+    CANRegistry.clear();
+    try {
+      CANRegistry.register("FrontLeftDrive", 3, "5805CANivore", "TalonFX");
+      // The same device claiming again is fine; a different one on the same wire is a boot-time
+      // exception naming both, which is how a wrong plan should fail.
+      CANRegistry.register("FrontLeftDrive", 3, "5805CANivore", "TalonFX");
+      assertThrows(CANRegistry.CANConflictException.class,
+          () -> CANRegistry.register("Hood", 3, "5805CANivore", "TalonFX"));
+      // One id on two buses is two devices.
+      CANRegistry.register("Hood", 3, "can_s2", "TalonFX");
+    } finally {
+      CANRegistry.clear();
+    }
+  }
+
+  @Test
+  void theSpeedAtTwelveVoltsFollowsTheRatioAndTheWheel() {
+    // X3 set, 11T pinion, a 2 in radius: 5800 rpm / 60 / 5.8909 * 2 pi * 0.0508 m = 5.24 m/s.
+    double expected = TunerConstants.KRAKEN_X60_FOC_FREE_RPM / 60.0
+        / TunerConstants.FrontLeft.DriveMotorGearRatio * 2 * Math.PI * TunerConstants.FrontLeft.WheelRadius;
+    assertEquals(expected, TunerConstants.kSpeedAt12Volts.in(org.wpilib.units.Units.MetersPerSecond), 1e-9);
+    if (Constants.isPlaceholder("TunerConstants.DRIVE_GEAR_RATIO")
+        && Constants.isPlaceholder("TunerConstants.WHEEL_RADIUS_IN")) {
+      assertEquals(5.24, TunerConstants.kSpeedAt12Volts.in(org.wpilib.units.Units.MetersPerSecond), 0.005);
+      assertEquals(54.0 / 11.0, TunerConstants.FrontLeft.CouplingGearRatio, 1e-12);
+    }
+  }
+
+  @Test
+  void the581CameraMountsBecomeNwu() {
+    // 581's left camera: 13.9 in to the LEFT (their right = -13.9), facing left, tilted UP 15 deg.
+    Transform3d left = Constants.Vision.from581(-7.5115, -13.9087, 16.5995, 15.0, 90.0, 0.0);
+    assertEquals(-7.5115 * 0.0254, left.getX(), 1e-12);
+    assertEquals(13.9087 * 0.0254, left.getY(), 1e-12, "NWU: left is +Y");
+    assertEquals(16.5995 * 0.0254, left.getZ(), 1e-12);
+    assertEquals(-15.0, Math.toDegrees(left.getRotation().getY()), 1e-9, "NWU: nose up is a negative pitch");
+    assertEquals(90.0, Math.toDegrees(left.getRotation().getZ()), 1e-9);
+
+    // The shooter camera looks backward and up; its optical axis must point back, up and not sideways.
+    Transform3d shooter = Constants.Vision.SHOOTER.mount();
+    var axis = new org.wpilib.math.geometry.Translation3d(1, 0, 0).rotateBy(shooter.getRotation());
+    assertTrue(axis.getX() < -0.9, "faces backward: " + axis);
+    assertTrue(axis.getZ() > 0.3, "tilted up toward the hub: " + axis);
+    assertEquals(0.0, axis.getY(), 1e-9);
+  }
+}

@@ -9,28 +9,22 @@ import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.logging.WpilogSink;
 import frc.lib.catalyst.util.AlertManager;
 import frc.lib.catalyst.util.TunableNumber;
-import frc.robot.generated.TunerConstants;
 import org.wpilib.driverstation.DriverStationErrors;
 
 public class Robot extends TimedRobot {
   /**
-   * True when we are on a real robot and {@link TunerConstants} still holds 581's numbers.
+   * Whether this robot may drive, from what is still a placeholder - see {@link DriveGuard}.
    *
-   * <p>Deploying 581's CANcoder offsets means every module has the wrong idea of where
-   * straight-ahead is, so the robot drives somewhere unintended the moment it is enabled. Rather
-   * than let that happen, {@link #robotPeriodic()} keeps the drivetrain from moving and says why.
-   *
-   * <p>This cannot literally block the Driver Station from enabling — nothing in robot code can.
-   * What it does is refuse to move the wheels, which is the part that would hurt someone.
+   * <p>Unmeasured wheel zeros mean every module has the wrong idea of where straight ahead is, so
+   * the robot drives somewhere unintended the moment it is enabled. Rather than let that happen,
+   * {@link #robotPeriodic()} keeps the drivetrain from moving and says why.
    */
-  private static final boolean UNSAFE_TO_DRIVE = RobotBase.isReal() && TunerConstants.IS_PLACEHOLDER;
+  private static final DriveGuard.Verdict DRIVE_VERDICT =
+      DriveGuard.check(DriveGuard.Use.DRIVE, Constants.placeholderEntries(), RobotBase.isReal());
 
-  private static final String GUARD_MESSAGE =
-      "TunerConstants is still Team 581's practice-bot data (IS_PLACEHOLDER = true). "
-          + "Their CANcoder offsets do not describe our modules, so the robot would drive in "
-          + "unintended directions. Re-run Phoenix Tuner X on 5805's chassis, replace "
-          + "TunerConstants.java, and set IS_PLACEHOLDER = false. Drivetrain is held still until "
-          + "then.";
+  private static final boolean UNSAFE_TO_DRIVE = !DRIVE_VERDICT.allowed();
+
+  private static final String GUARD_MESSAGE = DRIVE_VERDICT.message();
 
   private final RobotContainer robotContainer;
   private Command autonomousCommand;

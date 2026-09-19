@@ -92,14 +92,14 @@ public class Hood {
   private State state = State.UNHOMED;
   private double goalDeg = UNHOMED_GOAL_SENTINEL;
 
-  /** Builds the hood on TalonFX {@link Constants.Canivore#SHOOTER_HOOD_MOTOR} (CANivore bus). */
+  /** Builds the hood on TalonFX {@link Constants.Mechanisms#HOOD} (the mechanism bus). */
   public Hood() {
     mech =
         new RotationalMechanism(
             RotationalMechanism.Config.builder()
                 .name("Hood")
-                .motor(Constants.Canivore.SHOOTER_HOOD_MOTOR)
-                .canBus(Constants.CANIVORE_BUS_NAME)
+                .motor(Constants.Mechanisms.HOOD)
+                .canBus(Constants.MECHANISM_BUS)
                 .inverted(true) // 581: InvertedValue.Clockwise_Positive
                 .brakeMode(false) // 581: NeutralModeValue.Coast
                 .gearRatio(GEAR_RATIO)

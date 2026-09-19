@@ -12,7 +12,7 @@ import frc.robot.Constants;
  * instead of letting it roll back down.
  *
  * <p>Hardware: leader = feeder top motor (CAN 20, Clockwise_Positive), follower = feeder bottom
- * motor (CAN 21), driven the same direction (aligned). Both brake on neutral; CANivore bus.
+ * motor (CAN 21), driven the same direction (aligned). Both brake on neutral; the mechanism bus.
  */
 public class Feeder {
 
@@ -39,12 +39,12 @@ public class Feeder {
         new RollerMechanism(
             RollerMechanism.Config.builder()
                 .name("Feeder")
-                .canBus(Constants.CANIVORE_BUS_NAME)
-                .motor(Constants.Canivore.FEEDER_TOP_MOTOR)
+                .canBus(Constants.MECHANISM_BUS)
+                .motor(Constants.Mechanisms.FEEDER_TOP)
                 // Leader = 581 TOP_MOTOR_CONFIG: Clockwise_Positive (inverted=true).
                 .inverted(true)
                 // Follower = 581 BOTTOM_MOTOR_CONFIG: same direction as leader (both CW+), aligned.
-                .follower(Constants.Canivore.FEEDER_BOTTOM_MOTOR, false)
+                .follower(Constants.Mechanisms.FEEDER_BOTTOM, false)
                 .brakeMode(true) // 581: NeutralModeValue.Brake on both — holds staged fuel at idle
                 .currentLimit(SUPPLY_CURRENT_LIMIT_AMPS)
                 .statorCurrentLimit(STATOR_CURRENT_LIMIT_AMPS)

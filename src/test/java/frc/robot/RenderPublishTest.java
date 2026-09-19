@@ -9,7 +9,6 @@ import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.DriverStationSim;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
-import frc.robot.generated.TunerConstants;
 import frc.robot.sim.MapleSimSwerve;
 import org.ironmaple.simulation.SimulatedArena;
 import org.ironmaple.simulation.seasonspecific.rebuilt2026.Arena2026Rebuilt;

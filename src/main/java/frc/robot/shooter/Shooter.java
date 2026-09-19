@@ -6,7 +6,7 @@ import frc.robot.Constants;
 import org.wpilib.framework.RobotBase;
 
 /**
- * Four-motor, single-logical-flywheel shooter (top-left/right + bottom-left/right on the CANivore).
+ * Four-motor, single-logical-flywheel shooter (top-left/right + bottom-left/right, mechanism bus).
  *
  * <p>Topology: CAN 26 (top-right) is the ONE leader — the only motor that runs a closed velocity
  * loop, carries real gains, and is read for {@link #atSpeed()}. The other three are Phoenix
@@ -50,17 +50,17 @@ public class Shooter {
         new FlywheelMechanism(
             FlywheelMechanism.Config.builder()
                 .name("Shooter")
-                .canBus(Constants.CANIVORE_BUS_NAME)
+                .canBus(Constants.MECHANISM_BUS)
                 // CAN 26 top-right is the leader: CounterClockwise_Positive, i.e. NOT inverted.
-                .motor(Constants.Canivore.SHOOTER_TOP_RIGHT_MOTOR)
+                .motor(Constants.Mechanisms.SHOOTER_TOP_RIGHT)
                 .primaryInverted(false)
                 // Followers on the leader's shaft. oppose == MotorAlignmentValue.Opposed:
                 //   top-left  (25): Opposed  -> runs Clockwise_Positive
                 //   bottom-left (23): Opposed -> runs Clockwise_Positive
                 //   bottom-right(24): Aligned -> runs CounterClockwise_Positive
-                .primaryFollower(Constants.Canivore.SHOOTER_TOP_LEFT_MOTOR, true)
-                .primaryFollower(Constants.Canivore.SHOOTER_BOTTOM_LEFT_MOTOR, true)
-                .primaryFollower(Constants.Canivore.SHOOTER_BOTTOM_RIGHT_MOTOR, false)
+                .primaryFollower(Constants.Mechanisms.SHOOTER_TOP_LEFT, true)
+                .primaryFollower(Constants.Mechanisms.SHOOTER_BOTTOM_LEFT, true)
+                .primaryFollower(Constants.Mechanisms.SHOOTER_BOTTOM_RIGHT, false)
                 .motorType(MotorType.KRAKEN_X60)
                 .gearRatio(1.0) // direct drive: SensorToMechanismRatio 1.0, motor RPM == wheel RPM
                 .currentLimit(ShooterConfig.SUPPLY_CURRENT_LIMIT)

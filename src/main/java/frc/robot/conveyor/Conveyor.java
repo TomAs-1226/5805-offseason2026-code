@@ -11,7 +11,7 @@ import frc.robot.Constants;
  * loop via the plain {@code void} methods below.
  *
  * <p>Hardware: leader = conveyor top motor (CAN 18, Clockwise_Positive), follower = conveyor bottom
- * motor (CAN 19), driven the same direction (aligned). Both coast on neutral; CANivore bus.
+ * motor (CAN 19), driven the same direction (aligned). Both coast on neutral; the mechanism bus.
  */
 public class Conveyor {
 
@@ -41,12 +41,12 @@ public class Conveyor {
         new RollerMechanism(
             RollerMechanism.Config.builder()
                 .name("Conveyor")
-                .canBus(Constants.CANIVORE_BUS_NAME)
-                .motor(Constants.Canivore.CONVEYOR_TOP_MOTOR)
+                .canBus(Constants.MECHANISM_BUS)
+                .motor(Constants.Mechanisms.CONVEYOR_TOP)
                 // Leader = 581 TOP_MOTOR_CONFIG: Clockwise_Positive (inverted=true).
                 .inverted(true)
                 // Follower = 581 BOTTOM_MOTOR_CONFIG: same direction as leader (both CW+), aligned.
-                .follower(Constants.Canivore.CONVEYOR_BOTTOM_MOTOR, false)
+                .follower(Constants.Mechanisms.CONVEYOR_BOTTOM, false)
                 .brakeMode(false) // 581: NeutralModeValue.Coast on both
                 .currentLimit(SUPPLY_CURRENT_LIMIT_AMPS)
                 .statorCurrentLimit(STATOR_CURRENT_LIMIT_AMPS)

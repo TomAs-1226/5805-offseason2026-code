@@ -16,6 +16,7 @@ import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import org.wpilib.driverstation.DriverStation;
+import frc.lib.catalyst.hardware.CANRegistry;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.robot.Constants;
 import frc.robot.config.RobotKind;
@@ -150,13 +151,18 @@ public class Deploy {
 
   /** Constructs the deploy, building its opposed two-motor differential mechanism from Constants. */
   public Deploy() {
+    // Phoenix's DifferentialMechanism builds these two Talons itself, so Catalyst's motor wrapper -
+    // which claims its own ids - never sees them. Claimed here, before they exist, so a clash with
+    // any other device's id is a boot-time CANConflictException naming both.
+    CANRegistry.register("DeployLeader", Constants.Mechanisms.DEPLOY_LEADER, Constants.MECHANISM_BUS, "TalonFX (Kraken X60)");
+    CANRegistry.register("DeployFollower", Constants.Mechanisms.DEPLOY_FOLLOWER, Constants.MECHANISM_BUS, "TalonFX (Kraken X60)");
     DifferentialMechanism<TalonFX> differentialMechanism =
         new DifferentialMechanism<>(
             TalonFX::new,
             new DifferentialMotorConstants<TalonFXConfiguration>()
-                .withCANBusName(Constants.CANIVORE_BUS_NAME)
-                .withLeaderId(Constants.Canivore.DEPLOY_LEADER_MOTOR)
-                .withFollowerId(Constants.Canivore.DEPLOY_FOLLOWER_MOTOR)
+                .withCANBusName(Constants.phoenixBus(Constants.MECHANISM_BUS).getName())
+                .withLeaderId(Constants.Mechanisms.DEPLOY_LEADER)
+                .withFollowerId(Constants.Mechanisms.DEPLOY_FOLLOWER)
                 .withAlignment(MotorAlignmentValue.Opposed)
                 .withLeaderInitialConfigs(LEFT_MOTOR_CONFIG)
                 .withFollowerInitialConfigs(RIGHT_MOTOR_CONFIG)

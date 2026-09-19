@@ -10,7 +10,6 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.command3.Scheduler;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
-import frc.robot.generated.TunerConstants;
 import frc.robot.sim.MapleSimSwerve;
 import org.ironmaple.simulation.SimulatedArena;
 import org.ironmaple.simulation.seasonspecific.evergreen.ArenaEvergreen;
