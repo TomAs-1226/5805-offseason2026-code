@@ -47,6 +47,19 @@ class RobotManagerPowerTest {
     }
 
     @Test
+    void theScoringAndFeedingStatesAskAgainEveryLoopAndTheRestOnlyOnEntering() {
+        // Beast mode starting in the middle of a SCORE stretch reaches the power manager the next loop.
+        assertEquals(PowerState.BEAST_MODE, RobotManager.powerWhileIn(RobotManagerState.SCORE, true, 2.4, 6.0));
+        // 581's preparing fallback feed asks plain feeding on entering, then the smart choice every loop.
+        assertEquals(PowerState.FEEDING_FAR,
+                RobotManager.powerWhileIn(RobotManagerState.PREPARE_FALLBACK_FEED, false, 2.4, 9.0));
+        for (RobotManagerState s : new RobotManagerState[] {RobotManagerState.IDLE, RobotManagerState.UNJAM,
+                RobotManagerState.FORCE_SCORE, RobotManagerState.WARMUP_SCORE, RobotManagerState.FALLBACK_SCORE}) {
+            assertEquals(null, RobotManager.powerWhileIn(s, true, 3.5, 9.0), s.name());
+        }
+    }
+
+    @Test
     void anUnknownDistanceGetsTheNearState() {
         assertEquals(PowerState.SCORING, RobotManager.powerFor(RobotManagerState.SCORE, false, Double.NaN, Double.NaN));
         assertEquals(PowerState.FEEDING, RobotManager.powerFor(RobotManagerState.FEED, false, Double.NaN, Double.NaN));

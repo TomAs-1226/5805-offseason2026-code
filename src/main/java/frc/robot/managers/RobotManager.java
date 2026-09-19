@@ -8,6 +8,7 @@ import frc.lib.catalyst.logging.CatalystLog;
 import frc.robot.config.DSOptions;
 import frc.robot.config.FeatureFlags;
 import frc.robot.hood.Hood;
+import frc.robot.hood.HoodConfig;
 import frc.robot.hub.HubActivity;
 import frc.robot.power.PowerManager;
 import frc.robot.power.PowerState;
@@ -38,10 +39,9 @@ import org.wpilib.driverstation.RobotState;
  * <p><b>Aiming distance.</b> 581 computed a target distance from the pose estimate and passed it to
  * {@code shooter.scoreRequest(distance)} / {@code hood.scoreRequest(distance)}, which did the table
  * lookups internally. The ported Shooter/Hood take a raw RPS / angle, so this manager does the
- * lookups itself from {@link ShooterConfig}. Until the aiming task wires a live pose-derived
- * distance in through {@link #setScoringDistanceMeters}/{@link #setFeedingDistanceMeters}/{@link
- * #setHoodAngleDeg}, safe mid-range defaults are used. The hood angle has no 581 table in scope, so
- * it is a settable field with a nominal default.
+ * lookups itself from {@link ShooterConfig} and {@link HoodConfig} (581's ShooterHoodConfig tables)
+ * at the distances the robot sets every loop through {@link #setScoringDistanceMeters} and {@link
+ * #setFeedingDistanceMeters}; until it does, mid-range defaults are used.
  */
 public class RobotManager {
 
@@ -52,10 +52,6 @@ public class RobotManager {
   // Both are mid-range keys of the ShooterConfig tables so the defaults land on real tuned points.
   private static final double DEFAULT_SCORING_DISTANCE_METERS = 2.79; // DISTANCE_TO_SCORE_RPM key
   private static final double DEFAULT_FEEDING_DISTANCE_METERS = 8.71; // DISTANCE_TO_FEEDING_RPM key
-
-  // Nominal hood angle until a distance->angle table lands. Mid of Hood's [13, 45] deg range.
-  // TODO(aiming): replace with a distance->hood-angle interpolation table (581 ShooterHood tables).
-  private static final double DEFAULT_HOOD_ANGLE_DEG = 30.0;
 
   // 581 isMoving threshold (velocity > 0.2 m/s). No swerve here, so isMoving() is stubbed false.
   private static final double UNJAM_SHOT_DISTANCE_METERS = 3.0; // 581 UNJAM: shooter/hood at literal 3 m.
@@ -75,7 +71,6 @@ public class RobotManager {
 
   private double scoringDistanceMeters = DEFAULT_SCORING_DISTANCE_METERS;
   private double feedingDistanceMeters = DEFAULT_FEEDING_DISTANCE_METERS;
-  private double hoodAngleDeg = DEFAULT_HOOD_ANGLE_DEG;
 
   // 581 trenchOverride: driver force to treat "near trench" as false. nearTrench() itself is stubbed
   // (no field geometry/swerve here), so this currently only documents the intended wiring.
@@ -119,6 +114,7 @@ public class RobotManager {
     collectInputs();
     setStateFromRequest(getNextState(state));
     whileInState(state);
+    requestPowerWhileIn(state);
     driveHoodHoming();
     logTelemetry();
   }
@@ -260,11 +256,11 @@ public class RobotManager {
       }
       case PREPARE_FORCE_SCORE -> {
         commandShooter(scoreRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case FORCE_SCORE -> {
         commandShooter(scoreRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case WARMUP_SCORE -> {
         commandShooter(scoreRpm()); // prepare-spin the shooter...
@@ -277,7 +273,7 @@ public class RobotManager {
       }
       case SCORE -> {
         commandShooter(scoreRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case WARMUP_FEED -> {
         commandShooter(feedRpm());
@@ -285,32 +281,32 @@ public class RobotManager {
       }
       case PREPARE_FEED -> {
         commandShooter(feedRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case FEED -> {
         commandShooter(feedRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case PREPARE_FALLBACK_SCORE -> {
         commandShooter(scoreRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case FALLBACK_SCORE -> {
         commandShooter(scoreRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case PREPARE_FALLBACK_FEED -> {
         commandShooter(feedRpm(PRESET_FEED_DISTANCE));
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case FALLBACK_FEED -> {
         commandShooter(feedRpm(PRESET_FEED_DISTANCE));
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
       case UNJAM -> {
         hopperManager.unjamRequest();
         commandShooter(scoreRpm(UNJAM_SHOT_DISTANCE_METERS)); // 581: shooter/hood at a literal 3 m.
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
       }
     }
   }
@@ -329,24 +325,24 @@ public class RobotManager {
       case SCORE -> {
         commandShooter(scoreRpm());
         applyShootingFeedforward();
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         hopperManager.scoreRequest(shouldBeastMode());
       }
       case FORCE_SCORE -> {
         commandShooter(scoreRpm());
         applyShootingFeedforward();
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         hopperManager.scoreRequest(shouldBeastMode());
       }
       case PREPARE_FEED -> {
         commandShooter(feedRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         hopperManager.idleRequest();
       }
       case FEED -> {
         commandShooter(feedRpm());
         applyShootingFeedforward();
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         hopperManager.feedRequest();
       }
       case PREPARE_FALLBACK_SCORE -> {
@@ -355,25 +351,25 @@ public class RobotManager {
         if (isMoving()) {
           hood.idle();
         } else {
-          hood.setAngleDeg(hoodAngleDeg);
+          hood.setAngleDeg(hoodDeg());
         }
         hopperManager.idleRequest(); // 581 leaves the hopper untouched here; idled for safety (prepare feeds no fuel).
       }
       case FALLBACK_SCORE -> {
         commandShooter(scoreRpm());
         applyShootingFeedforward();
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         hopperManager.scoreRequest(shouldBeastMode());
       }
       case PREPARE_FALLBACK_FEED -> {
         commandShooter(feedRpm(PRESET_FEED_DISTANCE));
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         hopperManager.idleRequest(); // 581 leaves the hopper untouched here; idled for safety.
       }
       case FALLBACK_FEED -> {
         commandShooter(feedRpm(PRESET_FEED_DISTANCE));
         applyShootingFeedforward();
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         hopperManager.feedRequest();
       }
       case WARMUP_SCORE -> {
@@ -388,7 +384,7 @@ public class RobotManager {
       }
       case PREPARE_FORCE_SCORE -> {
         commandShooter(scoreRpm());
-        hood.setAngleDeg(hoodAngleDeg);
+        hood.setAngleDeg(hoodDeg());
         // No hopper feed until the FORCE_SCORE transition (581).
       }
       case UNJAM -> {
@@ -478,7 +474,7 @@ public class RobotManager {
     if (!localizationHealthy() || nearTrench()) {
       hood.idle();
     } else {
-      hood.setAngleDeg(hoodAngleDeg);
+      hood.setAngleDeg(hoodDeg());
     }
   }
 
@@ -603,12 +599,6 @@ public class RobotManager {
       boolean beastMode,
       double distanceToHubM,
       double distanceToFeedTargetM) {
-    PowerState scoring =
-        beastMode
-            ? PowerState.BEAST_MODE
-            : distanceToHubM > FAR_SCORE_THRESHOLD_M ? PowerState.SCORING_FAR : PowerState.SCORING;
-    PowerState feeding =
-        distanceToFeedTargetM > FAR_FEED_THRESHOLD_M ? PowerState.FEEDING_FAR : PowerState.FEEDING;
     return switch (state) {
       case IDLE, UNJAM -> PowerState.IDLE;
       case PREPARE_FORCE_SCORE,
@@ -616,10 +606,51 @@ public class RobotManager {
           PREPARE_FALLBACK_SCORE,
           FALLBACK_SCORE,
           WARMUP_SCORE -> PowerState.SCORING;
-      case PREPARE_SCORE, SCORE -> scoring;
+      case PREPARE_SCORE, SCORE -> smartScoring(beastMode, distanceToHubM);
       case PREPARE_FALLBACK_FEED -> PowerState.FEEDING;
-      case PREPARE_FEED, FEED, FALLBACK_FEED, WARMUP_FEED -> feeding;
+      case PREPARE_FEED, FEED, FALLBACK_FEED, WARMUP_FEED -> smartFeeding(distanceToFeedTargetM);
     };
+  }
+
+  /**
+   * What 581 asks again every loop in {@code state} (its whileInState), or null where it asks only
+   * on entering: the scoring and feeding states re-ask, so beast mode and the far or near choice
+   * follow the robot through a long shot.
+   */
+  static PowerState powerWhileIn(
+      RobotManagerState state,
+      boolean beastMode,
+      double distanceToHubM,
+      double distanceToFeedTargetM) {
+    return switch (state) {
+      case PREPARE_SCORE, SCORE -> smartScoring(beastMode, distanceToHubM);
+      case PREPARE_FEED, FEED, PREPARE_FALLBACK_FEED, FALLBACK_FEED, WARMUP_FEED ->
+          smartFeeding(distanceToFeedTargetM);
+      default -> null;
+    };
+  }
+
+  private static PowerState smartScoring(boolean beastMode, double distanceToHubM) {
+    if (beastMode) {
+      return PowerState.BEAST_MODE;
+    }
+    return distanceToHubM > FAR_SCORE_THRESHOLD_M ? PowerState.SCORING_FAR : PowerState.SCORING;
+  }
+
+  private static PowerState smartFeeding(double distanceToFeedTargetM) {
+    return distanceToFeedTargetM > FAR_FEED_THRESHOLD_M ? PowerState.FEEDING_FAR : PowerState.FEEDING;
+  }
+
+  private void requestPowerWhileIn(RobotManagerState currentState) {
+    if (powerManager == null) {
+      return;
+    }
+    PowerState again =
+        powerWhileIn(
+            currentState, shouldBeastMode(), aiming.distanceToHubM(), aiming.distanceToFeedTargetM());
+    if (again != null) {
+      powerManager.request(again);
+    }
   }
 
   // ==========================================================================================
@@ -860,9 +891,18 @@ public class RobotManager {
     feedingDistanceMeters = meters;
   }
 
-  /** Sets the hood angle (degrees, floor-relative) commanded in scoring/feeding states. */
-  public void setHoodAngleDeg(double degrees) {
-    hoodAngleDeg = degrees;
+  /**
+   * The hood angle for this state's shot, from 581's hood tables at the same distance the shooter's
+   * speed is read at (581 shooterHood.scoreRequest / feedRequest): the fallback feed at the preset
+   * distance, the unjam at its literal 3 m.
+   */
+  private double hoodDeg() {
+    return switch (state) {
+      case PREPARE_FEED, FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(feedingDistanceMeters);
+      case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(PRESET_FEED_DISTANCE);
+      case UNJAM -> HoodConfig.DISTANCE_TO_SCORE_DEG.get(UNJAM_SHOT_DISTANCE_METERS);
+      default -> HoodConfig.DISTANCE_TO_SCORE_DEG.get(scoringDistanceMeters);
+    };
   }
 
   /** Should be called from {@code Robot.teleopInit()} — the robot always drops to IDLE on teleop start (581). */

@@ -3,6 +3,8 @@ package frc.robot.aiming;
 import com.ctre.phoenix6.swerve.SwerveDrivetrain;
 import frc.robot.managers.AimingStatus;
 import frc.robot.managers.RobotManagerState;
+import frc.robot.shooter.ShooterConfig;
+import java.util.function.DoubleUnaryOperator;
 
 /**
  * When Numbers aims, at what, and the answers RobotManager asks for before it feeds a shot.
@@ -37,6 +39,8 @@ public final class NumbersAiming implements AimingStatus {
     private final ShotAim aim;
     private final AimedDrive aimedDrive;
     private Field field;
+    private DoubleUnaryOperator scoreTof;
+    private DoubleUnaryOperator feedTof;
     private double x = Double.NaN;
     private double y = Double.NaN;
     private double headingRad = Double.NaN;
@@ -55,6 +59,18 @@ public final class NumbersAiming implements AimingStatus {
     /** Plug in 581's FieldUtil once it is on the robot. */
     public void setField(Field field) {
         this.field = field;
+    }
+
+    /**
+     * The shot's time of flight by distance, m to s: into the hub when scoring, to the feed location when feeding
+     * (ShooterConfig's DISTANCE_TO_SCORE_TOF and DISTANCE_TO_FEED_TOF). Null leads nothing: aims at the goal itself.
+     */
+    public void setTimeOfFlightTables(DoubleUnaryOperator score, DoubleUnaryOperator feed) {
+        scoreTof = score;
+        feedTof = feed;
+        if (aim.active()) {
+            aim.setTimeOfFlight(aim.mode() == ShotAim.Mode.SCORE ? scoreTof : feedTof);
+        }
     }
 
     /** The mode a RobotManager state aims in, or null for no aim. */
@@ -92,6 +108,7 @@ public final class NumbersAiming implements AimingStatus {
             return;
         }
         if (!aim.active() || aim.mode() != mode) {
+            aim.setTimeOfFlight(mode == ShotAim.Mode.SCORE ? scoreTof : feedTof);
             aim.start(mode, now);
         }
         aim.update(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, target[0], target[1]);
@@ -108,12 +125,32 @@ public final class NumbersAiming implements AimingStatus {
         return aim.active() ? aim.distanceM() : Double.NaN;
     }
 
+    /**
+     * The distance RobotManager sets the scoring speed and hood for, m: the aim's, to the led goal, while it aims at
+     * the hub (581's scoringParameters.distance()), else the robot's to the hub; NaN before a pose.
+     */
+    public double scoringDistanceM() {
+        if (aim.active() && aim.mode() == ShotAim.Mode.SCORE && Double.isFinite(aim.distanceM())) {
+            return aim.distanceM();
+        }
+        return distanceToHubM();
+    }
+
+    /** As {@link #scoringDistanceM}, for feeding: the aim's while it feeds, else the robot's to the feed location. */
+    public double feedingDistanceM() {
+        if (aim.active() && aim.mode() == ShotAim.Mode.FEED && Double.isFinite(aim.distanceM())) {
+            return aim.distanceM();
+        }
+        return distanceToFeedTargetM();
+    }
+
     private void publish(double[] target) {
         HeadingTracker.Aim a = aim.tracker().aim();
         if (a == null) {
             return;
         }
-        boolean ready = aim.atGoal(0.25);
+        // Ready as RobotManager's gate means it: on target by the time a ball has gone from the feeder to the shooter.
+        boolean ready = aim.atGoal(ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME);
         double errorDeg = Math.toDegrees(HeadingTracker.wrap(aim.robotDirectionRad() - headingRad));
         AimPublisher.publish(AimPublisher.state(true, ready, speedMps), target, new double[] {a.aimX(), a.aimY()},
                 errorDeg, aim.distanceM(), a.timeOfFlightS());
