@@ -25,3 +25,6 @@ networktables.json.bck
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Catalyst writes its motor history here when the robot runs in simulation.
+catalyst/
