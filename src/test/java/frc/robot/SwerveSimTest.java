@@ -42,7 +42,7 @@ class SwerveSimTest {
 
   @BeforeEach
   void setup() throws InterruptedException {
-    assert HAL.initialize();
+    assert HAL.initialize(500, 0);
 
     // A bare field: walls, no game structures. These tests ask "does the drivetrain work", not
     // "can it navigate the 2026 field", so obstacles are noise here. Robot code keeps the real

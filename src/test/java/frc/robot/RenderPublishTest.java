@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 class RenderPublishTest {
   @Test
   void publishesRobotPoseAndFuelForAdvantageScope() throws InterruptedException {
-    assert HAL.initialize();
+    assert HAL.initialize(500, 0);
 
     // SimulatedArena.overrideInstance is global static state, and SwerveSimTest sets it to the
     // bare evergreen field — which has no game pieces on it. Without claiming the real 2026 arena

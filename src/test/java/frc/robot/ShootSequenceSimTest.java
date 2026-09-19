@@ -29,7 +29,7 @@ class ShootSequenceSimTest {
 
   @Test
   void homesIntakesSpinsUpAndShoots() throws Exception {
-    assert HAL.initialize();
+    assert HAL.initialize(500, 0);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
