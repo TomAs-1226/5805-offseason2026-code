@@ -4,13 +4,13 @@ import frc.lib.catalyst.command.CatalystCommand;
 import frc.lib.catalyst.command.Commands;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.lib.catalyst.util.AllianceFlipUtil;
+import frc.robot.field.RebuiltField;
 import frc.robot.managers.RobotManager;
 import frc.robot.power.PowerManager;
 import frc.robot.power.PowerState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
-import java.util.function.DoubleFunction;
 import org.wpilib.command3.Command;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
@@ -51,8 +51,8 @@ import org.wpilib.math.geometry.Rotation2d;
  *   <li>{@code hopperManager.setWantsSafeStow(true)} (581, between cycles) - not reachable through
  *       {@code RobotManager}'s public surface, and {@code stowDeployRequest()} is a different thing (a
  *       full operator stow, not a between-cycles safe stow).
- *   <li>{@code hopperManager.isShooting()}, used by 581 to end a shoot state early - not exposed;
- *       replaced with a fixed {@link #SCORE_DWELL_SECONDS} dwell after {@code prepareScoreRequest()}.
+ *   <li>{@code hopperManager.isShooting()} is not RobotManager's to give: the composition root's
+ *       aimed shot ({@link AutoContext#aimedShot}) reads it for 581's 2 to 3.25 s shot window.
  * </ul>
  *
  * <p>None of the above were added to {@code RobotManager} - see {@link RobotRequest} for the requests
@@ -95,7 +95,10 @@ public final class NumbersAutos {
      * just autos; this is the first thing in the tree to use it.
      */
     private static void configureField() {
-        AllianceFlipUtil.configure(FIELD_LENGTH_M, FIELD_WIDTH_M, AllianceFlipUtil.Symmetry.ROTATIONAL);
+        // The field model's numbers (the 2026-rebuilt-welded layout's 16.541 x 8.069), so every configure
+        // call in the robot agrees; the points above were mirrored with 16.54 x 8.07, a millimetre apart.
+        AllianceFlipUtil.configure(
+                RebuiltField.FIELD_LENGTH_X, RebuiltField.FIELD_WIDTH_Y, AllianceFlipUtil.Symmetry.ROTATIONAL);
     }
 
     // ============================================================================================
@@ -109,8 +112,12 @@ public final class NumbersAutos {
     private static final double SHOOT_DRIVE_TIMEOUT_S = 3.0;
     private static final double CROSS_MIDLINE_TIMEOUT_S = 4.5;
 
-    /** How long to hold {@code PREPARE_SCORE}/{@code SCORE} before moving on - see the class javadoc. */
-    private static final double SCORE_DWELL_S = 2.0;
+    /**
+     * 581's SHOOT_n window: at least 2 s, then until the hopper stops shooting, 3.25 s at most
+     * ({@code (timeout(2.0) && !hopperManager.isShooting()) || timeout(3.25)}).
+     */
+    private static final double SHOT_MIN_S = 2.0;
+    private static final double SHOT_MAX_S = 3.25;
 
     /** 581 {@code *SpecialAuto.STARTING_DELAY}, verbatim (a timing constant, not a path point). */
     private static final double STARTING_DELAY_S = 3.0;
@@ -272,7 +279,7 @@ public final class NumbersAutos {
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
                 new RoutineStep.DriveTo(label + " shoot", shootBlue, SHOOT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
-                new RoutineStep.AimedShot(SCORE_DWELL_S),
+                new RoutineStep.AimedShot(SHOT_MIN_S, SHOT_MAX_S),
                 new RoutineStep.Request(RobotRequest.IDLE));
     }
 
@@ -316,7 +323,7 @@ public final class NumbersAutos {
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
                 new RoutineStep.DriveTo("Drive back and shoot", shootBlue, SHOOT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
-                new RoutineStep.AimedShot(SCORE_DWELL_S),
+                new RoutineStep.AimedShot(SHOT_MIN_S, SHOT_MAX_S),
                 new RoutineStep.Request(RobotRequest.IDLE),
                 new RoutineStep.Request(RobotRequest.START_INTAKE),
                 new RoutineStep.DriveTo("Second intake far", returnFarBlue, COLLECT_DRIVE_TIMEOUT_S),
@@ -339,8 +346,8 @@ public final class NumbersAutos {
                                 .withName(r.request().name());
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
                         case RoutineStep.AimedShot a -> ctx.aimedShot() != null
-                                ? ctx.aimedShot().apply(a.seconds()).withName("Aimed shot")
-                                : Commands.waitSeconds(a.seconds());
+                                ? ctx.aimedShot().shoot(a.minSeconds(), a.maxSeconds())
+                                : Commands.waitSeconds(a.maxSeconds());
                         case RoutineStep.Power p -> Commands.runOnce(() -> {
                                     if (ctx.power() != null) {
                                         ctx.power().request(p.state());
@@ -381,15 +388,23 @@ public final class NumbersAutos {
 
     /**
      * What a routine drives and asks: the swerve, RobotManager, the power manager (null: no power
-     * requests), the alliance, and the aimed shot - a command that holds the robot where it is and lets
-     * the aim turn it onto the shot for the given seconds (null: a plain wait).
+     * requests), the alliance, and the aimed shot (null: a plain wait of the longest shot).
      */
     public record AutoContext(
             SwerveSubsystem drive,
             RobotManager robotManager,
             PowerManager power,
             BooleanSupplier red,
-            DoubleFunction<CatalystCommand> aimedShot) {}
+            AimedShot aimedShot) {}
+
+    /**
+     * A command that holds the robot where it is and lets the aim turn it onto the shot: for {@code
+     * minSeconds}, then until the hopper has stopped shooting, and {@code maxSeconds} at most.
+     */
+    @FunctionalInterface
+    public interface AimedShot {
+        CatalystCommand shoot(double minSeconds, double maxSeconds);
+    }
 
     @FunctionalInterface
     public interface Factory {

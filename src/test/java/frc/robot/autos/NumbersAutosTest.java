@@ -140,7 +140,8 @@ class NumbersAutosTest {
         assertEquals(RobotRequest.WARMUP_SCORE, requestAt(steps, 6));
         assertTrue(steps.get(7) instanceof RoutineStep.DriveTo, "shoot point");
         assertEquals(RobotRequest.PREPARE_SCORE, requestAt(steps, 8));
-        assertTrue(steps.get(9) instanceof RoutineStep.AimedShot, "the aim turns the robot onto the shot");
+        assertEquals(new RoutineStep.AimedShot(2.0, 3.25), steps.get(9),
+                "the aim turns the robot onto the shot, for 581's SHOOT window: 2 s, then until empty, 3.25 s at most");
         assertEquals(RobotRequest.IDLE, requestAt(steps, 10));
         // The later cycles intake at 581's PRIORITIZE_INTAKE.
         assertEquals(new RoutineStep.Power(PowerState.PRIORITIZE_INTAKE), steps.get(11));
