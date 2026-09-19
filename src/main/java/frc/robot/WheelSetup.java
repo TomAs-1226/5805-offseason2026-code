@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.wpilib.driverstation.RobotState;
+import org.wpilib.framework.RobotBase;
 import org.wpilib.networktables.BooleanEntry;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.system.Timer;
@@ -105,9 +106,12 @@ final class WheelSetup {
     resetDriveTurns.set(false);
 
     // Does the store survive a restart? A counter answers by itself - it is how X1's first attempt,
-    // on WPILib Preferences, was caught reading nothing.
+    // on WPILib Preferences, was caught reading nothing. Only on the robot: in simulation the file
+    // would land in the project directory on every run and every test.
     double boots = Constants.storedOr("BOOT_COUNT", 0) + 1;
-    Constants.store("BOOT_COUNT", boots);
+    if (RobotBase.isReal()) {
+      Constants.store("BOOT_COUNT", boots);
+    }
     CatalystLog.log(SETUP + "BootCount", boots);
     CatalystLog.log(SETUP + "Stored", Constants.storedSummary());
     for (int i = 0; i < 4; i++) {

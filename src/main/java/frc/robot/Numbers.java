@@ -16,6 +16,7 @@ import frc.lib.catalyst.hardware.CANRegistry;
 import frc.lib.catalyst.hardware.CatalystGyro;
 import frc.lib.catalyst.hardware.DualIMU;
 import frc.lib.catalyst.hardware.SystemCoreIMU;
+import frc.lib.catalyst.identity.DeviceRoster;
 import frc.lib.catalyst.identity.RobotIdentity;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.logging.WpilogSink;
@@ -228,6 +229,10 @@ public final class Numbers {
 
     // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
     // Catalyst motor - adds itself to it (Console's Park view reads it).
+    if (Constants.Power.PDH_PRESENT) {
+      CANRegistry.register("PDH", Constants.Power.PDH_ID, "can_s" + Constants.Power.PDH_BUS_INDEX,
+          "PowerDistributionHub");
+    }
     pdh = Constants.Power.PDH_PRESENT
         ? new PowerDistribution(Constants.Power.PDH_BUS_INDEX, Constants.Power.PDH_ID,
             PowerDistribution.ModuleType.REV)
@@ -257,6 +262,13 @@ public final class Numbers {
     hood = new Hood();
     shooter = new Shooter();
     deploy = new Deploy();
+    // Phoenix builds the deploy's two Talons, so Catalyst's roster never hears of them; Console's
+    // header strip counts motors from it.
+    var deployMotors = deploy.getMechanism().getDifferentialMechanism();
+    DeviceRoster.registerMotor("DeployLeader", Constants.MECHANISM_BUS, Constants.Mechanisms.DEPLOY_LEADER,
+        deployMotors.getLeader()::isConnected);
+    DeviceRoster.registerMotor("DeployFollower", Constants.MECHANISM_BUS, Constants.Mechanisms.DEPLOY_FOLLOWER,
+        deployMotors.getFollower()::isConnected);
     hopperCanRange = newHopperCanRange();
     towerSensor = new DigitalInput(Constants.SmartIo.TOWER_SENSOR);
     hubActivity = new HubActivity();
