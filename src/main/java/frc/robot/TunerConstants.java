@@ -126,24 +126,32 @@ public class TunerConstants {
   //   X2 set  6.82 / 6.20 / 5.68        X4 set  5.67 / 5.15 / 4.73
   //
   // Coupling = 54 / pinion teeth: 5.40 / 4.91 / 4.50. So a measured coupling ratio names the
-  // pinion, and the measured drive ratio then names the kit. 581's own robot ran the X1 set with a
-  // 10T pinion (7.67, coupling 5.4); Catalyst X1's X2i the X3 set with an 11T (5.89, 4.91) - the
-  // default here, until Numbers' modules are measured.
+  // pinion, and the measured drive ratio then names the kit.
+  //
+  // The default is 581's: BOTH of their bots run the X1 set with a 10T pinion - kDriveGearRatio
+  // 7.673684210526316 (= 5.4 * 27/19) and kCoupleRatio 5.4 in CompTunerConstants and
+  // PracticeTunerConstants alike (team581/offseason-2026, comp-bot/.../generated), and their comp
+  // bot's 4.02 m/s at 12 V is exactly an X60's FOC free speed through 7.67:1 on a 4 in wheel.
+  // Numbers copies 581's robot, so that is the best prior; Catalyst X1's X2i, for comparison, runs
+  // the X3 set with an 11T (5.89, 4.91). Measured on Numbers, these stop being calibration(...).
 
   /** Free speed of a Kraken X60 under FOC at 12 V, rpm (WCP). The speed at 12 V is worked from it. */
   static final double KRAKEN_X60_FOC_FREE_RPM = 5800.0;
 
-  /** Every 1 rotation of the azimuth results in kCoupleRatio drive motor turns. */
-  private static final double kCoupleRatio = Constants.calibration("TunerConstants.COUPLING_RATIO", 54.0 / 11.0);
+  /** Every 1 rotation of the azimuth results in kCoupleRatio drive motor turns. 54 / 10T. */
+  private static final double kCoupleRatio = Constants.calibration("TunerConstants.COUPLING_RATIO", 5.4);
 
-  /** Drive motor turns per wheel turn. X3 set, 11T: exactly 54/11 * 1.2. */
+  /** Drive motor turns per wheel turn. X1 set, 10T, as 581's Tuner X wrote it. */
   private static final double kDriveGearRatio =
-      Constants.calibration("TunerConstants.DRIVE_GEAR_RATIO", 54.0 / 11.0 * 1.2);
+      Constants.calibration("TunerConstants.DRIVE_GEAR_RATIO", 7.673684210526316);
 
   /** Published for every X2 variant; the wheel setup measures it too, as a check. */
   private static final double kSteerGearRatio = 12.1;
 
-  /** A 4 in wheel, until the Wheel radius calibration mode says what the tread really is. */
+  /**
+   * A 4 in wheel - the CAD's tread measures 0.0508 m too - until the Wheel radius calibration mode
+   * says what the worn tread really rolls.
+   */
   public static final Distance kWheelRadius =
       Inches.of(Constants.calibration("TunerConstants.WHEEL_RADIUS_IN", 2.0));
 
@@ -153,9 +161,12 @@ public class TunerConstants {
       MetersPerSecond.of(
           KRAKEN_X60_FOC_FREE_RPM / 60.0 / kDriveGearRatio * 2.0 * Math.PI * kWheelRadius.in(Meters));
 
-  // X2 family, as 581's Tuner X output for these modules: left drive not inverted, right
-  // inverted, steer motors inverted, encoders not. The wheel directions mode and the wheel setup's
-  // steer-sense check say whether Numbers agrees.
+  // Inversions, from 581's Tuner X output for these modules. Left drive not inverted on both of
+  // their bots; the RIGHT side disagrees between them - true on the practice bot, false on the comp
+  // bot. This keeps the practice bot's true, and the Wheel directions mode (on blocks: every wheel
+  // must roll forward) decides for Numbers. Steer motors inverted and encoders not, on both; the
+  // wheel setup's steer-sense check (Setup/ModuleCheck/<module>/SteerSense) says whether Numbers
+  // agrees.
   private static final boolean kInvertLeftSide = false;
   private static final boolean kInvertRightSide = true;
   private static final boolean kSteerMotorInverted = true;

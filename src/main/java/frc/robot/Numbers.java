@@ -1,15 +1,23 @@
 package frc.robot;
 
+import static org.wpilib.units.Units.Meters;
+import static org.wpilib.units.Units.Volts;
+
+import com.ctre.phoenix6.BaseStatusSignal;
+import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.hardware.CANcoder;
 import com.ctre.phoenix6.hardware.CANrange;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.swerve.SwerveDrivetrain;
+import com.ctre.phoenix6.swerve.SwerveRequest;
 import frc.lib.catalyst.command.CatalystCommand;
 import frc.lib.catalyst.command.Commands;
 import frc.lib.catalyst.hardware.CANRegistry;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.logging.WpilogSink;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
+import frc.lib.catalyst.subsystems.swerve.WheelRadiusCalibration;
+import frc.lib.catalyst.sysid.SysIdRoutine;
 import frc.lib.catalyst.util.AlertManager;
 import frc.lib.catalyst.util.TunableNumber;
 import frc.robot.conveyor.Conveyor;
@@ -21,15 +29,22 @@ import frc.robot.intake.Intake;
 import frc.robot.managers.HopperManager;
 import frc.robot.managers.RobotManager;
 import frc.robot.shooter.Shooter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
+import org.wpilib.command3.Coroutine;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.button.CommandNiDsXboxController;
 import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.hardware.discrete.DigitalInput;
+import org.wpilib.networktables.DoubleEntry;
+import org.wpilib.networktables.NetworkTable;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.system.Timer;
 
 /**
  * Numbers: team 5805's offseason copy of team 581's 2026 comp bot, on Systemcore and FrcCatalyst
@@ -85,6 +100,16 @@ public final class Numbers {
   public final HopperManager hopperManager;
   public final RobotManager robotManager;
   public final NumbersAutos autos;
+  /** Wheel zeroing, the module map and ratio checks, and coast-while-disabled. */
+  final WheelSetup setup;
+  /** The Find motor mode. */
+  final MotorFinder finder;
+  public final SysIdRoutine driveSysId;
+  private final SwerveRequest.SysIdSwerveTranslation sysIdRequest = new SwerveRequest.SysIdSwerveTranslation();
+  /** Which id the Find motor mode runs; set it from the laptop before enabling. 581's front-left drive. */
+  static final long FIND_MOTOR_ID_DEFAULT = 3;
+  private final DoubleEntry findMotorId = NetworkTableInstance.getDefault()
+      .getDoubleTopic("/Catalyst/Numbers/Setup/FindMotorId").getEntry(FIND_MOTOR_ID_DEFAULT);
 
   // ------------------------------------------------------------------ people
   /**
@@ -98,7 +123,7 @@ public final class Numbers {
 
   // ------------------------------------------------------------------ state
   private boolean hasArmedHoming = false;
-  /** Set by a bring-up mode that needs the mechanisms to itself; the managers skip their loop. */
+  /** Set by a bring-up mode: the managers skip their loop and every mechanism is left neutral. */
   private volatile boolean managersPaused = false;
   private int guardedPlaceholderCount = -1;
   private DriveGuard.Verdict driveVerdict;
@@ -112,6 +137,9 @@ public final class Numbers {
     // Idle until an op mode says otherwise. A default drive command set here would take the sticks
     // during autonomous.
     drive.setDefaultCommand(drive.idle());
+    setup = new WheelSetup(drivetrain);
+    driveSysId = new SysIdRoutine(new SysIdRoutine.Config(), new SysIdRoutine.Mechanism(
+        volts -> drivetrain.setControl(sysIdRequest.withVolts(volts.in(Volts))), null, drive));
 
     intake = new Intake();
     conveyor = new Conveyor();
@@ -138,6 +166,8 @@ public final class Numbers {
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
 
     autos = new NumbersAutos(drive);
+    finder = new MotorFinder(drivetrain, allTalons());
+    findMotorId.set(FIND_MOTOR_ID_DEFAULT);
 
     // maple-sim has no WPILib 2027 build (its only release is compiled against edu.wpi.first), so
     // the drivetrain simulates on Phoenix's own model, stepped by Catalyst's SwerveSubsystem.
@@ -172,6 +202,7 @@ public final class Numbers {
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
 
+    setup.periodic();
     refreshGuard();
   }
 
@@ -281,12 +312,215 @@ public final class Numbers {
     return Commands.runOnce(action).ignoringDisable(true);
   }
 
-  // ---------------------------------------------------------------- the drive guard
+  // ---------------------------------------------------------------- bring-up
 
-  /** Pause or resume the managers' loop, for a bring-up mode that needs the mechanisms to itself. */
-  void pauseManagers(boolean paused) {
-    managersPaused = paused;
+  /**
+   * A bring-up mode has started.
+   *
+   * @param pauseManagers stop the managers' loop and leave every mechanism neutral, so nothing spins
+   *     that the mode did not ask for - 581's managers warm-idle the shooter whenever the robot is
+   *     enabled, and while the mechanism ids are still a plan, "the shooter" may be something else
+   * @param holdDrivetrain keep the drivetrain uncommanded and coasting (Find motor, Zero wheels)
+   */
+  void enterBringUp(boolean pauseManagers, boolean holdDrivetrain) {
+    if (pauseManagers) {
+      managersPaused = true;
+      shooter.idle();
+      intake.idle();
+      conveyor.idle();
+      feeder.idle();
+      // Neutral, not the hood's 13 deg: a hood mid-homing would otherwise keep pushing into its stop.
+      hood.getMechanism().getMotor().stop();
+      deploy.idle();
+    }
+    setup.holdForMode(holdDrivetrain);
   }
+
+  /** The bring-up mode has ended: the managers and the drivetrain are the robot's again. */
+  void exitBringUp() {
+    setup.holdForMode(false);
+    managersPaused = false;
+  }
+
+  /** Find motor: the id on /Catalyst/Numbers/Setup/FindMotorId, read when the mode starts. */
+  CatalystCommand findMotor() {
+    int id = (int) Math.round(findMotorId.get(FIND_MOTOR_ID_DEFAULT));
+    // The drivetrain and the shooter each have a default command that would command the motor
+    // being probed; requiring them stops both for the length of the run.
+    return finder.command(id, drive, shooter.getMechanism());
+  }
+
+  /**
+   * Zero wheels here: the wheels are lined up by hand, straight ahead with the bevel gears on the
+   * robot's left, and every CANcoder is made to read zero. Allowed while enabled only because this
+   * mode holds the drivetrain uncommanded for as long as it runs.
+   */
+  CatalystCommand zeroWheelsHere() {
+    return Commands.of("Zero wheels here", coroutine -> {
+      // A quarter second of hold first, so no steer loop is still acting when the encoders are read.
+      waitFor(coroutine, 0.25, () -> false);
+      setup.zeroWheels(true);
+    }, drive);
+  }
+
+  /**
+   * Wheel directions, on blocks: forward, then left, then turning left, a second and a half each at a
+   * walking pace, robot-centric. {@code /Catalyst/Numbers/Setup/WheelDirections} says what every wheel
+   * should be doing right now; a wheel that disagrees has its drive inversion wrong.
+   */
+  CatalystCommand wheelDirections() {
+    String key = "Numbers/Setup/WheelDirections";
+    double[][] steps = {{0.5, 0, 0}, {0, 0.5, 0}, {0, 0, 1.0}};
+    String[] says = {
+      "FORWARD: every wheel straight ahead, the tops of all four rolling toward the front",
+      "LEFT: every wheel pointing left, the tops rolling toward the robot's left",
+      "TURNING LEFT: every wheel square to the centre, as if spinning counter-clockwise seen from above"
+    };
+    return Commands.of("Wheel directions", coroutine -> {
+      for (int s = 0; s < steps.length; s++) {
+        CatalystLog.log(key, says[s]);
+        System.out.println("[Numbers] Wheel directions - " + says[s]);
+        double start = Timer.getTimestamp();
+        while (Timer.getTimestamp() - start < 1.5) {
+          drive.driveRobotCentric(steps[s][0], steps[s][1], steps[s][2]);
+          coroutine.yield();
+        }
+        CatalystLog.log(key, "pause");
+        start = Timer.getTimestamp();
+        while (Timer.getTimestamp() - start < 1.0) {
+          drive.driveRobotCentric(0, 0, 0);
+          coroutine.yield();
+        }
+      }
+      CatalystLog.log(key, "done");
+    }, drive).finallyDo(() -> drive.driveRobotCentric(0, 0, 0));
+  }
+
+  /** Spin in place for a few turns and publish the wheel radius the odometry implies. */
+  CatalystCommand wheelRadiusCalibration() {
+    return WheelRadiusCalibration.builder(drive)
+        .currentWheelRadius(TunerConstants.kWheelRadius.in(Meters))
+        .driveBaseRadius(Constants.Chassis.DRIVE_BASE_RADIUS_M)
+        .rotations(3)
+        .build();
+  }
+
+  /**
+   * Measure the drive current at which the wheels break traction (see {@link SlipCurrentMeasurement}):
+   * the front bumper squarely against a wall, the modules straight, the drive voltage ramped until a
+   * wheel slips. It owns the drivetrain while it runs, publishes under
+   * /Catalyst/Calibration/SlipCurrent/ (where Console shows calibrations), and leaves the drive at
+   * 0 V however it ends. Ported from Catalyst X1.
+   */
+  CatalystCommand slipCurrentCalibration() {
+    NetworkTable nt = NetworkTableInstance.getDefault()
+        .getTable("Catalyst").getSubTable("Calibration").getSubTable("SlipCurrent");
+    return Commands.of("Slip current", coroutine -> {
+      SlipCurrentMeasurement m = new SlipCurrentMeasurement();
+      int n = NumbersDrivetrain.MODULE_NAMES.length;
+      StatusSignal<?>[] current = new StatusSignal<?>[n];
+      for (int i = 0; i < n; i++) {
+        current[i] = drivetrain.getModule(i).getDriveMotor().getStatorCurrent();
+      }
+      // The stator current arrives a few times a second by default; the ramp needs it every loop.
+      BaseStatusSignal.setUpdateFrequencyForAll(100, current);
+      nt.getEntry("Status").setString("running");
+      for (String key : new String[] {"SlipAmps", "RecommendedAmps"}) {
+        nt.getEntry(key).setDouble(Double.NaN);
+      }
+      nt.getEntry("Result").setString("");
+      nt.getEntry("Snippet").setString("");
+      double volts = 0.0;
+      while (!m.done()) {
+        drivetrain.setControl(sysIdRequest.withVolts(volts));
+        coroutine.yield();
+        BaseStatusSignal.refreshAll(current);
+        var state = drivetrain.getState();
+        double[] speed = new double[n];
+        double[] amps = new double[n];
+        for (int i = 0; i < n; i++) {
+          speed[i] = state.ModuleVelocities[i].velocity;
+          amps[i] = current[i].getValueAsDouble();
+        }
+        volts = m.step(Timer.getTimestamp(), speed, amps);
+        nt.getEntry("Volts").setDouble(m.volts());
+        nt.getEntry("PeakAmps").setDouble(m.peakAmps());
+      }
+      drivetrain.setControl(sysIdRequest.withVolts(0.0));
+      if (m.phase() == SlipCurrentMeasurement.Phase.SLIPPED) {
+        String wheel = NumbersDrivetrain.MODULE_NAMES[m.slipWheel()];
+        nt.getEntry("SlipAmps").setDouble(m.slipAmps());
+        nt.getEntry("RecommendedAmps").setDouble(m.recommendedAmps());
+        nt.getEntry("Result").setString(String.format("Wheels slip at %.0f A (%s first): set %.0f A",
+            m.slipAmps(), wheel, m.recommendedAmps()));
+        nt.getEntry("Snippet").setString(String.format(
+            "kSlipCurrent = Amps.of(%.0f); // measured %.1f A at the %s wheel",
+            m.recommendedAmps(), m.slipAmps(), wheel));
+        nt.getEntry("Status").setString("done");
+      } else {
+        nt.getEntry("Status").setString("stopped: " + m.reason());
+      }
+    }, drive).finallyDo(cancelled -> {
+      // A cancelled coroutine is abandoned, not unwound (a disable, a new op mode): nothing after its
+      // last yield runs. Phoenix would keep applying the last ramp voltage, and would again on the next
+      // enable until another request replaced it - so the drive is set to 0 V here, on every way out.
+      drivetrain.setControl(sysIdRequest.withVolts(0.0));
+      if (cancelled) {
+        nt.getEntry("Status").setString("stopped: cancelled before a wheel slipped");
+      }
+    });
+  }
+
+  /** Home the hood alone: into its retracted stop by current spike, as every first enable does. */
+  CatalystCommand homeHood() {
+    return homing("Home hood", robotManager::homeShooterHoodRequest, hood::hasHomed,
+        "the hood homed on its retracted stop (11 deg)",
+        "the hood did not home in 5 s: check it moved DOWN toward its stop at -1 V, and the 10 A threshold");
+  }
+
+  /** Home the deploy alone: both motors together, into a stop by current spike (581's outer stop). */
+  CatalystCommand homeDeploy() {
+    return homing("Home deploy", hopperManager::homeDeployRequest, deploy::hasHomed,
+        "the deploy homed on its outer stop (11.9 in), both sides together",
+        "the deploy did not home in 5 s: check both sides moved OUT together, and the 35 A threshold");
+  }
+
+  private CatalystCommand homing(String name, Runnable arm, BooleanSupplier homed, String ok, String failed) {
+    return Commands.of(name, coroutine -> {
+      arm.run();
+      waitFor(coroutine, 5.0, homed);
+      String result = "[Numbers] " + name + ": " + (homed.getAsBoolean() ? ok : failed);
+      System.out.println(result);
+      CatalystLog.log("Numbers/Setup/Homing", result);
+      AlertManager.getInstance().info("Numbers", result);
+    });
+  }
+
+  private static void waitFor(Coroutine coroutine, double seconds, BooleanSupplier done) {
+    double start = Timer.getTimestamp();
+    while (Timer.getTimestamp() - start < seconds && !done.getAsBoolean()) {
+      coroutine.yield();
+    }
+  }
+
+  /** Every Talon FX the robot drives, through the object that drives it - for the Find motor mode. */
+  private List<TalonFX> allTalons() {
+    List<TalonFX> talons = new ArrayList<>();
+    for (int i = 0; i < 4; i++) {
+      talons.add(drivetrain.getModule(i).getDriveMotor());
+      talons.add(drivetrain.getModule(i).getSteerMotor());
+    }
+    for (var motor : List.of(intake.getMechanism().getMotor(), conveyor.getMechanism().getMotor(),
+        feeder.getMechanism().getMotor(), hood.getMechanism().getMotor(), shooter.getMechanism().getPrimaryMotor())) {
+      talons.add(motor.getTalonFX());
+      talons.addAll(motor.getFollowerTalonFXs());
+    }
+    talons.add(deploy.getMechanism().getDifferentialMechanism().getLeader());
+    talons.add(deploy.getMechanism().getDifferentialMechanism().getFollower());
+    return talons;
+  }
+
+  // ---------------------------------------------------------------- the drive guard
 
   /** The guard's answer for {@code use}, as of now. */
   DriveGuard.Verdict guard(DriveGuard.Use use) {

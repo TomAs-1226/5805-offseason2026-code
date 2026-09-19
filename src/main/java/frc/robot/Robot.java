@@ -2,9 +2,13 @@ package frc.robot;
 
 import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
+import frc.lib.catalyst.sysid.SysIdRoutine;
+import java.util.function.Supplier;
+import org.wpilib.command3.Command;
 import org.wpilib.framework.OpModeRobot;
 import org.wpilib.opmode.Autonomous;
 import org.wpilib.opmode.Teleop;
+import org.wpilib.opmode.Utility;
 
 /**
  * The op modes the Driver Station lists for Numbers.
@@ -74,6 +78,129 @@ public class Robot extends OpModeRobot {
   public static class Leave extends CommandOpMode {
     public Leave() {
       super(() -> ROBOT.autonomous("Leave", true, ROBOT.autos::leave));
+    }
+  }
+
+  // ------------------------------------------------------------------ bring-up (docs/BRING_UP.md)
+
+  /**
+   * A bring-up mode: its command, with the managers paused and every mechanism neutral for as long
+   * as the mode runs - not just the command - so nothing spins that the mode did not ask for.
+   */
+  abstract static class BringUp extends CommandOpMode {
+    private final boolean pauseManagers;
+    private final boolean holdDrivetrain;
+
+    BringUp(Supplier<Command> command, boolean pauseManagers, boolean holdDrivetrain) {
+      super(command);
+      this.pauseManagers = pauseManagers;
+      this.holdDrivetrain = holdDrivetrain;
+    }
+
+    @Override
+    protected void onStart() {
+      ROBOT.enterBringUp(pauseManagers, holdDrivetrain);
+      super.onStart();
+    }
+
+    @Override
+    protected void onEnd() {
+      try {
+        super.onEnd();
+      } finally {
+        ROBOT.exitBringUp();
+      }
+    }
+  }
+
+  @Utility(name = "Find motor", group = "Bring-up",
+           description = "1.5 V for 1 s on the id in Setup/FindMotorId; says what moved")
+  public static class FindMotor extends BringUp {
+    public FindMotor() {
+      super(ROBOT::findMotor, true, true);
+    }
+  }
+
+  @Utility(name = "Zero wheels here", group = "Bring-up",
+           description = "Wheels straight, bevels left: every CANcoder reads zero, kept")
+  public static class ZeroWheels extends BringUp {
+    public ZeroWheels() {
+      super(ROBOT::zeroWheelsHere, true, true);
+    }
+  }
+
+  @Utility(name = "Wheel directions (on blocks)", group = "Bring-up",
+           description = "Forward, left, then turning left: every wheel must agree")
+  public static class WheelDirections extends BringUp {
+    public WheelDirections() {
+      super(() -> ROBOT.guarded("Wheel directions", DriveGuard.Use.CALIBRATE, ROBOT::wheelDirections),
+          true, false);
+    }
+  }
+
+  @Utility(name = "Wheel radius calibration", group = "Bring-up",
+           description = "Three turns on carpet; prints the wheel radius odometry implies")
+  public static class WheelRadius extends BringUp {
+    public WheelRadius() {
+      super(() -> ROBOT.guarded("Wheel radius calibration", DriveGuard.Use.CALIBRATE,
+          ROBOT::wheelRadiusCalibration), true, false);
+    }
+  }
+
+  @Utility(name = "Slip current", group = "Bring-up",
+           description = "Bumper against a wall: ramps the drive until a wheel slips")
+  public static class SlipCurrent extends BringUp {
+    public SlipCurrent() {
+      super(() -> ROBOT.guarded("Slip current", DriveGuard.Use.CALIBRATE, ROBOT::slipCurrentCalibration),
+          true, false);
+    }
+  }
+
+  @Utility(name = "Home hood", group = "Bring-up",
+           description = "Drives the hood into its stop by current; says if it homed")
+  public static class HomeHood extends BringUp {
+    public HomeHood() {
+      super(ROBOT::homeHood, false, false);
+    }
+  }
+
+  @Utility(name = "Home deploy", group = "Bring-up",
+           description = "Both deploy motors together into a stop by current")
+  public static class HomeDeploy extends BringUp {
+    public HomeDeploy() {
+      super(ROBOT::homeDeploy, false, false);
+    }
+  }
+
+  @Utility(name = "SysId drive: quasistatic forward", group = "SysId")
+  public static class SysIdQuasistaticForward extends BringUp {
+    public SysIdQuasistaticForward() {
+      super(() -> ROBOT.guarded("SysId", DriveGuard.Use.CALIBRATE,
+          () -> ROBOT.driveSysId.quasistatic(SysIdRoutine.Direction.FORWARD)), true, false);
+    }
+  }
+
+  @Utility(name = "SysId drive: quasistatic reverse", group = "SysId")
+  public static class SysIdQuasistaticReverse extends BringUp {
+    public SysIdQuasistaticReverse() {
+      super(() -> ROBOT.guarded("SysId", DriveGuard.Use.CALIBRATE,
+          () -> ROBOT.driveSysId.quasistatic(SysIdRoutine.Direction.REVERSE)), true, false);
+    }
+  }
+
+  @Utility(name = "SysId drive: dynamic forward", group = "SysId")
+  public static class SysIdDynamicForward extends BringUp {
+    public SysIdDynamicForward() {
+      super(() -> ROBOT.guarded("SysId", DriveGuard.Use.CALIBRATE,
+          () -> ROBOT.driveSysId.dynamic(SysIdRoutine.Direction.FORWARD)), true, false);
+    }
+  }
+
+  @Utility(name = "SysId drive: dynamic reverse", group = "SysId")
+  public static class SysIdDynamicReverse extends BringUp {
+    public SysIdDynamicReverse() {
+      super(() -> ROBOT.guarded("SysId", DriveGuard.Use.CALIBRATE,
+          () -> ROBOT.driveSysId.dynamic(SysIdRoutine.Direction.REVERSE)), true, false);
     }
   }
 }

@@ -277,6 +277,11 @@ public class Deploy {
     return mechanism.isHomed() && mechanism.atLength(STOW_LENGTH_INCHES);
   }
 
+  /** The differential mechanism underneath, for telemetry, tests and the bring-up modes. */
+  public DifferentialLinearMechanism getMechanism() {
+    return mechanism;
+  }
+
   /** Release active position control and hold the motors in neutral until the next length command. */
   public void idle() {
     idling = true;

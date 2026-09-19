@@ -28,3 +28,8 @@ desktop.ini
 
 # Catalyst writes its motor history here when the robot runs in simulation.
 catalyst/
+
+# Measurements the setup modes store beside the jar; in simulation that is this directory.
+numbers-setup.properties
+# tools/record.py captures.
+recordings/

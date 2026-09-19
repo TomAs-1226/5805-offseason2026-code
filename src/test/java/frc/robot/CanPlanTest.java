@@ -62,14 +62,15 @@ class CanPlanTest {
 
   @Test
   void theSpeedAtTwelveVoltsFollowsTheRatioAndTheWheel() {
-    // X3 set, 11T pinion, a 2 in radius: 5800 rpm / 60 / 5.8909 * 2 pi * 0.0508 m = 5.24 m/s.
+    // 581's X1 set, 10T pinion, a 2 in radius: 5800 rpm / 60 / 7.6737 * 2 pi * 0.0508 m = 4.02 m/s -
+    // exactly the speed 581's comp bot file carries, which is how that default was chosen.
     double expected = TunerConstants.KRAKEN_X60_FOC_FREE_RPM / 60.0
         / TunerConstants.FrontLeft.DriveMotorGearRatio * 2 * Math.PI * TunerConstants.FrontLeft.WheelRadius;
     assertEquals(expected, TunerConstants.kSpeedAt12Volts.in(org.wpilib.units.Units.MetersPerSecond), 1e-9);
     if (Constants.isPlaceholder("TunerConstants.DRIVE_GEAR_RATIO")
         && Constants.isPlaceholder("TunerConstants.WHEEL_RADIUS_IN")) {
-      assertEquals(5.24, TunerConstants.kSpeedAt12Volts.in(org.wpilib.units.Units.MetersPerSecond), 0.005);
-      assertEquals(54.0 / 11.0, TunerConstants.FrontLeft.CouplingGearRatio, 1e-12);
+      assertEquals(4.02, TunerConstants.kSpeedAt12Volts.in(org.wpilib.units.Units.MetersPerSecond), 0.005);
+      assertEquals(5.4, TunerConstants.FrontLeft.CouplingGearRatio, 1e-12);
     }
   }
 

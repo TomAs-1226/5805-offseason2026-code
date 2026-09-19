@@ -184,76 +184,96 @@ public final class Constants {
     public static final int OPERATOR = 1;
   }
 
-  /** One device in the CAN plan. */
-  public record CanDevice(String name, String bus, int id, String type) {}
+  /**
+   * One device in the CAN plan.
+   *
+   * @param name what the robot calls it, as CANRegistry and the Find motor mode report it
+   * @param leader the device it follows, or "" for one that is commanded itself
+   * @param positive what positive output should visibly do, for the Find motor mode's direction
+   *     check; "" where one motor alone shows nothing useful (a drive motor: the Wheel directions
+   *     mode checks those)
+   */
+  public record CanDevice(String name, String bus, int id, String type, String leader, String positive) {}
 
   /**
-   * Every CAN device on the robot, as planned, for the plan's own checks. The robot claims each of
-   * these in CANRegistry as it builds them, which is what turns a duplicate into a boot-time
-   * exception; this list is what a test checks without a robot.
+   * Every CAN device on the robot, as planned, for the plan's own checks and the Find motor mode.
+   * The robot claims each of these in CANRegistry as it builds them, which is what turns a
+   * duplicate into a boot-time exception; this list is what a test checks without a robot.
    */
   public static List<CanDevice> canPlan() {
     String d = DRIVETRAIN_BUS;
     String m = MECHANISM_BUS;
-    List<CanDevice> plan = new java.util.ArrayList<>(List.of(
-        new CanDevice("Pigeon", d, Drivetrain.PIGEON, "Pigeon2"),
-        new CanDevice("FrontLeftDrive", d, Drivetrain.FL_DRIVE, "TalonFX"),
-        new CanDevice("FrontLeftSteer", d, Drivetrain.FL_STEER, "TalonFX"),
-        new CanDevice("FrontLeftEncoder", d, Drivetrain.FL_ENCODER, "CANcoder"),
-        new CanDevice("FrontRightDrive", d, Drivetrain.FR_DRIVE, "TalonFX"),
-        new CanDevice("FrontRightSteer", d, Drivetrain.FR_STEER, "TalonFX"),
-        new CanDevice("FrontRightEncoder", d, Drivetrain.FR_ENCODER, "CANcoder"),
-        new CanDevice("BackLeftDrive", d, Drivetrain.BL_DRIVE, "TalonFX"),
-        new CanDevice("BackLeftSteer", d, Drivetrain.BL_STEER, "TalonFX"),
-        new CanDevice("BackLeftEncoder", d, Drivetrain.BL_ENCODER, "CANcoder"),
-        new CanDevice("BackRightDrive", d, Drivetrain.BR_DRIVE, "TalonFX"),
-        new CanDevice("BackRightSteer", d, Drivetrain.BR_STEER, "TalonFX"),
-        new CanDevice("BackRightEncoder", d, Drivetrain.BR_ENCODER, "CANcoder"),
-        new CanDevice("DeployLeader", m, Mechanisms.DEPLOY_LEADER, "TalonFX"),
-        new CanDevice("DeployFollower", m, Mechanisms.DEPLOY_FOLLOWER, "TalonFX"),
-        new CanDevice("IntakeLeft", m, Mechanisms.INTAKE_LEFT, "TalonFX"),
-        new CanDevice("IntakeRight", m, Mechanisms.INTAKE_RIGHT, "TalonFX"),
-        new CanDevice("ConveyorTop", m, Mechanisms.CONVEYOR_TOP, "TalonFX"),
-        new CanDevice("ConveyorBottom", m, Mechanisms.CONVEYOR_BOTTOM, "TalonFX"),
-        new CanDevice("FeederTop", m, Mechanisms.FEEDER_TOP, "TalonFX"),
-        new CanDevice("FeederBottom", m, Mechanisms.FEEDER_BOTTOM, "TalonFX"),
-        new CanDevice("Hood", m, Mechanisms.HOOD, "TalonFX"),
-        new CanDevice("ShooterBottomLeft", m, Mechanisms.SHOOTER_BOTTOM_LEFT, "TalonFX"),
-        new CanDevice("ShooterBottomRight", m, Mechanisms.SHOOTER_BOTTOM_RIGHT, "TalonFX"),
-        new CanDevice("ShooterTopLeft", m, Mechanisms.SHOOTER_TOP_LEFT, "TalonFX"),
-        new CanDevice("ShooterTopRight", m, Mechanisms.SHOOTER_TOP_RIGHT, "TalonFX"),
-        new CanDevice("HopperCANrange", m, Mechanisms.HOPPER_CANRANGE, "CANrange")));
+    List<CanDevice> plan = new java.util.ArrayList<>();
+    plan.add(new CanDevice("Pigeon", d, Drivetrain.PIGEON, "Pigeon2", "", ""));
+    int[][] modules = {
+      {Drivetrain.FL_DRIVE, Drivetrain.FL_STEER, Drivetrain.FL_ENCODER},
+      {Drivetrain.FR_DRIVE, Drivetrain.FR_STEER, Drivetrain.FR_ENCODER},
+      {Drivetrain.BL_DRIVE, Drivetrain.BL_STEER, Drivetrain.BL_ENCODER},
+      {Drivetrain.BR_DRIVE, Drivetrain.BR_STEER, Drivetrain.BR_ENCODER},
+    };
+    String[] corners = {"FrontLeft", "FrontRight", "BackLeft", "BackRight"};
+    for (int i = 0; i < 4; i++) {
+      plan.add(new CanDevice(corners[i] + "Drive", d, modules[i][0], "TalonFX", "", ""));
+      plan.add(new CanDevice(corners[i] + "Steer", d, modules[i][1], "TalonFX", "",
+          "the " + corners[i] + " module turns"));
+      plan.add(new CanDevice(corners[i] + "Encoder", d, modules[i][2], "CANcoder", "", ""));
+    }
+    plan.add(new CanDevice("DeployLeader", m, Mechanisms.DEPLOY_LEADER, "TalonFX", "", "the deploy extends"));
+    plan.add(new CanDevice("DeployFollower", m, Mechanisms.DEPLOY_FOLLOWER, "TalonFX", "DeployLeader", ""));
+    plan.add(new CanDevice("IntakeLeft", m, Mechanisms.INTAKE_LEFT, "TalonFX", "", "the intake rollers pull fuel in"));
+    plan.add(new CanDevice("IntakeRight", m, Mechanisms.INTAKE_RIGHT, "TalonFX", "IntakeLeft", ""));
+    plan.add(new CanDevice("ConveyorTop", m, Mechanisms.CONVEYOR_TOP, "TalonFX", "",
+        "the conveyor carries fuel toward the feeder"));
+    plan.add(new CanDevice("ConveyorBottom", m, Mechanisms.CONVEYOR_BOTTOM, "TalonFX", "ConveyorTop", ""));
+    plan.add(new CanDevice("FeederTop", m, Mechanisms.FEEDER_TOP, "TalonFX", "",
+        "the feeder pushes fuel up into the shooter"));
+    plan.add(new CanDevice("FeederBottom", m, Mechanisms.FEEDER_BOTTOM, "TalonFX", "FeederTop", ""));
+    plan.add(new CanDevice("Hood", m, Mechanisms.HOOD, "TalonFX", "",
+        "the hood's angle rises: its front end lifts, flattening the shot"));
+    plan.add(new CanDevice("ShooterBottomLeft", m, Mechanisms.SHOOTER_BOTTOM_LEFT, "TalonFX", "ShooterTopRight", ""));
+    plan.add(new CanDevice("ShooterBottomRight", m, Mechanisms.SHOOTER_BOTTOM_RIGHT, "TalonFX", "ShooterTopRight", ""));
+    plan.add(new CanDevice("ShooterTopLeft", m, Mechanisms.SHOOTER_TOP_LEFT, "TalonFX", "ShooterTopRight", ""));
+    plan.add(new CanDevice("ShooterTopRight", m, Mechanisms.SHOOTER_TOP_RIGHT, "TalonFX", "",
+        "the flywheel spins the shooting way: its surface moves up past the fuel toward the exit"));
+    plan.add(new CanDevice("HopperCANrange", m, Mechanisms.HOPPER_CANRANGE, "CANrange", "", ""));
     if (Power.PDH_PRESENT) {
-      plan.add(new CanDevice("PDH", "can_s" + Power.PDH_BUS_INDEX, Power.PDH_ID, "PowerDistributionHub"));
+      plan.add(new CanDevice("PDH", "can_s" + Power.PDH_BUS_INDEX, Power.PDH_ID, "PowerDistributionHub", "", ""));
     }
     return List.copyOf(plan);
   }
 
   // ------------------------------------------------------------------ chassis
   /**
-   * The chassis, as far as the drivetrain math and the spec sheet need it. Module positions are the
-   * geometry {@link TunerConstants} reads, so the two cannot disagree; 581's practice bot's are the
-   * placeholder (their comp bot's were half that, a Tuner X regeneration error).
+   * The chassis, as far as the drivetrain math and the spec sheet need it.
+   *
+   * <p>The geometry is <b>measured</b>, from Numbers' own Onshape CAD: the glTF export "Assembly
+   * 1.gltf" of 2026-09-17, processed into {@code ~/dev/CatalystConsole/src/vendor/robot.json}
+   * ({@code modules}, {@code framePerimeter}, {@code bounds}; confidence "high" for each). The four
+   * steering axes sit at x = +-0.2794 m and y = +-0.2985 m - 11.0 and 11.75 in, 581's practice bot to
+   * the millimetre. 581's comp bot file says half that (5.5 / 5.875 in), almost certainly a halving
+   * mistake: do not copy it. {@link TunerConstants} reads the module positions from here, so the two
+   * cannot disagree.
    */
   public static final class Chassis {
     private Chassis() {}
 
-    /** PLACEHOLDER: robot centre to each module's wheel, front-to-back, inches. */
-    public static final double MODULE_X_IN = placeholder("Chassis.MODULE_X_IN", 11.0);
-    /** PLACEHOLDER: robot centre to each module's wheel, side-to-side, inches. */
-    public static final double MODULE_Y_IN = placeholder("Chassis.MODULE_Y_IN", 11.75);
+    /** Robot centre to each steering axis, front-to-back, inches (CAD: 0.2794 m). */
+    public static final double MODULE_X_IN = 11.0;
+    /** Robot centre to each steering axis, side-to-side, inches (CAD: 0.2985 m). */
+    public static final double MODULE_Y_IN = 11.75;
 
     public static final double WHEELBASE_M = 2 * MODULE_X_IN * 0.0254;   // front-to-back
     public static final double TRACK_WIDTH_M = 2 * MODULE_Y_IN * 0.0254;  // side-to-side
     /** Centre to a wheel: what the wheel radius calibration turns about. */
     public static final double DRIVE_BASE_RADIUS_M = Math.hypot(WHEELBASE_M / 2, TRACK_WIDTH_M / 2);
 
-    /** PLACEHOLDER: frame perimeter without bumpers, inches. Published only once measured. */
-    public static final double FRAME_LENGTH_IN = placeholder("Chassis.FRAME_LENGTH_IN", 27.25);
-    public static final double FRAME_WIDTH_IN = placeholder("Chassis.FRAME_WIDTH_IN", 28.75);
+    /** Frame perimeter without bumpers, inches: the frame tubes' outer box in CAD (0.6858 x 0.7239 m). */
+    public static final double FRAME_LENGTH_IN = 27.0;
+    public static final double FRAME_WIDTH_IN = 28.5;
+    /** PLACEHOLDER: the CAD places the bumper mounts, not the bumpers. */
     public static final double BUMPER_THICKNESS_IN = placeholder("Chassis.BUMPER_THICKNESS_IN", 3.5);
-    /** PLACEHOLDER: overall height at rest. Published only once measured. */
-    public static final double HEIGHT_M = placeholder("Chassis.HEIGHT_M", 0.55);
+    /** Overall height at rest, hood retracted: the top of the CAD's bounding box. */
+    public static final double HEIGHT_M = 0.555;
 
     /** PLACEHOLDER: as it competes - battery and bumpers on the scale with it. */
     public static final double MASS_KG = placeholder("Chassis.MASS_KG", 60.0);
