@@ -1,16 +1,22 @@
 {
   "fileName": "FrcCatalyst.json",
   "name": "FrcCatalyst",
-  "version": "1.1.0-local",
-  "frcYear": "2026",
+  "version": "2.0.0-alpha.1-a6",
+  "wpilibYear": "2027_alpha5",
   "uuid": "a3f5c1e8-9d24-4b7a-bf12-6e0c3d8a91f4",
-  "mavenUrls": [],
-  "jsonUrl": "https://tomas-1226.github.io/FrcCatalyst/vendordep/FrcCatalyst.json",
+  "mavenUrls": [
+    "https://frcmaven.wpi.edu/artifactory/development/",
+    "https://frcmaven.wpi.edu/artifactory/release/",
+    "https://maven.ctr-electronics.com/release/",
+    "https://3015rangerrobotics.github.io/pathplannerlib/repo",
+    "https://limelightvision.github.io/limelightlib-public/maven/"
+  ],
+  "jsonUrl": "https://tomas-1226.github.io/FrcCatalyst/beta/vendordep/FrcCatalyst.json",
   "javaDependencies": [
     {
       "groupId": "com.frccatalyst",
       "artifactId": "FrcCatalyst",
-      "version": "1.1.0"
+      "version": "2.0.0-alpha.1-a6"
     }
   ],
   "jniDependencies": [],

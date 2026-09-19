@@ -15,11 +15,11 @@ import com.ctre.phoenix6.mechanisms.DifferentialMotorConstants;
 import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
-import edu.wpi.first.wpilibj.DriverStation;
-import frc.lib.catalyst.logging.CatalystLog;
+import org.wpilib.driverstation.DriverStation;
 import frc.robot.Constants;
 import frc.robot.config.RobotKind;
 import frc.robot.lib.mechanisms.DifferentialLinearMechanism;
+import org.wpilib.driverstation.RobotState;
 
 /**
  * The deploy: a two-motor, current-homed linear extension (measured in <b>inches</b>) that pushes
@@ -182,7 +182,7 @@ public class Deploy {
     // autonomous the HOME_INWARD request is immediately overwritten by HOME_OUTWARD on the very next
     // line — home() always ends up homing OUTWARD regardless of match phase. The evident intent was
     // "home inward in auto, outward in teleop". (team581 Deploy.homingRequest)
-    if (DriverStation.isAutonomous()) {
+    if (RobotState.isAutonomous()) {
       mechanism.requestHomeInward();
     }
     mechanism.requestHomeOutward();
@@ -289,20 +289,6 @@ public class Deploy {
     wasHomed = mechanism.isHomed();
 
     actuate();
-    publish();
-  }
-
-  /**
-   * The deploy's position for dashboards, every loop, the way {@code Hood} publishes its angle. Without
-   * it nothing outside the robot can tell how far the intake is out: {@code HopperManager/DeployPose}
-   * names the pose that was asked for, not where the carriage is. The length means nothing until
-   * {@code Deploy/Homed} is true.
-   */
-  private void publish() {
-    CatalystLog.log("Deploy/LengthInches", getLengthInches());
-    CatalystLog.log("Deploy/GoalInches", goalInches);
-    CatalystLog.log("Deploy/Homed", mechanism.isHomed());
-    CatalystLog.log("Deploy/AtGoal", atGoal());
   }
 
   /**

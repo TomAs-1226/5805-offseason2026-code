@@ -1,6 +1,6 @@
 package frc.robot.config;
 
-import edu.wpi.first.wpilibj.RobotController;
+import org.wpilib.system.RobotController;
 
 /**
  * Which physical robot this code is running on, resolved from the roboRIO's serial number.

@@ -1,6 +1,7 @@
 package frc.robot.hub;
 
 import java.util.Optional;
+import org.wpilib.driverstation.RobotState;
 
 /**
  * The 2026 hub shift schedule, as pure functions.
@@ -110,7 +111,7 @@ public final class FmsUtil {
    * The dashboard label for the current shift.
    *
    * <p>Verbatim port of 581 {@code FmsUtil.currentShift}, minus the {@code
-   * DriverStation.isDisabled()/isTeleop()} guard at the top — that guard is impure and now lives in
+   * RobotState.isDisabled()/isTeleop()} guard at the top — that guard is impure and now lives in
    * {@link HubActivity}. The transition segment ({@code <= 33 s}) still distinguishes the three FMS
    * outcomes, so it takes the raw {@link Optional}: empty (no FMS / simulation) reads "TRANSITION",
    * present reads "WON"/"LOST".

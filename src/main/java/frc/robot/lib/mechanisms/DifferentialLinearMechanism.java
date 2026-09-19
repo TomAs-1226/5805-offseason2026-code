@@ -7,10 +7,10 @@ import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.mechanisms.DifferentialMechanism;
-import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.units.measure.Angle;
-import edu.wpi.first.units.measure.Current;
-import edu.wpi.first.wpilibj.RobotBase;
+import org.wpilib.math.util.MathUtil;
+import org.wpilib.units.measure.Angle;
+import org.wpilib.units.measure.Current;
+import org.wpilib.framework.RobotBase;
 
 /**
  * Generic, reusable linear extension mechanism driven by a CTRE Phoenix&nbsp;6 {@link
@@ -277,7 +277,7 @@ public class DifferentialLinearMechanism {
 
   /** Clamp {@code inches} to the configured travel range. */
   public double clamp(double inches) {
-    return MathUtil.clamp(inches, config.minInches, config.maxInches);
+    return Math.clamp(inches, config.minInches, config.maxInches);
   }
 
   /** True once homing has established a valid encoder zero. */

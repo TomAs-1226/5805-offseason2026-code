@@ -1,6 +1,6 @@
 package frc.robot.config;
 
-import edu.wpi.first.networktables.NetworkTableInstance;
+import org.wpilib.networktables.NetworkTableInstance;
 import java.util.function.BooleanSupplier;
 
 /**

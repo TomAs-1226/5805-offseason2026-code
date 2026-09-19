@@ -1,12 +1,13 @@
 package frc.robot;
 
-import static edu.wpi.first.units.Units.MetersPerSecond;
+import com.ctre.phoenix6.CANBus;
+import static org.wpilib.units.Units.MetersPerSecond;
 
 import com.ctre.phoenix6.hardware.CANrange;
-import edu.wpi.first.wpilibj.DigitalInput;
-import edu.wpi.first.wpilibj.RobotBase;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
+import org.wpilib.hardware.discrete.DigitalInput;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.button.CommandNiDsXboxController;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
@@ -18,7 +19,7 @@ import frc.robot.intake.Intake;
 import frc.robot.managers.HopperManager;
 import frc.robot.managers.RobotManager;
 import frc.robot.shooter.Shooter;
-import frc.robot.sim.MapleSimSwerve;
+// import frc.robot.sim.MapleSimSwerve;   // see the note on simSwerve below
 
 /** Wires the hardware, the subsystems, the managers, and the driver bindings together. */
 public class RobotContainer {
@@ -32,15 +33,23 @@ public class RobotContainer {
    */
   private static final double HOPPER_FULL_DISTANCE_METERS = 0.090;
 
-  private final CommandXboxController driver =
-      new CommandXboxController(Constants.Controllers.DRIVER);
-  private final CommandXboxController operator =
-      new CommandXboxController(Constants.Controllers.OPERATOR);
+  private final CommandNiDsXboxController driver =
+      new CommandNiDsXboxController(Constants.Controllers.DRIVER);
+  private final CommandNiDsXboxController operator =
+      new CommandNiDsXboxController(Constants.Controllers.OPERATOR);
 
   public final SwerveSubsystem drive;
 
-  /** Physics simulation. Null on a real robot. */
-  public final MapleSimSwerve simSwerve;
+  /**
+   * Physics simulation. Null on a real robot, and null everywhere for now.
+   *
+   * <p>maple-sim has no WPILib 2027 build. Its only release is 0.4.0-beta, compiled against
+   * edu.wpi.first, so it cannot load in a 2027 program at all - this is a dependency that has
+   * not been ported yet, not something wrong with this code. MapleSimSwerve.java is kept in the
+   * tree and excluded from compilation (see build.gradle), so restoring it is one line in each
+   * of three places once maple-sim ships for 2027.
+   */
+  public final Object simSwerve;
 
   public final Intake intake = new Intake();
   public final Conveyor conveyor = new Conveyor();
@@ -51,7 +60,11 @@ public class RobotContainer {
   public final HubActivity hubActivity = new HubActivity();
 
   // Sensors stay here so the managers depend on BooleanSuppliers, not devices.
-  private final CANrange hopperCanRange = new CANrange(Constants.HOPPER_CANRANGE);
+  // Phoenix 6 alpha dropped the bare-id constructors: every device now names its bus, because
+  // Systemcore has five of them rather than the roboRIO's one. This sensor is not on the CANivore,
+  // so it is on can_s0 - the bus a 2026 project's unnamed devices land on.
+  private final CANrange hopperCanRange =
+      new CANrange(Constants.HOPPER_CANRANGE, CANBus.systemcore(0));
   private final DigitalInput towerSensor = new DigitalInput(Constants.Dio.TOWER_SENSOR);
 
   public final HopperManager hopperManager;
@@ -64,7 +77,8 @@ public class RobotContainer {
             drivetrain, TunerConstants.kSpeedAt12Volts.in(MetersPerSecond), null);
     drive.setHeadingPIDGains(7.5, 0.0, 0.0);
 
-    simSwerve = RobotBase.isSimulation() ? new MapleSimSwerve(drive, drivetrain) : null;
+    // simSwerve = RobotBase.isSimulation() ? new MapleSimSwerve(drive, drivetrain) : null;
+    simSwerve = null;   // maple-sim is not available on 2027; see the field's javadoc
 
     hopperManager =
         new HopperManager(
@@ -125,7 +139,10 @@ public class RobotContainer {
   }
 
   private static Command runOnceIgnoringDisable(Runnable action) {
-    return edu.wpi.first.wpilibj2.command.Commands.runOnce(action).ignoringDisable(true);
+    // Catalyst's facade, not Commands v2's - this project is v3 throughout now. Catalyst keeps
+    // the v2 factory names deliberately so call sites like this one change their import and
+    // nothing else.
+    return frc.lib.catalyst.command.Commands.runOnce(action).ignoringDisable(true);
   }
 
   public Command getAutonomousCommand() {

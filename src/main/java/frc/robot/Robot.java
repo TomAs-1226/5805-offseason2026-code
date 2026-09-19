@@ -1,15 +1,16 @@
 package frc.robot;
 
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.RobotBase;
-import edu.wpi.first.wpilibj.TimedRobot;
-import edu.wpi.first.wpilibj2.command.Command;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import org.wpilib.driverstation.DriverStation;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.framework.TimedRobot;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.Scheduler;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.logging.WpilogSink;
 import frc.lib.catalyst.util.AlertManager;
 import frc.lib.catalyst.util.TunableNumber;
 import frc.robot.generated.TunerConstants;
+import org.wpilib.driverstation.DriverStationErrors;
 
 public class Robot extends TimedRobot {
   /**
@@ -47,7 +48,7 @@ public class Robot extends TimedRobot {
     robotContainer = new RobotContainer();
 
     if (UNSAFE_TO_DRIVE) {
-      DriverStation.reportError(GUARD_MESSAGE, false);
+      DriverStationErrors.reportError(GUARD_MESSAGE, false);
       AlertManager.getInstance().error("Drivetrain", GUARD_MESSAGE);
     }
   }
@@ -56,7 +57,7 @@ public class Robot extends TimedRobot {
   public void robotPeriodic() {
     // Catalyst mechanisms extend SubsystemBase and expose Command factories, so the scheduler must
     // run even though this port is not command-based overall.
-    CommandScheduler.getInstance().run();
+    Scheduler.getDefault().run();
 
     // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
     // tick. Runs after the scheduler so manager decisions land last within a loop.
@@ -85,7 +86,13 @@ public class Robot extends TimedRobot {
   @Override
   public void simulationPeriodic() {
     // Steps maple-sim's physics world and syncs Catalyst's odometry to it.
-    robotContainer.simSwerve.update();
+    //
+    // maple-sim has no WPILib 2027 build. Its only release is 0.4.0-beta, compiled against
+    // edu.wpi.first, so it cannot load in a 2027 program at all - this is a dependency that has
+    // not been ported yet, not something wrong with this code. MapleSimSwerve.java is kept in the
+    // tree and excluded from compilation (see build.gradle), so restoring it is one line in each
+    // of three places once maple-sim ships for 2027.
+    // robotContainer.simSwerve.update();
   }
 
   @Override
@@ -93,13 +100,13 @@ public class Robot extends TimedRobot {
     armHomingOnFirstEnable();
 
     if (UNSAFE_TO_DRIVE) {
-      DriverStation.reportError(GUARD_MESSAGE, false);
+      DriverStationErrors.reportError(GUARD_MESSAGE, false);
       return;
     }
 
     autonomousCommand = robotContainer.getAutonomousCommand();
     if (autonomousCommand != null) {
-      CommandScheduler.getInstance().schedule(autonomousCommand);
+      Scheduler.getDefault().schedule(autonomousCommand);
     }
   }
 
@@ -108,11 +115,11 @@ public class Robot extends TimedRobot {
     armHomingOnFirstEnable();
 
     if (autonomousCommand != null) {
-      autonomousCommand.cancel();
+      Scheduler.getDefault().cancel(autonomousCommand);
     }
 
     if (UNSAFE_TO_DRIVE) {
-      DriverStation.reportError(GUARD_MESSAGE, false);
+      DriverStationErrors.reportError(GUARD_MESSAGE, false);
     }
   }
 }

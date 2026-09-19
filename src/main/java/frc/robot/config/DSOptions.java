@@ -1,6 +1,6 @@
 package frc.robot.config;
 
-import edu.wpi.first.networktables.BooleanSubscriber;
+import org.wpilib.networktables.BooleanSubscriber;
 
 /**
  * Driver-station toggles, ported from 581.

@@ -2,9 +2,9 @@ package frc.robot;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import edu.wpi.first.hal.HAL;
-import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.command3.Scheduler;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
 import frc.robot.feeder.Feeder;
@@ -29,10 +29,10 @@ class ShootSequenceSimTest {
 
   @Test
   void homesIntakesSpinsUpAndShoots() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setEnabled(true);
     DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAutonomous(false);
+    DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
     DriverStationSim.notifyNewData();
     Thread.sleep(100);
 
@@ -49,7 +49,7 @@ class ShootSequenceSimTest {
 
     Runnable tick =
         () -> {
-          CommandScheduler.getInstance().run();
+          Scheduler.getDefault().run();
           hub.periodic();
           deploy.periodic();
           hopper.periodic();
@@ -130,8 +130,8 @@ class ShootSequenceSimTest {
               && robot.getState() == frc.robot.managers.RobotManagerState.PREPARE_SCORE;
     }
 
-    CommandScheduler.getInstance().cancelAll();
-    CommandScheduler.getInstance().unregisterAllSubsystems();
+    Scheduler.getDefault().cancelAll();
+    Scheduler.getDefault().cancelAll();
     HAL.shutdown();
 
     assertTrue(

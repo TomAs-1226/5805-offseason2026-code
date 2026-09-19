@@ -1,9 +1,9 @@
 package frc.robot.managers;
 
-import edu.wpi.first.math.filter.Debouncer;
-import edu.wpi.first.math.filter.Debouncer.DebounceType;
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.Timer;
+import org.wpilib.math.filter.Debouncer;
+import org.wpilib.math.filter.Debouncer.DebounceType;
+import org.wpilib.driverstation.DriverStation;
+import org.wpilib.system.Timer;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.robot.config.DSOptions;
 import frc.robot.config.FeatureFlags;
@@ -11,6 +11,7 @@ import frc.robot.hood.Hood;
 import frc.robot.hub.HubActivity;
 import frc.robot.shooter.Shooter;
 import frc.robot.shooter.ShooterConfig;
+import org.wpilib.driverstation.RobotState;
 
 /**
  * The robot's brain: the top-level coordinator, ported from team581's {@code
@@ -68,7 +69,7 @@ public class RobotManager {
       new Debouncer(ShooterConfig.AT_GOAL_DEBOUNCE_SECONDS, DebounceType.kFalling);
 
   private RobotManagerState state = RobotManagerState.IDLE;
-  private double lastTransitionTimestamp = Timer.getFPGATimestamp();
+  private double lastTransitionTimestamp = Timer.getTimestamp();
 
   private double scoringDistanceMeters = DEFAULT_SCORING_DISTANCE_METERS;
   private double feedingDistanceMeters = DEFAULT_FEEDING_DISTANCE_METERS;
@@ -129,7 +130,7 @@ public class RobotManager {
     // 581-verbatim 50 RPM tolerance permanently false and stalls PREPARE -> SCORE. Hardware runs
     // 581's number untouched; sim verifies sequencing.
     double toleranceRpm =
-        edu.wpi.first.wpilibj.RobotBase.isSimulation()
+        org.wpilib.framework.RobotBase.isSimulation()
             ? Math.max(shooterToleranceRpmForState(), 180.0)
             : shooterToleranceRpmForState();
     boolean rawAtSpeed =
@@ -147,7 +148,7 @@ public class RobotManager {
       return;
     }
     state = newState;
-    lastTransitionTimestamp = Timer.getFPGATimestamp();
+    lastTransitionTimestamp = Timer.getTimestamp();
     afterTransition(newState);
   }
 
@@ -194,7 +195,7 @@ public class RobotManager {
         // ZONE GUARD: in teleop, leaving the alliance zone auto-flips scoring into feeding; in AUTO
         // it just waits (autos must not surprise-flip).
         if (!isInAllianceZone()) {
-          if (DriverStation.isTeleop()) {
+          if (RobotState.isTeleop()) {
             yield RobotManagerState.PREPARE_FEED;
           }
           yield currentState;
@@ -205,7 +206,7 @@ public class RobotManager {
       case SCORE -> {
         logScoringTransition();
         if (!isInAllianceZone()) {
-          if (DriverStation.isTeleop()) {
+          if (RobotState.isTeleop()) {
             yield RobotManagerState.PREPARE_FEED;
           }
           yield currentState;
@@ -458,7 +459,7 @@ public class RobotManager {
 
   /** The 6-term IDLE -> WARMUP_SCORE condition (581), symmetric with the WARMUP_SCORE-stay rule. */
   private boolean warmupScoreCondition() {
-    return DriverStation.isTeleopEnabled()
+    return RobotState.isTeleopEnabled()
         && hopperManager.isFull()
         && isInAllianceZone()
         && !hopperManager.isIntaking()
@@ -831,7 +832,7 @@ public class RobotManager {
   }
 
   private double timeInState() {
-    return Timer.getFPGATimestamp() - lastTransitionTimestamp;
+    return Timer.getTimestamp() - lastTransitionTimestamp;
   }
 
   private void logScoringTransition() {

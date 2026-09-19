@@ -7,9 +7,9 @@ import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.controls.PositionVoltage;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
-import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.math.util.Units;
-import edu.wpi.first.wpilibj.RobotBase;
+import org.wpilib.math.util.MathUtil;
+import org.wpilib.math.util.Units;
+import org.wpilib.framework.RobotBase;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.mechanisms.RotationalMechanism;
 import frc.robot.Constants;
@@ -186,7 +186,7 @@ public class Hood {
    */
   public void setAngleDeg(double angleDeg) {
     if (hasHomed()) {
-      goalDeg = MathUtil.clamp(angleDeg, MIN_ANGLE_DEG, MAX_ANGLE_DEG);
+      goalDeg = Math.clamp(angleDeg, MIN_ANGLE_DEG, MAX_ANGLE_DEG);
       state = State.TRACKING;
       talon.setControl(positionRequest.withPosition(Units.degreesToRotations(goalDeg)));
       simArrive();

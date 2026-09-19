@@ -1,13 +1,13 @@
 package frc.robot;
 
-import static edu.wpi.first.units.Units.MetersPerSecond;
+import static org.wpilib.units.Units.MetersPerSecond;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import edu.wpi.first.hal.HAL;
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.networktables.NetworkTableInstance;
-import edu.wpi.first.wpilibj.simulation.DriverStationSim;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.simulation.DriverStationSim;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.robot.generated.TunerConstants;
 import frc.robot.sim.MapleSimSwerve;
@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 class RenderPublishTest {
   @Test
   void publishesRobotPoseAndFuelForAdvantageScope() throws InterruptedException {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
 
     // SimulatedArena.overrideInstance is global static state, and SwerveSimTest sets it to the
     // bare evergreen field — which has no game pieces on it. Without claiming the real 2026 arena
@@ -39,7 +39,7 @@ class RenderPublishTest {
     var drive =
         new SwerveSubsystem(drivetrain, TunerConstants.kSpeedAt12Volts.in(MetersPerSecond), null);
     var sim = new MapleSimSwerve(drive, drivetrain);
-    sim.resetPose(new Pose2d(2.0, 4.0, edu.wpi.first.math.geometry.Rotation2d.kZero));
+    sim.resetPose(new Pose2d(2.0, 4.0, org.wpilib.math.geometry.Rotation2d.kZero));
 
     var nt = NetworkTableInstance.getDefault();
     var poseSub = nt.getTable("Sim").getStructTopic("TruePose", Pose2d.struct).subscribe(null);

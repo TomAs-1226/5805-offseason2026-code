@@ -1,14 +1,14 @@
 package frc.robot.sim;
 
-import static edu.wpi.first.units.Units.Inches;
-import static edu.wpi.first.units.Units.KilogramSquareMeters;
-import static edu.wpi.first.units.Units.Meters;
-import static edu.wpi.first.units.Units.Pounds;
-import static edu.wpi.first.units.Units.Volts;
+import static org.wpilib.units.Units.Inches;
+import static org.wpilib.units.Units.KilogramSquareMeters;
+import static org.wpilib.units.Units.Meters;
+import static org.wpilib.units.Units.Pounds;
+import static org.wpilib.units.Units.Volts;
 
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.system.plant.DCMotor;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.system.plant.DCMotor;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.robot.generated.TunerConstants;
 import org.ironmaple.simulation.SimulatedArena;
@@ -102,21 +102,21 @@ public class MapleSimSwerve {
   private final SwerveSubsystem swerve;
   private final TunerConstants.TunerSwerveDrivetrain drivetrain;
 
-  private final edu.wpi.first.networktables.StructPublisher<Pose2d> truePosePub =
-      edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+  private final org.wpilib.networktables.StructPublisher<Pose2d> truePosePub =
+      org.wpilib.networktables.NetworkTableInstance.getDefault()
           .getTable("Sim")
           .getStructTopic("TruePose", Pose2d.struct)
           .publish();
 
-  private final edu.wpi.first.networktables.StructArrayPublisher<edu.wpi.first.math.geometry.Pose3d>
+  private final org.wpilib.networktables.StructArrayPublisher<org.wpilib.math.geometry.Pose3d>
       fuelPub =
-          edu.wpi.first.networktables.NetworkTableInstance.getDefault()
+          org.wpilib.networktables.NetworkTableInstance.getDefault()
               .getTable("Sim")
-              .getStructArrayTopic("Fuel", edu.wpi.first.math.geometry.Pose3d.struct)
+              .getStructArrayTopic("Fuel", org.wpilib.math.geometry.Pose3d.struct)
               .publish();
 
   public MapleSimSwerve(SwerveSubsystem swerve, TunerConstants.TunerSwerveDrivetrain drivetrain) {
-    if (!edu.wpi.first.wpilibj.RobotBase.isSimulation()) {
+    if (!org.wpilib.framework.RobotBase.isSimulation()) {
       throw new IllegalStateException("MapleSimSwerve is simulation-only");
     }
     this.swerve = swerve;
@@ -153,7 +153,7 @@ public class MapleSimSwerve {
             .withGyro(COTS.ofPigeon2())
             .withSwerveModule(moduleConfig);
 
-    driveSim = new SwerveDriveSimulation(config, new Pose2d(2.0, 4.0, new edu.wpi.first.math.geometry.Rotation2d()));
+    driveSim = new SwerveDriveSimulation(config, new Pose2d(2.0, 4.0, new org.wpilib.math.geometry.Rotation2d()));
     SimulatedArena.getInstance().addDriveTrainSimulation(driveSim);
     selfSim = new SelfControlledSwerveDriveSimulation(driveSim);
   }

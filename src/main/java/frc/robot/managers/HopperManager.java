@@ -1,9 +1,9 @@
 package frc.robot.managers;
 
-import edu.wpi.first.math.filter.Debouncer;
-import edu.wpi.first.math.filter.Debouncer.DebounceType;
-import edu.wpi.first.wpilibj.RobotBase;
-import edu.wpi.first.wpilibj.Timer;
+import org.wpilib.math.filter.Debouncer;
+import org.wpilib.math.filter.Debouncer.DebounceType;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.system.Timer;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
@@ -97,7 +97,7 @@ public class HopperManager {
   private final Timer intakingTimer = new Timer();
 
   private HopperManagerState state = HopperManagerState.IDLE_DEPLOYED;
-  private double lastTransitionTimestamp = Timer.getFPGATimestamp();
+  private double lastTransitionTimestamp = Timer.getTimestamp();
 
   // Last deploy pose commanded — stands in for 581's deploy.getState() (see class javadoc).
   private DeployPose deployPose = DeployPose.INTAKE;
@@ -183,7 +183,7 @@ public class HopperManager {
       return;
     }
     state = newState;
-    lastTransitionTimestamp = Timer.getFPGATimestamp();
+    lastTransitionTimestamp = Timer.getTimestamp();
     afterTransition(newState);
   }
 
@@ -540,7 +540,7 @@ public class HopperManager {
   }
 
   private double timeInState() {
-    return Timer.getFPGATimestamp() - lastTransitionTimestamp;
+    return Timer.getTimestamp() - lastTransitionTimestamp;
   }
 
   private boolean timeout(double seconds) {

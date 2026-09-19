@@ -1,13 +1,15 @@
 package frc.robot.hub;
 
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.DriverStation.Alliance;
-import edu.wpi.first.wpilibj.RobotBase;
-import edu.wpi.first.wpilibj.Timer;
+import org.wpilib.driverstation.DriverStation;
+import org.wpilib.driverstation.Alliance;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.system.Timer;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.util.TunableNumber;
 import frc.robot.config.DSOptions;
 import java.util.Optional;
+import org.wpilib.driverstation.RobotState;
+import org.wpilib.driverstation.MatchState;
 
 /**
  * Tracks the 2026 hub shift schedule and answers "can I score right now?" for the rest of the robot.
@@ -76,11 +78,11 @@ public class HubActivity {
   public void periodic() {
     // Timebase selection (581 collectInputs). Autonomous, disabled, or the teleop-timer opt-out all
     // read the raw auto clock; an enabled teleop match reads the re-based teleop clock.
-    if (DriverStation.isAutonomous()
-        || DriverStation.isDisabled()
+    if (RobotState.isAutonomous()
+        || RobotState.isDisabled()
         || !DSOptions.USE_TELEOP_TIMER.getAsBoolean()) {
       timeSinceMatchStart = autoTimer.get();
-    } else if (DriverStation.isEnabled()) {
+    } else if (RobotState.isEnabled()) {
       timeSinceMatchStart = teleopTimer.get() + FmsUtil.MATCH_TIME_AT_TELEOP_START;
     }
 
@@ -90,7 +92,7 @@ public class HubActivity {
 
     // Edge case (581 whileInState): while sitting disabled pre-match, pin both clocks at 0 every
     // loop. hasStartedMatch gates this off the instant auto begins, so a real match never rewinds.
-    if (DriverStation.isDisabled() && !hasStartedMatch) {
+    if (RobotState.isDisabled() && !hasStartedMatch) {
       teleopTimer.stop();
       teleopTimer.reset();
       autoTimer.stop();
@@ -134,7 +136,7 @@ public class HubActivity {
     if (DSOptions.PIT_FUNCTIONALITY.getAsBoolean()) {
       return true;
     }
-    if (!DSOptions.USE_HUB_STATE.getAsBoolean() || DriverStation.isAutonomous()) {
+    if (!DSOptions.USE_HUB_STATE.getAsBoolean() || RobotState.isAutonomous()) {
       return true;
     }
     return FmsUtil.isHubActiveWithTof(
@@ -162,7 +164,7 @@ public class HubActivity {
 
   // Mirrors 581 calculateActualHubActive: hub is always active in auto or with hub logic disabled.
   private boolean calculateActualHubActive() {
-    if (!DSOptions.USE_HUB_STATE.getAsBoolean() || DriverStation.isAutonomous()) {
+    if (!DSOptions.USE_HUB_STATE.getAsBoolean() || RobotState.isAutonomous()) {
       return true;
     }
     return FmsUtil.isHubActive(timeSinceMatchStart, wonAutoOrDefault());
@@ -171,7 +173,7 @@ public class HubActivity {
   // The DS-state guard 581 kept at the top of FmsUtil.currentShift, applied here so FmsUtil stays
   // pure. The label uses the RAW tri-state (empty -> "TRANSITION"), not the defaulted boolean.
   private String calculateCurrentShift() {
-    if (DriverStation.isDisabled() || !DriverStation.isTeleop()) {
+    if (RobotState.isDisabled() || !RobotState.isTeleop()) {
       return "";
     }
     return FmsUtil.currentShift(timeSinceMatchStart, resolveAutoWinner());
@@ -190,20 +192,29 @@ public class HubActivity {
     if (RobotBase.isSimulation()) {
       return Optional.empty();
     }
-    String gameData = DriverStation.getGameSpecificMessage();
-    if (gameData.isEmpty()) {
-      return Optional.empty();
-    }
-    char character = gameData.charAt(0);
-    return switch (character) {
-      case 'R' -> Optional.of(isRedAlliance());
-      case 'B' -> Optional.of(!isRedAlliance());
-      default -> Optional.empty();
-    };
+    // The FMS game-specific message has no accessor in WPILib 2027 alpha-6. DriverStation is down
+    // to four datalog methods, and nothing in org.wpilib.driverstation - RobotState, MatchState,
+    // DriverStation - exposes it; searched every class in the installed alpha-6 jars.
+    //
+    // So this cannot be answered on 2027 yet, and says so by returning empty rather than guessing.
+    // Every caller already treats empty as "unknown", because that is what simulation returned, so
+    // the auto-winner rule simply does not fire instead of firing wrongly. Restore the block below
+    // when WPILib brings the accessor back.
+    //
+    //   String gameData = DriverStation.getGameSpecificMessage();
+    //   if (gameData.isEmpty()) {
+    //     return Optional.empty();
+    //   }
+    //   return switch (gameData.charAt(0)) {
+    //     case 'R' -> Optional.of(isRedAlliance());
+    //     case 'B' -> Optional.of(!isRedAlliance());
+    //     default -> Optional.empty();
+    //   };
+    return Optional.empty();
   }
 
   // Port of 581 FmsUtil.isRedAlliance: defaults to RED when the alliance is unknown.
   private boolean isRedAlliance() {
-    return DriverStation.getAlliance().orElse(Alliance.Red) == Alliance.Red;
+    return MatchState.getAlliance().orElse(Alliance.RED) == Alliance.RED;
   }
 }

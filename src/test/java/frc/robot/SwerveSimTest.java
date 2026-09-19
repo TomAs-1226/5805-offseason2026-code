@@ -1,14 +1,14 @@
 package frc.robot;
 
-import static edu.wpi.first.units.Units.MetersPerSecond;
+import static org.wpilib.units.Units.MetersPerSecond;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import edu.wpi.first.hal.HAL;
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.command3.Scheduler;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.robot.generated.TunerConstants;
 import frc.robot.sim.MapleSimSwerve;
@@ -42,7 +42,7 @@ class SwerveSimTest {
 
   @BeforeEach
   void setup() throws InterruptedException {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
 
     // A bare field: walls, no game structures. These tests ask "does the drivetrain work", not
     // "can it navigate the 2026 field", so obstacles are noise here. Robot code keeps the real
@@ -65,8 +65,8 @@ class SwerveSimTest {
 
   @AfterEach
   void teardown() {
-    CommandScheduler.getInstance().cancelAll();
-    CommandScheduler.getInstance().unregisterAllSubsystems();
+    Scheduler.getDefault().cancelAll();
+    Scheduler.getDefault().cancelAll();
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
     HAL.shutdown();

@@ -69,7 +69,7 @@ public class Shooter {
                     // equilibrium offset, ~4%), which parks atSpeed() permanently false and
                     // stalls every sequence that waits on the shooter. Sim verifies sequencing;
                     // the real tolerance is exercised on hardware.
-                    edu.wpi.first.wpilibj.RobotBase.isSimulation()
+                    org.wpilib.framework.RobotBase.isSimulation()
                         ? 3.0
                         : ShooterConfig.RPM_TOLERANCE / 60.0)
                 .pid(ShooterConfig.KP, 0.0, 0.0)

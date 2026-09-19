@@ -2,9 +2,9 @@ package frc.robot;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import edu.wpi.first.hal.HAL;
-import edu.wpi.first.wpilibj.simulation.DriverStationSim;
-import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.command3.Scheduler;
 import frc.robot.shooter.Shooter;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class ShooterSpinSimTest {
   @Test
   void flywheelSpinsUpInSimulation() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setEnabled(true);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.notifyNewData();
@@ -27,13 +27,13 @@ class ShooterSpinSimTest {
     shooter.setTarget(40.0); // rps — mid-range scoring speed
 
     for (int i = 0; i < 150 && !shooter.atSpeed(); i++) {
-      CommandScheduler.getInstance().run(); // runs the track() default command + simulationPeriodic
+      Scheduler.getDefault().run(); // runs the track() default command + simulationPeriodic
       Thread.sleep(20);
     }
 
     double vel = shooter.getVelocityRps();
-    CommandScheduler.getInstance().cancelAll();
-    CommandScheduler.getInstance().unregisterAllSubsystems();
+    Scheduler.getDefault().cancelAll();
+    Scheduler.getDefault().cancelAll();
     HAL.shutdown();
 
     assertTrue(
