@@ -1,0 +1,369 @@
+package frc.robot;
+
+import com.ctre.phoenix6.hardware.CANcoder;
+import com.ctre.phoenix6.hardware.CANrange;
+import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.swerve.SwerveDrivetrain;
+import frc.lib.catalyst.command.CatalystCommand;
+import frc.lib.catalyst.command.Commands;
+import frc.lib.catalyst.hardware.CANRegistry;
+import frc.lib.catalyst.logging.CatalystLog;
+import frc.lib.catalyst.logging.WpilogSink;
+import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
+import frc.lib.catalyst.util.AlertManager;
+import frc.lib.catalyst.util.TunableNumber;
+import frc.robot.conveyor.Conveyor;
+import frc.robot.deploy.Deploy;
+import frc.robot.feeder.Feeder;
+import frc.robot.hood.Hood;
+import frc.robot.hub.HubActivity;
+import frc.robot.intake.Intake;
+import frc.robot.managers.HopperManager;
+import frc.robot.managers.RobotManager;
+import frc.robot.shooter.Shooter;
+import java.util.List;
+import java.util.function.Supplier;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.Scheduler;
+import org.wpilib.command3.button.CommandNiDsXboxController;
+import org.wpilib.driverstation.DriverStationErrors;
+import org.wpilib.driverstation.RobotState;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.hardware.discrete.DigitalInput;
+
+/**
+ * Numbers: team 5805's offseason copy of team 581's 2026 comp bot, on Systemcore and FrcCatalyst
+ * 2.x. The composition root - every device, mechanism and manager is built here, once, at robot
+ * construction, and the op modes in {@link Robot} only say which of these to run.
+ *
+ * <p>Built here and not inside an op mode on purpose: a periodic registered from inside an op mode
+ * is reaped when that op mode ends. Bindings are the opposite - {@link #bindControls} is called from
+ * the Drive op mode's start, so Commands v3 scopes them to it and they go away with it.
+ *
+ * <p>Seams left for the follow-ups: aiming lands in {@link RobotManager}'s {@code TODO(aiming)}
+ * stubs (the pose it needs is {@link #drive}'s); autonomous routines go in {@link NumbersAutos} plus
+ * one annotated class in {@link Robot} each; an overdrive mode is one more held binding in {@link
+ * #bindControls}.
+ */
+public final class Numbers {
+
+  static {
+    // WpilogSink() starts DataLogManager and mirrors to NetworkTables internally, so it must NOT be
+    // wrapped in a CompoundSink alongside a NetworkTablesSink - that double-publishes every key.
+    // In a static initialiser because every Catalyst class logs while it is being constructed.
+    CatalystLog.setSink(new WpilogSink());
+    // Tuning stays off until a mechanism is deliberately being tuned. Catalyst publishes tunables
+    // under a hardcoded "Catalyst/Tuning" table and reads them live on a real robot - unlike 581,
+    // whose tunables are simulation-only by construction.
+    TunableNumber.disableTuning();
+  }
+
+  /**
+   * Hopper CANrange "full" threshold. 581 reads the hopper capacity off a CANrange; the exact
+   * distance is tuned on the real hopper. TODO(5805): tune on hardware; until then this reads "full"
+   * under 90 mm.
+   */
+  private static final double HOPPER_FULL_DISTANCE_METERS = 0.090;
+
+  // ------------------------------------------------------------------ hardware
+  public final SwerveDrivetrain<TalonFX, TalonFX, CANcoder> drivetrain;
+  public final SwerveSubsystem drive;
+  public final Intake intake;
+  public final Conveyor conveyor;
+  public final Feeder feeder;
+  public final Hood hood;
+  public final Shooter shooter;
+  public final Deploy deploy;
+  // Sensors stay here so the managers depend on BooleanSuppliers, not devices. Both are in the
+  // wiring plan (Constants): the CANrange on the mechanism bus with everything else it serves, the
+  // tower sensor on a Systemcore SmartIO port - 581's DIO 9 does not exist on Systemcore.
+  private final CANrange hopperCanRange;
+  private final DigitalInput towerSensor;
+
+  // ------------------------------------------------------------------ brains
+  public final HubActivity hubActivity;
+  public final HopperManager hopperManager;
+  public final RobotManager robotManager;
+  public final NumbersAutos autos;
+
+  // ------------------------------------------------------------------ people
+  /**
+   * 581 drives with two pads. Declared as the NI-DS Xbox type because it is the only gamepad class
+   * the released WPILib 2027 alpha-6 ships; the named accessors assume an Xbox layout. A DualSense
+   * reports a different one on the 2027 Driver Station (Catalyst X1 measured it), so check every
+   * binding on the Driver Station's USB page before driving - docs/BRING_UP.md.
+   */
+  final CommandNiDsXboxController driver = new CommandNiDsXboxController(Constants.Controllers.DRIVER);
+  final CommandNiDsXboxController operator = new CommandNiDsXboxController(Constants.Controllers.OPERATOR);
+
+  // ------------------------------------------------------------------ state
+  private boolean hasArmedHoming = false;
+  /** Set by a bring-up mode that needs the mechanisms to itself; the managers skip their loop. */
+  private volatile boolean managersPaused = false;
+  private int guardedPlaceholderCount = -1;
+  private DriveGuard.Verdict driveVerdict;
+  private DriveGuard.Verdict calibrateVerdict;
+
+  Numbers() {
+    // The drivetrain claims its CAN ids before Phoenix builds a single device, so a clash with the
+    // plan is an exception naming both rather than two devices answering one id.
+    drivetrain = NumbersDrivetrain.createDrivetrain();
+    drive = NumbersDrivetrain.createSubsystem(drivetrain);
+    // Idle until an op mode says otherwise. A default drive command set here would take the sticks
+    // during autonomous.
+    drive.setDefaultCommand(drive.idle());
+
+    intake = new Intake();
+    conveyor = new Conveyor();
+    feeder = new Feeder();
+    hood = new Hood();
+    shooter = new Shooter();
+    deploy = new Deploy();
+    hopperCanRange = newHopperCanRange();
+    towerSensor = new DigitalInput(Constants.SmartIo.TOWER_SENSOR);
+    hubActivity = new HubActivity();
+
+    hopperManager =
+        new HopperManager(
+            deploy,
+            intake,
+            conveyor,
+            feeder,
+            () ->
+                frc.robot.config.DSOptions.USE_CANRANGE.get()
+                    && hopperCanRange.getDistance().getValueAsDouble() < HOPPER_FULL_DISTANCE_METERS,
+            // 581's tower sensor reads FALSE when fuel is present (pull-up); de-polarised here so the
+            // managers speak in "fuel present" terms, gated by the DS toggle.
+            () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
+    robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
+
+    autos = new NumbersAutos(drive);
+
+    // maple-sim has no WPILib 2027 build (its only release is compiled against edu.wpi.first), so
+    // the drivetrain simulates on Phoenix's own model, stepped by Catalyst's SwerveSubsystem.
+    // MapleSimSwerve.java is kept and excluded from compilation (build.gradle); restoring it is
+    //   simSwerve = RobotBase.isSimulation() ? new MapleSimSwerve(drive, drivetrain) : null;
+    // here, and simSwerve.update() in Robot.simulationPeriodic().
+
+    refreshGuard();
+    if (!driveVerdict.allowed()) {
+      // Loud from the first second, not only when somebody tries to drive.
+      DriverStationErrors.reportError("[Numbers] " + driveVerdict.message(), false);
+    }
+  }
+
+  /** Every loop, enabled or not, from Robot.robotPeriodic(). */
+  void periodic() {
+    // With no op mode selected nothing runs the command scheduler - no Driver Station, or a pit
+    // bench with none selected - so the mechanisms' and the drivetrain's periodics never tick and
+    // the robot publishes nothing. Tick it here only then; the moment the Driver Station picks a
+    // mode, that mode owns the scheduler, so nothing is ever ticked twice in a loop.
+    if (RobotState.getOpModeId() == 0) {
+      Scheduler.getDefault().run();
+    }
+
+    // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
+    // tick, whether or not the robot is enabled (disabled, the outputs are neutral anyway).
+    if (!managersPaused) {
+      hubActivity.periodic();
+      deploy.periodic();
+      hopperManager.periodic();
+      robotManager.periodic();
+    }
+    CatalystLog.log("Numbers/ManagersPaused", managersPaused);
+
+    refreshGuard();
+  }
+
+  // ---------------------------------------------------------------- match phases
+
+  /** The Drive op mode has started: 581's teleop hooks, then the sticks - or a refusal. */
+  void startTeleop() {
+    armHomingOnFirstEnable();
+    hubActivity.teleopInit();
+    robotManager.teleopInit();
+    DriveGuard.Verdict v = guard(DriveGuard.Use.DRIVE);
+    if (v.allowed()) {
+      drive.setDefaultCommand(teleopDrive());
+    } else {
+      // Not x-braked: with an unconfirmed CAN plan a "steer" id may be a drive motor, and an
+      // unzeroed wheel steers to the wrong angle. Uncommanded is still; the neutral mode brakes.
+      drive.setDefaultCommand(drive.idle());
+      refuse("Drive", v);
+    }
+    bindControls(v.allowed());
+  }
+
+  /** The Drive op mode has ended: nobody holds the sticks any more. */
+  void endTeleop() {
+    drive.setDefaultCommand(drive.idle());
+  }
+
+  /**
+   * An autonomous op mode has started: 581's auto hooks, then the routine - unless it drives and the
+   * drivetrain may not, when it is a refusal that says why and moves nothing.
+   *
+   * @param drives false only for a routine that never commands the drivetrain, which the guard
+   *     then has no reason to refuse
+   */
+  Command autonomous(String name, boolean drives, Supplier<? extends Command> routine) {
+    armHomingOnFirstEnable();
+    hubActivity.autonomousInit();
+    return drives ? guarded(name, DriveGuard.Use.DRIVE, routine) : routine.get();
+  }
+
+  /** Arms the hood and deploy homing sequences the first time the robot is enabled for a match. */
+  private void armHomingOnFirstEnable() {
+    if (!hasArmedHoming) {
+      hasArmedHoming = true;
+      armHoming();
+    }
+  }
+
+  /**
+   * Arms both homing sequences. Both mechanisms refuse position requests until homed (no absolute
+   * encoders - they find zero on a hard stop by current spike), so this must happen before anything
+   * asks them to move.
+   */
+  public void armHoming() {
+    robotManager.homeShooterHoodRequest();
+    hopperManager.homeDeployRequest();
+  }
+
+  // ---------------------------------------------------------------- driving
+
+  /**
+   * 581's teleop drive: field-centric, left stick translates, right stick turns, through
+   * advancedDrive - the only Catalyst drive command honouring slew, snap and the speed multiplier.
+   */
+  CatalystCommand teleopDrive() {
+    return drive.advancedDrive(
+        () -> -driver.getLeftY(), () -> -driver.getLeftX(), () -> -driver.getRightX(),
+        Constants.Driving.DEADBAND);
+  }
+
+  /**
+   * 581's bindings, both pads. Called from the Drive op mode's start so they belong to it: Commands
+   * v3 scopes a binding to the op mode that made it and reaps it at the switch, where one made at
+   * construction would be global and outlive every mode.
+   *
+   * <p>Game actions call manager REQUEST methods (edge or level), never subsystems directly.
+   *
+   * @param driving false while the drive guard refuses: the X-brake is left unbound then, since it
+   *     commands the steer motors
+   */
+  void bindControls(boolean driving) {
+    driver.start().onTrue(drive.resetHeading());
+    if (driving) {
+      // Catalyst 2.x's xBrake() holds for as long as it runs; 1.x's ended after one loop, which is
+      // why this was drive.run(drive::setBrake) before.
+      driver.x().whileTrue(drive.xBrake());
+    }
+
+    driver
+        .rightTrigger(0.3)
+        .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(true)))
+        .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(false)));
+    driver
+        .leftBumper()
+        .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
+        .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
+
+    driver.leftTrigger(0.3).onTrue(runOnceIgnoringDisable(robotManager::prepareScoreRequest));
+    driver.a().onTrue(runOnceIgnoringDisable(robotManager::forceShootRequest));
+    driver.b().onTrue(runOnceIgnoringDisable(robotManager::idleRequest));
+
+    operator.y().onTrue(runOnceIgnoringDisable(robotManager::unjamRequest));
+    operator.x().onTrue(runOnceIgnoringDisable(this::armHoming));
+  }
+
+  private static Command runOnceIgnoringDisable(Runnable action) {
+    return Commands.runOnce(action).ignoringDisable(true);
+  }
+
+  // ---------------------------------------------------------------- the drive guard
+
+  /** Pause or resume the managers' loop, for a bring-up mode that needs the mechanisms to itself. */
+  void pauseManagers(boolean paused) {
+    managersPaused = paused;
+  }
+
+  /** The guard's answer for {@code use}, as of now. */
+  DriveGuard.Verdict guard(DriveGuard.Use use) {
+    return DriveGuard.check(use, Constants.placeholderEntries(), RobotBase.isReal());
+  }
+
+  /**
+   * {@code routine} if the drivetrain may be used this way, else a command that moves nothing and
+   * says why, loudly. Built when the op mode starts, so a wheel zeroed a minute ago counts.
+   */
+  Command guarded(String name, DriveGuard.Use use, Supplier<? extends Command> routine) {
+    DriveGuard.Verdict v = guard(use);
+    if (!v.allowed()) {
+      return Commands.runOnce(() -> refuse(name, v)).withName(name + " (refused)");
+    }
+    if (!v.blocking().isEmpty()) {
+      System.out.println("[Numbers] " + v.message());
+    }
+    return routine.get();
+  }
+
+  /** Say, everywhere a person might be looking, that the drivetrain refused and why. */
+  private void refuse(String what, DriveGuard.Verdict v) {
+    String text = "[Numbers] " + what + " refused. " + v.message();
+    DriverStationErrors.reportError(text, false);
+    System.out.println(text);
+    CatalystLog.log("Numbers/DriveGuard/LastRefusal", what + ": " + v.message());
+  }
+
+  /**
+   * Re-decide the guard and republish the placeholders whenever the list has changed: at boot, and
+   * when a setup mode measures something. Cheap otherwise - one size check a loop.
+   */
+  private void refreshGuard() {
+    int count = Constants.PLACEHOLDERS.size();
+    if (count == guardedPlaceholderCount) {
+      return;
+    }
+    guardedPlaceholderCount = count;
+    publishPlaceholders();
+    driveVerdict = guard(DriveGuard.Use.DRIVE);
+    calibrateVerdict = guard(DriveGuard.Use.CALIBRATE);
+    CatalystLog.log("Numbers/DriveGuard/DriveAllowed", driveVerdict.allowed());
+    CatalystLog.log("Numbers/DriveGuard/CalibrateAllowed", calibrateVerdict.allowed());
+    CatalystLog.log("Numbers/DriveGuard/Blocking", driveVerdict.blocking().toArray(new String[0]));
+    CatalystLog.log("Numbers/DriveGuard/Message", driveVerdict.message());
+    // Stable text: AlertManager clears by exact message, so the detail lives on the topics above.
+    String alert = "Drivetrain held still: drivetrain constants are placeholders - see /Catalyst/Numbers/DriveGuard";
+    if (driveVerdict.allowed()) {
+      AlertManager.getInstance().clearError("Drivetrain", alert);
+    } else {
+      AlertManager.getInstance().error("Drivetrain", alert);
+    }
+  }
+
+  /**
+   * Every constant still holding a placeholder, under /Catalyst/Numbers/Placeholders, and a warning
+   * while any remain. Stable text on purpose: AlertManager clears by exact message, so the count
+   * lives on its own key.
+   */
+  static void publishPlaceholders() {
+    List<String> names = Constants.placeholders();
+    CatalystLog.log("Numbers/Placeholders", names.toArray(new String[0]));
+    CatalystLog.log("Numbers/PlaceholderCount", (long) names.size());
+    String alert = "Constants still hold placeholder values - see /Catalyst/Numbers/Placeholders";
+    if (names.isEmpty()) {
+      AlertManager.getInstance().clearWarning("Numbers", alert);
+    } else {
+      AlertManager.getInstance().warning("Numbers", alert);
+    }
+  }
+
+  /** The hopper CANrange, claimed in the CAN plan before it exists: Phoenix builds it, not Catalyst. */
+  private static CANrange newHopperCanRange() {
+    CANRegistry.register("HopperCANrange", Constants.Mechanisms.HOPPER_CANRANGE,
+        Constants.MECHANISM_BUS, "CANrange");
+    return new CANrange(Constants.Mechanisms.HOPPER_CANRANGE,
+        Constants.phoenixBus(Constants.MECHANISM_BUS));
+  }
+}
