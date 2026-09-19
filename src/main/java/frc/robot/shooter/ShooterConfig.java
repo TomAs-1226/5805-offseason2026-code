@@ -42,6 +42,38 @@ public final class ShooterConfig {
   public static final double KV = 0.13;
 
   // ===========================================================================
+  // Simulation-only voltage gains — NOT part of 581's port.
+  // ===========================================================================
+  // Phoenix's 2027 sim (as of alpha-6) never settles a torque-current FOC velocity request at its
+  // setpoint under HAL simulation: FlywheelMechanismSimTest and ShootSequenceSimTest both show the
+  // wheel parked near (not at) target with atSpeed() permanently false. Numbers' real motors are Pro
+  // licensed and keep running torque-current FOC on the robot; only RobotBase.isSimulation() (in
+  // Shooter's constructor) switches to a plain VelocityVoltage request with the gains below instead.
+  //
+  // Converted from KP/KS/KV above via the standard DC motor relationship V = I*R + Ke*v, using
+  // MotorType.KRAKEN_X60's per-motor spec (12 V nominal, 366 A stall, 2.0 A free current, 6000 RPM
+  // free speed):
+  //   R  = 12.0 / 366.0                      = 0.032787 ohm     (volts per amp of armature current)
+  //   Ke = (12.0 - R * 2.0) / (6000.0 / 60.0) = 0.119344 V/rps  (back-EMF constant)
+  //   SIM_KP_VOLTS = KP * R          (amps-of-error -> volts-of-error; the cross term with Ke would
+  //                                   only matter away from steady state, where P is already driving
+  //                                   the error down)
+  //   SIM_KS_VOLTS = KS * R          (amps -> volts: at zero speed, holding current I ~= V / R)
+  //   SIM_KV_VOLTS = KV * R + Ke     (the amp-domain KV current also costs R * I volts, plus the
+  //                                   back-EMF volts an amp-domain model never has to account for)
+  //
+  // An earlier version of this fix found that, run alongside ShootSequenceSimTest in the same JVM,
+  // this R-scaled kP converged too slowly (~26-30 of the 40 target rps in 3 s) and reached for a
+  // much larger empirically-tuned kP instead. That was chasing the wrong cause: build.gradle's
+  // `test { forkEvery = 1 }` (see its comment) is what actually made the sim reliable, by giving each
+  // HAL-based sim test its own JVM instead of sharing a JVM (and Scheduler.getDefault()'s
+  // never-cleaned periodic registrations) with whichever sim test ran before it. With that fixed, the
+  // plain R-scaled gains below converge cleanly and repeatedly (5+ consecutive full-suite passes).
+  public static final double SIM_KP_VOLTS = 0.4590; // V per rps of error
+  public static final double SIM_KS_VOLTS = 0.2098; // V
+  public static final double SIM_KV_VOLTS = 0.1236; // V per rps
+
+  // ===========================================================================
   // Current limits — 581 ShooterConfig.createMotorConfig()
   // ===========================================================================
   /**

@@ -3,6 +3,7 @@ package frc.robot.shooter;
 import frc.lib.catalyst.hardware.MotorType;
 import frc.lib.catalyst.mechanisms.FlywheelMechanism;
 import frc.robot.Constants;
+import org.wpilib.framework.RobotBase;
 
 /**
  * Four-motor, single-logical-flywheel shooter (top-left/right + bottom-left/right on the CANivore).
@@ -13,10 +14,14 @@ import frc.robot.Constants;
  * construction and never re-commanded. (581's source carries a "// Top left motor is the leader"
  * comment; it is WRONG — top-right / CAN 26 leads. This port does not repeat it.)
  *
- * <p>Control is torque-current FOC: the closed-loop gains are in AMPS and a live additive
- * feedforward in amps is injected every loop to fight the RPM sag when a ball hits the wheels. That
- * requires {@code track(velocity, feedforwardAmps)}, which throws unless {@code torqueCurrentFOC} is
- * set, so it is set below.
+ * <p>Control is torque-current FOC on real hardware (Numbers' motors are Pro licensed): the
+ * closed-loop gains are in AMPS and a live additive feedforward in amps is injected every loop to
+ * fight the RPM sag when a ball hits the wheels. That requires {@code track(velocity,
+ * feedforwardAmps)}, which throws unless {@code torqueCurrentFOC} is set, so it is set below — on
+ * hardware. Phoenix's 2027 sim (as of alpha-6) never settles a torque-current FOC velocity request
+ * at its setpoint under HAL simulation, so {@link RobotBase#isSimulation()} instead selects a plain
+ * VelocityVoltage request with gains converted to volts ({@link ShooterConfig#SIM_KP_VOLTS} and
+ * friends) — the one place this class's behavior forks between hardware and sim.
  *
  * <p>Manager pattern: this is a plain actuator, not a state machine. A single default command —
  * {@code flywheel.track(() -&gt; targetRps, () -&gt; ffAmps)} — is scheduled ONCE in the constructor
@@ -38,6 +43,9 @@ public class Shooter {
 
   /** Constructs the shooter flywheel and schedules its single tracking default command. */
   public Shooter() {
+    // See the class javadoc and ShooterConfig's SIM_* constants: real hardware stays on
+    // torque-current FOC, simulation falls back to a voltage-domain velocity loop.
+    boolean sim = RobotBase.isSimulation();
     flywheel =
         new FlywheelMechanism(
             FlywheelMechanism.Config.builder()
@@ -57,28 +65,39 @@ public class Shooter {
                 .gearRatio(1.0) // direct drive: SensorToMechanismRatio 1.0, motor RPM == wheel RPM
                 .currentLimit(ShooterConfig.SUPPLY_CURRENT_LIMIT)
                 .statorCurrentLimit(ShooterConfig.STATOR_CURRENT_LIMIT)
-                .torqueCurrentFOC(true)
+                // Real motors are Pro licensed and stay on torque-current FOC. Phoenix's 2027 sim
+                // (as of alpha-6) never settles a torque-current FOC velocity request at its
+                // setpoint under HAL simulation — the wheel parks near target with atSpeed()
+                // permanently false (see ShootSequenceSimTest's shooterRps=41.x, atSpeed=false
+                // trace) — so simulation runs a plain VelocityVoltage request instead.
+                .torqueCurrentFOC(!sim)
                 .torqueCurrentLimits(
                     ShooterConfig.PEAK_FORWARD_TORQUE_CURRENT,
                     ShooterConfig.PEAK_REVERSE_TORQUE_CURRENT)
                 // Catalyst tolerance is RPS; 581's tight PREPARE_SCORE tolerance is 50 RPM. The
                 // manager applies the per-state 50/300/500 RPM ladder itself against getVelocityRps().
                 .velocityTolerance(
-                    // Hardware uses 581's verbatim tolerance. Simulation gets a wider one: the
-                    // Phoenix torque-request sim settles ~1 rps above the setpoint (model
-                    // equilibrium offset, ~4%), which parks atSpeed() permanently false and
-                    // stalls every sequence that waits on the shooter. Sim verifies sequencing;
-                    // the real tolerance is exercised on hardware.
-                    org.wpilib.framework.RobotBase.isSimulation()
-                        ? 3.0
-                        : ShooterConfig.RPM_TOLERANCE / 60.0)
-                .pid(ShooterConfig.KP, 0.0, 0.0)
-                .feedforward(ShooterConfig.KS, ShooterConfig.KV)
+                    // Hardware uses 581's verbatim tolerance. Simulation gets a wider one: even a
+                    // clean voltage loop settles with some steady-state ripple against FlywheelSim.
+                    // Sim verifies sequencing; the real tolerance is exercised on hardware.
+                    sim ? 3.0 : ShooterConfig.RPM_TOLERANCE / 60.0)
+                // Sim uses its own voltage-domain gains (ShooterConfig.SIM_KP_VOLTS and friends,
+                // converted from the amp-domain gains below) since a VelocityVoltage request run
+                // with amp-tuned numbers as if they were volts would be wildly wrong.
+                .pid(sim ? ShooterConfig.SIM_KP_VOLTS : ShooterConfig.KP, 0.0, 0.0)
+                .feedforward(
+                    sim ? ShooterConfig.SIM_KS_VOLTS : ShooterConfig.KS,
+                    sim ? ShooterConfig.SIM_KV_VOLTS : ShooterConfig.KV)
                 .build());
 
     // The single allowed default command: re-reads targetRps/ffAmps every loop and issues the
-    // torque-current velocity request with the live amps feedforward. targetRps 0 == idle.
-    flywheel.setDefaultCommand(flywheel.track(() -> targetRps, () -> ffAmps));
+    // torque-current velocity request with the live amps feedforward. targetRps 0 == idle. In
+    // simulation torqueCurrentFOC is false, and track(velocity, feedforwardAmps) THROWS unless
+    // torqueCurrentFOC is set (an amps feedforward has no meaning in a voltage loop) — so
+    // simulation schedules the plain track(velocity) overload instead and ffAmps goes unread
+    // there. setFeedforwardAmps() below still updates the field; it only matters on hardware.
+    flywheel.setDefaultCommand(
+        sim ? flywheel.track(() -> targetRps) : flywheel.track(() -> targetRps, () -> ffAmps));
   }
 
   /**

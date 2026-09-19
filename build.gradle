@@ -134,6 +134,19 @@ test {
     useJUnitPlatform()
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
 
+    // org.wpilib.command3.Scheduler.getDefault() is a process-wide singleton with no public reset:
+    // periodic callbacks registered by CatalystSubsystem.registerPeriodic() (every Catalyst
+    // mechanism's constructor) run for the lifetime of the JVM - Scheduler.java's own
+    // runPeriodicSideloads only drops a callback once its backing Continuation reports isDone(),
+    // which an infinite addPeriodic loop never does. Two test classes sharing one JVM (Gradle's
+    // default) therefore share one Scheduler: whichever HAL-based sim test class runs second
+    // inherits every mechanism the first one constructed, still ticking. That dilutes the real
+    // machine time each test's own mechanisms get, so ShootSequenceSimTest/ShooterSpinSimTest pass
+    // or fail depending on which of them the JVM happens to run first - confirmed by forcing the
+    // order both ways and watching the failure follow whichever ran second. A fresh JVM per test
+    // class gives each one a fresh Scheduler instead.
+    forkEvery = 1
+
     // Commands v3 runs on JDK continuations, which live in jdk.internal.vm and are reached by
     // reflection. Without both of these the Scheduler class fails on static initialisation, and the
     // failure surfaces as `NoClassDefFoundError: Could not initialize class
