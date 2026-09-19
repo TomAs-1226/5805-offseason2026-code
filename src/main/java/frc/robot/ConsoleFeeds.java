@@ -49,7 +49,7 @@ import org.wpilib.util.sendable.Sendable;
  * through Catalyst's {@code CANBusHealth.publish()}, and {@code /Catalyst/Status/CanUtilization} - the
  * drivetrain bus, the CANivore ({@link Constants#DRIVETRAIN_BUS}), which carries the swerve.
  *
- * <p>And the auto chooser, mirrored at {@code /Auto Selector}. Catalyst alpha.3's AutoSelector puts it
+ * <p>And the auto chooser, mirrored at {@code /Auto Selector}. The alpha-6 line's AutoSelector (alpha.3, alpha.4) puts it
  * under {@code /SmartDashboard/Auto Selector}; the Console reads {@code /Auto Selector}, where the
  * alpha-7 library puts it. The mirror is the same {@code SendableChooser} bound to a second table: its
  * options, default and active choice are published there, and a selection written there is the

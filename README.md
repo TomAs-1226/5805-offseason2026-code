@@ -2,7 +2,7 @@
 
 Team 5805's offseason clone of [Team 581's 2026 comp-bot](https://github.com/team581/frc-2026),
 "Numbers", on Systemcore and [FrcCatalyst](https://github.com/TomAs-1226/FrcCatalyst) 2.x. This is the
-`systemcore` branch: WPILib 2027 alpha-6, Systemcore image 13, FrcCatalyst 2.0.0-alpha.3 (mavenLocal),
+`systemcore` branch: WPILib 2027 alpha-6, Systemcore image 13, FrcCatalyst 2.0.0-alpha.4 (mavenLocal),
 Phoenix 26.50.0-alpha-1. Its template is Catalyst X1, the one Catalyst 2.x robot proven on this stack.
 
 ## Status

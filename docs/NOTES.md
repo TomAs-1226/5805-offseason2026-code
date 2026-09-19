@@ -112,16 +112,16 @@ they can be restored.
 
 ## Catalyst library fixes found here
 
-Both are local commits on FrcCatalyst's `systemcore-alpha6` branch, not in any release; Numbers builds
-against 2.0.0-alpha.3 and works around them:
+Both shipped in FrcCatalyst 2.0.0-alpha.4 (tag `v2.0.0-alpha.4`, 2026-09-19, a source build like
+every release of the alpha-6 line), which Numbers now builds against:
 
 - **6911f3c**: `CatalystMotor.setSupplyCurrentLimit` (and the stator/both variants) wrote the leader
-  only, so a follower kept its boot limit through every power state. Numbers' `power/SupplyLimits`
-  writes each follower itself until it moves to a version with the fix.
+  only, so a follower kept its boot limit through every power state. On alpha.3 Numbers'
+  `power/SupplyLimits` wrote each follower itself; now it is Catalyst's own call.
 - **7570ca5**: `AllianceFlipUtil`, `VisionConfig` and `CatalystMath` defaulted to a 16.54 x 8.21 m
   field (2024's width) while claiming REBUILT; REBUILT is 16.541 x 8.069 m (WPILib's
-  2026-rebuilt-welded AprilTag layout). Numbers configures the field itself, with the field model's
-  numbers.
+  2026-rebuilt-welded AprilTag layout). Numbers configures the field itself anyway, with the field
+  model's numbers.
 
 ## Still unmeasured
 

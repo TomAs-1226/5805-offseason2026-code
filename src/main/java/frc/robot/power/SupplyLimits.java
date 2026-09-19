@@ -19,16 +19,13 @@ public final class SupplyLimits {
     private SupplyLimits() {}
 
     /**
-     * A Catalyst motor and every follower it drives. Catalyst's {@code setSupplyCurrentLimit} writes the leader alone
-     * (FrcCatalyst 2.0.0-alpha.3) though its builder gave the followers the same limits at boot, so a follower would
-     * keep its boot limit through every state; the followers are written here as well.
+     * A Catalyst motor and every follower it drives: Catalyst's own {@code setSupplyCurrentLimit}, which writes the
+     * followers too since FrcCatalyst 2.0.0-alpha.4 (in alpha.3 it wrote the leader alone, and this channel wrote the
+     * followers itself). A write a motor refuses is reported on the Driver Station by Catalyst, and put right by the
+     * next change of state rather than retried here.
      */
     public static PowerManager.Channel of(CatalystMotor motor) {
-        PowerManager.Channel followers = of(motor.getFollowerTalonFXs().toArray(TalonFX[]::new));
-        return amps -> {
-            motor.setSupplyCurrentLimit(amps);
-            followers.applySupplyLimit(amps);
-        };
+        return motor::setSupplyCurrentLimit;
     }
 
     /** Plain TalonFXs: the deploy's pair, the drive motors. */
