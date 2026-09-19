@@ -33,3 +33,5 @@ catalyst/
 numbers-setup.properties
 # tools/record.py captures.
 recordings/
+# Python bytecode from the tools.
+__pycache__/

@@ -1,0 +1,245 @@
+# Bringing Numbers up
+
+The hardware-day checklist, in order. Each step says what to do and what to read to know it worked.
+Do them in this order: every step leans on the ones before it, and the robot enforces the order where
+it matters.
+
+**The robot refuses to drive until the drivetrain is measured.** While any drivetrain CAN id, wheel
+zero, drive ratio, coupling ratio or wheel radius is still a placeholder, the Drive mode and every auto
+hold the drivetrain uncommanded and say why on the Driver Station, the console and
+`/Catalyst/Numbers/DriveGuard/Message`. The bring-up modes that move the drivetrain to measure it
+(wheel directions, wheel radius, slip current, SysId, the system check's drive step) run once the
+wiring and the wheel zeros are settled. Find motor and Zero wheels run any time: they are how those get
+settled. Every placeholder left is listed on `/Catalyst/Numbers/Placeholders`.
+
+Where things are set:
+
+| What | Where |
+|---|---|
+| CAN ids, buses, SmartIO port, cameras, chassis | `src/main/java/frc/robot/Constants.java` |
+| Ratios, wheel radius, slip current, inversions, gains | `src/main/java/frc/robot/TunerConstants.java` |
+| Wheel zeros (measured by the robot) | `/home/systemcore/numbers-setup.properties` on the Systemcore |
+| Live settings: stick deadband and curve, rumble, the Find motor id | Catalyst Console's tunables, or any NetworkTables client, under `/Catalyst/Numbers/` |
+
+A placeholder is cleared by replacing its `wiring(...)`, `calibration(...)` or `placeholder(...)` call
+with the measured number; the wheel zeros clear themselves when stored.
+
+Tools, on the laptop (`pip install pyntcore` once): `python tools/preflight.py` (go / no-go, read-only),
+`python tools/deploy.py` (deploys, then proves the robot runs this commit), `python tools/record.py`
+(records every enabled stretch to `recordings/`) and `python tools/run-report.py <file>`.
+
+---
+
+## 1. Install the CANivore on Systemcore
+
+The drivetrain lives on a CANivore (CAN FD); Systemcore's own five buses are CAN 2.0 only. A CANivore
+does nothing on Systemcore until CTRE's packages are installed.
+
+1. Open the Systemcore web UI from a laptop on the robot's network, and install CTRE's CANivore IPK
+   package through it - the `canivore-usb-kernel` and `canivore-usb` packages, compatible with Phoenix
+   26.50.0-alpha-1 and WPILib 2027 alpha-6. Power-cycle the Systemcore afterwards: a CANivore that was
+   never installed simply never appears.
+2. Plug the CANivore into a Systemcore USB port. In Phoenix Tuner X (connected to the robot), find it
+   and give it the name `5805CANivore` - or give it any name and change `Constants.DRIVETRAIN_BUS` to
+   match. The name is how the code finds it; a mismatch means nothing on the drivetrain constructs.
+3. While in the web UI, set the team number to **5805**.
+
+**Read:** Tuner X lists the CANivore under its name. After step 2's deploy,
+`/Catalyst/CAN/Health/5805CANivore/OK` is true and `tools/preflight.py` does not report the CANivore bus
+as down. (Catalyst's preflight, printed on every boot, warns that the CANivore carries 13 devices
+"while 3 of Systemcore's 5 buses are unused": that advice is generic - Phoenix swerve must have every
+module and the Pigeon on one bus, and on CAN FD thirteen devices is comfortable.)
+
+## 2. Deploy, and read the preflight
+
+`python tools/deploy.py` (it refuses while the robot is enabled). Then `python tools/preflight.py`.
+
+**Read:** deploy ends with `robot runs <commit>`. The preflight connects, and reports the **drive guard
+as FAIL** with the list of drivetrain placeholders - expected, and the list the rest of this page
+works down. If the robot program is not running at all, the Driver Station log says why: a CAN id
+claimed twice on one bus stops the program at boot with a `CANConflictException` naming both devices.
+
+## 3. Assign the CAN ids to the plan
+
+The plan is 581's ids (`Constants.java`, and `Constants.canPlan()` lists every device):
+
+| Bus | Devices |
+|---|---|
+| `5805CANivore` | Pigeon 2; front-left drive 3, steer 4, CANcoder 11; front-right 5, 6, 12; back-left 7, 8, 13; back-right 9, 10, 14 |
+| `can_s2` | deploy leader 15, follower 30; intake left 16, right 17; conveyor top 18, bottom 19; feeder top 20, bottom 21; hood 22; shooter bottom-left 23, bottom-right 24, top-left 25, top-right 26 (the leader); hopper CANrange 27 |
+| SmartIO | tower sensor on port 0 (581's DIO 9 does not exist on Systemcore, which has SmartIO 0-5) |
+
+`can_s2` is the one Systemcore bus with an SPI controller to itself. Moving either bus is one line in
+`Constants`. Set each device's id - and a name, which Tuner X then shows - in Tuner X.
+
+**Read:** after a reboot, the preflight's `motors` line says all 21 answer (8 drivetrain, 13
+mechanism), and the Driver Station log shows no `CANConflictException`.
+
+## 4. Check every id with Find motor
+
+With the robot **on blocks**:
+
+1. Set `/Catalyst/Numbers/Setup/FindMotorId` to the id (Console: Tunables, Bring-up; or any
+   NetworkTables client).
+2. On the Driver Station, choose **Bring-up > Find motor** and enable. It runs that one Talon at 1.5 V
+   for one second, with the managers paused and every other mechanism neutral.
+3. Read the verdict: `/Catalyst/Numbers/FindMotor/Verdict`, also a Driver Station alert.
+
+**What each verdict should say:**
+
+- A **steer** id: it turned the module the plan names, e.g. "turned the FrontLeft module ... it is that
+  module's STEER motor - matches the plan". "MISMATCH" means the id and the plan disagree: fix the id.
+- A **drive** id: a wheel spun and no module turned. Check it was the wheel the verdict names.
+- A **mechanism leader** (16, 18, 20, 22, 26): the verdict says what positive output should do - the
+  intake rollers pull fuel in, the conveyor carries fuel toward the feeder, the feeder pushes fuel up
+  into the shooter, the hood's angle rises, the flywheel spins the shooting way. The other way means the
+  inversion in that mechanism's config is wrong.
+- A **follower** (17, 19, 21, 23, 24, 25): identity only - and it stops following once run alone, so
+  **restart the robot code** before running that mechanism.
+- The **deploy** (15, 30) is refused: its two motors are one mechanism and one side alone racks it. It
+  is checked in step 9. CANcoders, the Pigeon and the CANrange are not motors: Blink them in Tuner X.
+
+When an id is confirmed, replace its `wiring(...)` / `placeholder(...)` in `Constants` with the
+number, and `DRIVETRAIN_BUS` likewise once the CANivore works.
+
+**Read:** once every drivetrain id and the bus are literals, `/Catalyst/Numbers/DriveGuard/Blocking`
+no longer lists any `Drivetrain.*` name.
+
+## 5. The module map and the ratios, by hand
+
+The robot **disabled** (the drivetrain coasts while disabled, so the modules turn by hand).
+
+1. Turn one module by hand about a quarter turn and let go. Do each module in turn. With the robot on
+   the floor the carpet holds the wheel, which the coupling measurement needs; on blocks, hold the
+   wheel's tread still while turning the module.
+2. Reset `/Catalyst/Numbers/Setup/ResetDriveTurns` (set it true), then roll one wheel **exactly ten
+   turns** by hand with its module held straight.
+
+**Read**, under `/Catalyst/Numbers/Setup/`:
+
+- `ModuleCheck/<module>` says **OK** for all four (`ModuleCheck/Verified` = 4). MISMATCH names the
+  motors that actually moved - a motor or an encoder on the wrong module.
+- `ModuleCheck/<module>/SteerSense` says OK. REVERSED means the steer loop would spin that module on
+  enable: check the encoder id first, then `kSteerMotorInverted`.
+- `Modules/<module>/SteerRatio` reads about 12.1 (every X2 variant).
+- `Modules/<module>/CouplingRatio` and `ImpliedPinionTeeth`: the coupling is 54 / pinion teeth, so
+  5.40 is a 10T pinion, 4.91 an 11T, 4.50 a 12T.
+- `Modules/<module>/DriveRatioIfTenTurns` after the ten turns is the drive ratio. With the pinion
+  known it names the kit (WCP Swerve X2 ratios, 10T / 11T / 12T): X1 set 7.67 / 6.98 / 6.39, X2 set
+  6.82 / 6.20 / 5.68, X3 set 6.48 / 5.89 / 5.40, X4 set 5.67 / 5.15 / 4.73.
+
+Put the measured coupling and drive ratio into `TunerConstants` (`COUPLING_RATIO`, `DRIVE_GEAR_RATIO`)
+as literals. The defaults are 581's (X1 set, 10T: 7.67 and 5.4, on both of their bots), and the speed
+at 12 V follows the ratio.
+
+## 6. Zero the wheels
+
+Robot on blocks, **disabled**. Line all four wheels up straight ahead, **bevel gears all on the robot's
+left**. Then either choose **Bring-up > Zero wheels here** and enable (the mode holds the drivetrain
+uncommanded while it zeroes), or, still disabled, set `/Catalyst/Numbers/Setup/ZeroWheels` true from
+the laptop.
+
+**Read:** `/Catalyst/Numbers/Setup/ZeroResult` lists four offsets and no FAILED;
+`Setup/Encoders/<module>Deg` all read about 0; the four `*_OFFSET_ROT` names leave
+`/Catalyst/Numbers/Placeholders` at once. The offsets are stored on the robot and applied at every
+boot; delete a line from `/home/systemcore/numbers-setup.properties` to measure it again, and bump
+`Constants.SETUP_REVISION` whenever a module is moved or rebuilt - a module's offset goes with the
+module, not the corner.
+
+## 7. Wheel directions, on blocks
+
+**Bring-up > Wheel directions (on blocks)**, enabled. It drives robot-centric at a walking pace:
+forward, then left, then turning left, a second and a half each, pausing between.
+
+**Read:** `/Catalyst/Numbers/Setup/WheelDirections` says what every wheel should be doing in each
+phase: FORWARD - all four pointing ahead, the tops of the wheels rolling toward the front; LEFT - all
+pointing left; TURNING LEFT - all square to the centre, as if spinning counter-clockwise from above. A
+wheel rolling the wrong way has its side's drive inversion wrong: `kInvertLeftSide` /
+`kInvertRightSide` in `TunerConstants` (581's two bots disagree on the right side; the default is their
+practice bot's `true`). A wheel pointing the wrong way is the zero (step 6) or the module map (step 5).
+
+## 8. Wheel radius
+
+On carpet, room to spin. **Bring-up > Wheel radius calibration**: three turns in place.
+
+**Read:** `/Catalyst/Calibration/WheelRadius/CorrectedRadiusInches` and `PercentChange` (the
+preflight prints both). A few percent from 2.0 in is tread wear: put the measurement in
+`WHEEL_RADIUS_IN`. More than 15% is not wear - the drive ratio is wrong; go back to step 5.
+
+## 9. Slip current
+
+Front bumper square against a wall, modules straight. **Bring-up > Slip current** ramps the drive
+voltage slowly until a wheel breaks traction, then stops (0 V on every way out).
+
+**Read:** `/Catalyst/Calibration/SlipCurrent/Result` ("Wheels slip at N A ... set M A") and `Snippet`.
+Put M into `kSlipCurrent` in `TunerConstants` - Phoenix caps the drive stator current there so the
+wheels never spin on carpet. "stopped: a wheel turned at ... A" means the robot was rolling, not held.
+
+The four **SysId** modes (group SysId) characterise the drive for gains, if wanted; the data lands in
+the robot's log.
+
+## 10. Mechanisms, one at a time
+
+1. **Directions**: Find motor (step 4) on each mechanism leader - intake 16, conveyor 18, feeder 20,
+   hood 22 (move the hood to mid-travel by hand first), shooter 26 - and compare with what the verdict
+   says positive should do. Restart the robot code after probing any follower.
+2. **Hood homing**: **Bring-up > Home hood**. The hood drives down into its retracted stop at -1 V
+   until the current passes 10 A, and calls that 11 deg. **Read:** `/Catalyst/Numbers/Setup/Homing`
+   says it homed; `/Catalyst/Hood/State` leaves UNHOMED. If it moved up, the hood's inversion is wrong
+   - stop and fix it before anything else.
+3. **Deploy homing**: **Bring-up > Home deploy**. Both deploy motors drive together into a stop until
+   both pass the current threshold. **Read:** `Setup/Homing`, `/Catalyst/Deploy/Homed`. If the two
+   sides move opposite ways (the carriage racks), disable at once: the leader/follower alignment or
+   the Deploy's motor configs are wrong.
+4. **Sensors**: the tower sensor (`/Catalyst/HopperManager/TowerSensorDebounced` follows fuel at the
+   tower) and the hopper CANrange (`/Catalyst/HopperManager/IsFull` when full; the threshold is a
+   TODO in `Numbers`).
+
+Every first enable of the Drive mode or an auto homes both anyway; the operator's X re-homes.
+
+## 11. Current limits
+
+The mechanism limits are 581's, in each mechanism: intake 75 A stator / 25 A supply, conveyor and feeder
+50 / 10, hood 40 / 40, the shooter's in `ShooterConfig`, the deploy's torque current +100 / -35 A. The
+drive: 40 A supply, and stator capped at `kSlipCurrent` (step 9); steer 60 A stator. 581's per-state
+supply budget (their power manager) is being ported separately.
+
+**Read:** with the Drive mode's mechanism buttons (it still holds the drivetrain until step 12's
+constants are all measured), run each mechanism under load: no breaker trips, and
+`/Catalyst/Brownout/PredictedVoltage` stays well clear of the brownout line. Health alerts for motor
+temperature appear under `/Catalyst/Health/`.
+
+## 12. Then drive
+
+1. **Bring-up > System check**: every device answering, battery above 12 V, the three cameras
+   publishing, no drivetrain placeholder left, Physics Core with a fix, then one second forward at half
+   a metre a second with every wheel moving. **Read:** `/Catalyst/SystemCheck/Numbers pre-drive/Ready`
+   true (Console's pre-match card).
+2. `python tools/preflight.py` says **GO**.
+3. Check the pads on the Driver Station's USB page: the bindings assume an Xbox layout, and a DualSense
+   reports a different one on the 2027 Driver Station (Catalyst X1 measured it). The controls are on
+   `/Catalyst/Controls/.manifest` (Console's Drivers panel):
+
+| Pad | Control | Does |
+|---|---|---|
+| Driver | Left stick / right stick | Drive field-centric / turn |
+| Driver | Start | Forward is where the robot faces now |
+| Driver | X (hold) | X-brake |
+| Driver | Right trigger (hold) | Intake |
+| Driver | Left bumper (hold) | Eject |
+| Driver | Left trigger | Prepare to score |
+| Driver | A / B | Force a shot / idle |
+| Operator | Y / X | Unjam / home the hood and deploy |
+
+4. **Drive** mode, enabled. **Read:** `/Catalyst/Numbers/DriveGuard/DriveAllowed` true. Physics Core may
+   hold the sticks at 75% until a camera has seeded the pose (`/Catalyst/Numbers/PhysicsAdvice` says
+   why) - that is expected, and it lifts on its own.
+
+## Vision, when the cameras are on
+
+The three Limelights carry 581's names, placeholder addresses (10.58.5.11-13) and 581's measured mounts,
+converted to the NWU transform Catalyst takes (Y left; a camera tilted up has a negative pitch). Compare
+`/Catalyst/Vision/<camera>/RobotToCamera` with where the cameras really are, set each camera's name on
+its own web page to match `Constants.Vision`, and give each the 2026 welded field map. A camera still on
+Limelight OS 2026 reads the side and pitch signs the other way: the pose it reports is confidently
+wrong, not an error, so compare the cameras with each other after the first drive.
