@@ -21,4 +21,14 @@ public sealed interface RoutineStep {
 
     /** Hold position (whatever was last commanded) for a fixed duration. */
     record WaitSeconds(double seconds) implements RoutineStep {}
+
+    /**
+     * Stay put and let the aim turn the robot onto the shot for {@code seconds}: 581's swerve aims whenever
+     * RobotManager scores, in auto too, and the heading a leg arrives with is the path's, not the shot's (581's
+     * LEFT_SHOOT arrives about 40 degrees off the hub). Without it the heading gate never opens.
+     */
+    record AimedShot(double seconds) implements RoutineStep {}
+
+    /** Ask the power manager for {@code state}, as 581's autos do; RobotManager's next transition replaces it. */
+    record Power(frc.robot.power.PowerState state) implements RoutineStep {}
 }

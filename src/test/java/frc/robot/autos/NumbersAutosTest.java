@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.lib.catalyst.util.AllianceFlipUtil;
+import frc.robot.power.PowerState;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.wpilib.math.geometry.Pose2d;
@@ -114,7 +115,7 @@ class NumbersAutosTest {
     @Test
     void leftNormalIsThreeIdenticallyShapedCycles() {
         List<RoutineStep> steps = NumbersAutos.leftNormalSteps();
-        assertEquals(2 + 3 * 8, steps.size(), "2 homing requests + 3 cycles of 8 steps each");
+        assertEquals(2 + 3 * 9, steps.size(), "2 homing requests + 3 cycles of 9 steps each");
 
         long driveLegs = steps.stream().filter(s -> s instanceof RoutineStep.DriveTo).count();
         assertEquals(6, driveLegs, "3 cycles x (collect leg + shoot leg)");
@@ -129,17 +130,32 @@ class NumbersAutosTest {
     }
 
     @Test
-    void leftNormalFirstCycleOrdersIntakeDriveStopWarmupDriveScoreWaitIdle() {
+    void leftNormalFirstCycleOrdersPowerIntakeDriveStopWarmupDriveScoreAimIdle() {
         List<RoutineStep> steps = NumbersAutos.leftNormalSteps();
         // Index 0-1 are the two homing requests; the first cycle starts at index 2.
-        assertEquals(RobotRequest.START_INTAKE, requestAt(steps, 2));
-        assertTrue(steps.get(3) instanceof RoutineStep.DriveTo, "collect point");
-        assertEquals(RobotRequest.STOP_INTAKE, requestAt(steps, 4));
-        assertEquals(RobotRequest.WARMUP_SCORE, requestAt(steps, 5));
-        assertTrue(steps.get(6) instanceof RoutineStep.DriveTo, "shoot point");
-        assertEquals(RobotRequest.PREPARE_SCORE, requestAt(steps, 7));
-        assertTrue(steps.get(8) instanceof RoutineStep.WaitSeconds, "dwell on the shot");
-        assertEquals(RobotRequest.IDLE, requestAt(steps, 9));
+        assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), steps.get(2), "581's first intake segment");
+        assertEquals(RobotRequest.START_INTAKE, requestAt(steps, 3));
+        assertTrue(steps.get(4) instanceof RoutineStep.DriveTo, "collect point");
+        assertEquals(RobotRequest.STOP_INTAKE, requestAt(steps, 5));
+        assertEquals(RobotRequest.WARMUP_SCORE, requestAt(steps, 6));
+        assertTrue(steps.get(7) instanceof RoutineStep.DriveTo, "shoot point");
+        assertEquals(RobotRequest.PREPARE_SCORE, requestAt(steps, 8));
+        assertTrue(steps.get(9) instanceof RoutineStep.AimedShot, "the aim turns the robot onto the shot");
+        assertEquals(RobotRequest.IDLE, requestAt(steps, 10));
+        // The later cycles intake at 581's PRIORITIZE_INTAKE.
+        assertEquals(new RoutineStep.Power(PowerState.PRIORITIZE_INTAKE), steps.get(11));
+    }
+
+    @Test
+    void everyShotInEveryRoutineIsAimed() {
+        for (List<RoutineStep> steps : List.of(NumbersAutos.leftNormalSteps(), NumbersAutos.rightNormalSteps(),
+                NumbersAutos.leftSpecialSteps(), NumbersAutos.rightSpecialSteps())) {
+            for (int i = 0; i < steps.size(); i++) {
+                if (steps.get(i) instanceof RoutineStep.Request r && r.request() == RobotRequest.PREPARE_SCORE) {
+                    assertTrue(steps.get(i + 1) instanceof RoutineStep.AimedShot, "the step after a score request");
+                }
+            }
+        }
     }
 
     @Test
@@ -169,7 +185,8 @@ class NumbersAutosTest {
             RoutineStep delay = steps.get(2);
             assertTrue(delay instanceof RoutineStep.WaitSeconds, "3s starting delay, 581 STARTING_DELAY");
             assertEquals(3.0, ((RoutineStep.WaitSeconds) delay).seconds(), EPS);
-            assertEquals(RobotRequest.START_INTAKE, requestAt(steps, 3));
+            assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), steps.get(3));
+            assertEquals(RobotRequest.START_INTAKE, requestAt(steps, 4));
         }
     }
 

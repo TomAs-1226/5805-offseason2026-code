@@ -5,9 +5,12 @@ import frc.lib.catalyst.command.Commands;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.lib.catalyst.util.AllianceFlipUtil;
 import frc.robot.managers.RobotManager;
+import frc.robot.power.PowerManager;
+import frc.robot.power.PowerState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.DoubleFunction;
 import org.wpilib.command3.Command;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
@@ -45,9 +48,6 @@ import org.wpilib.math.geometry.Rotation2d;
  * <ul>
  *   <li>Bump-crossing gating ({@code BumpCrossingTracker}) and collision / stuck-on-ball recovery -
  *       both read an IMU pitch/roll Numbers' {@code RobotManager} does not have injected.
- *   <li>{@code robotManager.powerManager.*} ({@code prioritizeIntakeRequest}, {@code
- *       firstAutoSegmentRequest}, its {@code idleRequest}) - Numbers' {@code RobotManager} has no
- *       {@code PowerManager} at all.
  *   <li>{@code hopperManager.setWantsSafeStow(true)} (581, between cycles) - not reachable through
  *       {@code RobotManager}'s public surface, and {@code stowDeployRequest()} is a different thing (a
  *       full operator stow, not a between-cycles safe stow).
@@ -233,9 +233,9 @@ public final class NumbersAutos {
         List<RoutineStep> steps = new ArrayList<>();
         steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
         steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
-        steps.addAll(cycle("Cycle 1", LEFT_CYCLE1_COLLECT, LEFT_SHOOT));
-        steps.addAll(cycle("Cycle 2", LEFT_CYCLE2_COLLECT, LEFT_SHOOT));
-        steps.addAll(cycle("Cycle 3", LEFT_CYCLE3_COLLECT, LEFT_SHOOT));
+        steps.addAll(cycle("Cycle 1", LEFT_CYCLE1_COLLECT, LEFT_SHOOT, PowerState.AUTO_FIRST_SEGMENT));
+        steps.addAll(cycle("Cycle 2", LEFT_CYCLE2_COLLECT, LEFT_SHOOT, PowerState.PRIORITIZE_INTAKE));
+        steps.addAll(cycle("Cycle 3", LEFT_CYCLE3_COLLECT, LEFT_SHOOT, PowerState.PRIORITIZE_INTAKE));
         return List.copyOf(steps);
     }
 
@@ -243,9 +243,9 @@ public final class NumbersAutos {
         List<RoutineStep> steps = new ArrayList<>();
         steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
         steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
-        steps.addAll(cycle("Cycle 1", RIGHT_CYCLE1_COLLECT, RIGHT_SHOOT));
-        steps.addAll(cycle("Cycle 2", RIGHT_CYCLE2_COLLECT, RIGHT_SHOOT));
-        steps.addAll(cycle("Cycle 3", RIGHT_CYCLE3_COLLECT, RIGHT_SHOOT));
+        steps.addAll(cycle("Cycle 1", RIGHT_CYCLE1_COLLECT, RIGHT_SHOOT, PowerState.AUTO_FIRST_SEGMENT));
+        steps.addAll(cycle("Cycle 2", RIGHT_CYCLE2_COLLECT, RIGHT_SHOOT, PowerState.PRIORITIZE_INTAKE));
+        steps.addAll(cycle("Cycle 3", RIGHT_CYCLE3_COLLECT, RIGHT_SHOOT, PowerState.PRIORITIZE_INTAKE));
         return List.copyOf(steps);
     }
 
@@ -256,16 +256,23 @@ public final class NumbersAutos {
      * DEFAULT_INTAKE_SECOND_CYCLE}/{@code INTAKE_THIRD_CYCLE}'s {@code robotManager.idleRequest()}) -
      * matched by the trailing {@code IDLE} here, which also covers cycle 1 (581 has no explicit idle
      * there, but nothing is spinning yet either, so it is a no-op).
+     *
+     * <p>The collect leg asks the power manager for {@code intakePower} first: 581's first intake
+     * segment runs at AUTO_FIRST_SEGMENT and the later ones at PRIORITIZE_INTAKE. The shot is an
+     * {@link RoutineStep.AimedShot}: the leg arrives at the path's heading, and the aim turns the
+     * robot onto the hub while RobotManager scores.
      */
-    private static List<RoutineStep> cycle(String label, Pose2d collectBlue, Pose2d shootBlue) {
+    private static List<RoutineStep> cycle(
+            String label, Pose2d collectBlue, Pose2d shootBlue, PowerState intakePower) {
         return List.of(
+                new RoutineStep.Power(intakePower),
                 new RoutineStep.Request(RobotRequest.START_INTAKE),
                 new RoutineStep.DriveTo(label + " collect", collectBlue, COLLECT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.STOP_INTAKE),
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
                 new RoutineStep.DriveTo(label + " shoot", shootBlue, SHOOT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
-                new RoutineStep.WaitSeconds(SCORE_DWELL_S),
+                new RoutineStep.AimedShot(SCORE_DWELL_S),
                 new RoutineStep.Request(RobotRequest.IDLE));
     }
 
@@ -301,6 +308,7 @@ public final class NumbersAutos {
                 new RoutineStep.Request(RobotRequest.HOME_DEPLOY),
                 new RoutineStep.Request(RobotRequest.HOME_HOOD),
                 new RoutineStep.WaitSeconds(STARTING_DELAY_S),
+                new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
                 new RoutineStep.Request(RobotRequest.START_INTAKE),
                 new RoutineStep.DriveTo("Cross midline", farBlue, CROSS_MIDLINE_TIMEOUT_S),
                 new RoutineStep.DriveTo("Back toward hub", cancelIntakeBlue, CROSS_MIDLINE_TIMEOUT_S),
@@ -308,7 +316,7 @@ public final class NumbersAutos {
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
                 new RoutineStep.DriveTo("Drive back and shoot", shootBlue, SHOOT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
-                new RoutineStep.WaitSeconds(SCORE_DWELL_S),
+                new RoutineStep.AimedShot(SCORE_DWELL_S),
                 new RoutineStep.Request(RobotRequest.IDLE),
                 new RoutineStep.Request(RobotRequest.START_INTAKE),
                 new RoutineStep.DriveTo("Second intake far", returnFarBlue, COLLECT_DRIVE_TIMEOUT_S),
@@ -321,16 +329,24 @@ public final class NumbersAutos {
     // Step list -> CatalystCommand
     // ============================================================================================
 
-    private static CatalystCommand toCommand(
-            List<RoutineStep> steps, SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red) {
+    private static CatalystCommand toCommand(List<RoutineStep> steps, AutoContext ctx) {
         List<Command> commands = new ArrayList<>();
         for (RoutineStep step : steps) {
             commands.add(
                     switch (step) {
-                        case RoutineStep.DriveTo d -> driveCommand(d, drive, red);
-                        case RoutineStep.Request r -> Commands.runOnce(requestAction(r.request(), robotManager))
+                        case RoutineStep.DriveTo d -> driveCommand(d, ctx.drive(), ctx.red());
+                        case RoutineStep.Request r -> Commands.runOnce(requestAction(r.request(), ctx.robotManager()))
                                 .withName(r.request().name());
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
+                        case RoutineStep.AimedShot a -> ctx.aimedShot() != null
+                                ? ctx.aimedShot().apply(a.seconds()).withName("Aimed shot")
+                                : Commands.waitSeconds(a.seconds());
+                        case RoutineStep.Power p -> Commands.runOnce(() -> {
+                                    if (ctx.power() != null) {
+                                        ctx.power().request(p.state());
+                                    }
+                                })
+                                .withName("Power " + p.state().name());
                     });
         }
         return Commands.sequence(commands.toArray(Command[]::new));
@@ -363,9 +379,21 @@ public final class NumbersAutos {
     // Public surface: one factory per routine, named and listable.
     // ============================================================================================
 
+    /**
+     * What a routine drives and asks: the swerve, RobotManager, the power manager (null: no power
+     * requests), the alliance, and the aimed shot - a command that holds the robot where it is and lets
+     * the aim turn it onto the shot for the given seconds (null: a plain wait).
+     */
+    public record AutoContext(
+            SwerveSubsystem drive,
+            RobotManager robotManager,
+            PowerManager power,
+            BooleanSupplier red,
+            DoubleFunction<CatalystCommand> aimedShot) {}
+
     @FunctionalInterface
     public interface Factory {
-        CatalystCommand build(SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red);
+        CatalystCommand build(AutoContext ctx);
     }
 
     /**
@@ -394,33 +422,33 @@ public final class NumbersAutos {
             this.factory = factory;
         }
 
-        public CatalystCommand build(SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red) {
-            return factory.build(drive, robotManager, red);
+        public CatalystCommand build(AutoContext ctx) {
+            return factory.build(ctx);
         }
     }
 
-    public static CatalystCommand doNothing(SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red) {
+    public static CatalystCommand doNothing(AutoContext ctx) {
         configureField();
-        return toCommand(doNothingSteps(), drive, robotManager, red).withName(Routine.DO_NOTHING.label);
+        return toCommand(doNothingSteps(), ctx).withName(Routine.DO_NOTHING.label);
     }
 
-    public static CatalystCommand leftNormal(SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red) {
+    public static CatalystCommand leftNormal(AutoContext ctx) {
         configureField();
-        return toCommand(leftNormalSteps(), drive, robotManager, red).withName(Routine.LEFT_NORMAL.label);
+        return toCommand(leftNormalSteps(), ctx).withName(Routine.LEFT_NORMAL.label);
     }
 
-    public static CatalystCommand rightNormal(SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red) {
+    public static CatalystCommand rightNormal(AutoContext ctx) {
         configureField();
-        return toCommand(rightNormalSteps(), drive, robotManager, red).withName(Routine.RIGHT_NORMAL.label);
+        return toCommand(rightNormalSteps(), ctx).withName(Routine.RIGHT_NORMAL.label);
     }
 
-    public static CatalystCommand leftSpecial(SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red) {
+    public static CatalystCommand leftSpecial(AutoContext ctx) {
         configureField();
-        return toCommand(leftSpecialSteps(), drive, robotManager, red).withName(Routine.LEFT_SPECIAL.label);
+        return toCommand(leftSpecialSteps(), ctx).withName(Routine.LEFT_SPECIAL.label);
     }
 
-    public static CatalystCommand rightSpecial(SwerveSubsystem drive, RobotManager robotManager, BooleanSupplier red) {
+    public static CatalystCommand rightSpecial(AutoContext ctx) {
         configureField();
-        return toCommand(rightSpecialSteps(), drive, robotManager, red).withName(Routine.RIGHT_SPECIAL.label);
+        return toCommand(rightSpecialSteps(), ctx).withName(Routine.RIGHT_SPECIAL.label);
     }
 }
