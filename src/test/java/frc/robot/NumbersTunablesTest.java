@@ -25,6 +25,9 @@ class NumbersTunablesTest {
     d.put(NumbersTunables.SPEED_CAP, Constants.Driving.MAX_SPEED);
     d.put(NumbersTunables.RUMBLE_STRENGTH, 1.0);
     d.put(NumbersTunables.FIND_MOTOR_ID, (double) Numbers.FIND_MOTOR_ID_DEFAULT);
+    d.put(NumbersTunables.AIM_KP, NumbersTunables.AIM_KP_DEFAULT);
+    d.put(NumbersTunables.AIM_MAX_RATE, NumbersTunables.AIM_MAX_RATE_DEFAULT);
+    d.put(NumbersTunables.AIM_EXIT_BEHIND, frc.robot.aiming.ShotAim.EXIT_BEHIND_M);
     return d;
   }
 
@@ -104,6 +107,8 @@ class NumbersTunablesTest {
     assertTrue(seen.contains("Driver/Left trigger"));
     assertTrue(seen.contains("Operator/Y"));
     assertTrue(seen.contains("Operator/X"));
+    assertTrue(seen.contains("Driver/Right bumper"), "overdrive");
+    assertTrue(seen.contains("Operator/Left bumper"), "581's intake priority");
     Object parsed = MiniJson.read(NumbersControls.manifest());
     assertEquals(bindings.size(), ((List<?>) parsed).size());
   }

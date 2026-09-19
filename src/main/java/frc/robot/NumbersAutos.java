@@ -4,7 +4,10 @@ import frc.lib.catalyst.command.CatalystCommand;
 import frc.lib.catalyst.command.Commands;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.lib.catalyst.util.AutoSelector;
+import frc.lib.catalyst.util.AllianceFlipUtil;
 import frc.lib.catalyst.util.AutoStartCheck;
+import frc.robot.autos.AutoRoutines;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -16,27 +19,45 @@ import org.wpilib.math.geometry.Transform2d;
 /**
  * Numbers' autonomous routines, each on the dashboard chooser and as its own Driver Station op mode.
  *
- * <p>Two for now, both safe on any field: <b>Do nothing</b> (the chooser's default - AutoSelector
- * makes the first routine added the default, so it is added first) and <b>Leave</b>. 581's
- * three-cycle bump-crossing autos are the follow-up's: they need vision, the aiming solve and a path
- * follower (docs/PORT_SPEC.md, Trailblazer). A routine is added in three places - a method here, one
- * line in the constructor, one {@code @Autonomous} class in {@link Robot} - and a start pose in
- * {@link #starts} if it cares where it is put down, which the auto start check then watches.
+ * <p><b>Do nothing</b> (the chooser's default - AutoSelector makes the first routine added the
+ * default, so it is added first) and <b>Leave</b> are safe on any field. Then 581's four comp-bot
+ * autos, rebuilt on Catalyst's driveToPose in {@link AutoRoutines}: Left and Right normal (three
+ * intake-and-shoot cycles) and Left and Right special (across the midline, one shot). Each 581
+ * routine aims its shots and needs the field: its start pose is watched by the auto start check.
+ * A routine is added in three places - a method or {@link AutoRoutines.Routine} here, one line in the
+ * constructor, one {@code @Autonomous} class in {@link Robot} - and a start pose in {@link #starts}
+ * if it cares where it is put down.
  *
  * <p>Every routine reaches the drivetrain through {@link Numbers#autonomous}, which refuses to run
  * one while the drive guard says no.
  */
 public final class NumbersAutos {
 
+  /** 581's comp-bot autos, in the chooser's order. (Their Do nothing is this class's.) */
+  static final List<AutoRoutines.Routine> FROM_581 = List.of(
+      AutoRoutines.Routine.LEFT_NORMAL, AutoRoutines.Routine.RIGHT_NORMAL,
+      AutoRoutines.Routine.LEFT_SPECIAL, AutoRoutines.Routine.RIGHT_SPECIAL);
+
   private final SwerveSubsystem drive;
+  private final AutoRoutines.AutoContext context;
   private final AutoSelector selector = new AutoSelector();
   /** Where each routine expects the robot to be set down, blue origin. Only the ones that care. */
   private final Map<String, Pose2d> starts = new LinkedHashMap<>();
 
-  NumbersAutos(SwerveSubsystem drive) {
+  NumbersAutos(SwerveSubsystem drive, AutoRoutines.AutoContext context) {
     this.drive = drive;
+    this.context = context;
     selector.addCustom("Do nothing", this::doNothing);
     selector.addCustom("Leave", this::leave);
+    for (AutoRoutines.Routine r : FROM_581) {
+      selector.addCustom(r.label, () -> routine(r));
+      starts.put(r.label, r.startBlue);
+    }
+  }
+
+  /** One of 581's routines, fresh. */
+  CatalystCommand routine(AutoRoutines.Routine r) {
+    return r.build(context);
   }
 
   /** What the dashboard chooser currently points at. A fresh command each call. */
@@ -54,7 +75,9 @@ public final class NumbersAutos {
    * selected when it names one that cares, else the dashboard chooser.
    */
   AutoStartCheck startCheck(Supplier<Pose2d> currentPose) {
-    return new AutoStartCheck(currentPose, () -> Optional.ofNullable(starts.get(currentAutoName())));
+    // The starts are blue-origin, and so is the pose; on red the robot is set down at the mirror.
+    return new AutoStartCheck(currentPose, () -> Optional.ofNullable(starts.get(currentAutoName()))
+        .map(p -> context.red().getAsBoolean() ? AllianceFlipUtil.flip(p) : p));
   }
 
   private String currentAutoName() {

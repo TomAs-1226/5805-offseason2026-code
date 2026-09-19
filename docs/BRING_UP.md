@@ -199,10 +199,21 @@ Every first enable of the Drive mode or an auto homes both anyway; the operator'
 
 ## 11. Current limits
 
-The mechanism limits are 581's, in each mechanism: intake 75 A stator / 25 A supply, conveyor and feeder
-50 / 10, hood 40 / 40, the shooter's in `ShooterConfig`, the deploy's torque current +100 / -35 A. The
-drive: 40 A supply, and stator capped at `kSlipCurrent` (step 9); steer 60 A stator. 581's per-state
-supply budget (their power manager) is being ported separately.
+The stator limits are 581's, in each mechanism: intake 75 A, conveyor and feeder 50, hood 40, the
+shooter's in `ShooterConfig`, the deploy's torque current +100 / -35 A; the drive's is `kSlipCurrent`
+(step 9), steer 60 A.
+
+The **supply** limits change with what the robot is doing: `frc.robot.power.PowerManager` is 581's power
+manager, their `PowerManagerState` table as data (`PowerState`). RobotManager asks for a state on every
+transition (idle, scoring, scoring far past 3.0 m, beast mode in the last 5 s, feeding, feeding far past
+8.5 m), the autos ask for 581's intake states, and two held buttons lay one over it: overdrive (driver's
+right bumper: the drive 70 A, everything else cut) and the operator's left bumper (the intake 85 A).
+Outside overdrive the drive stays at 40 A in every state, as 581's comp bot actually does (their code
+means to vary it, but a misplaced conditional means their comp bot never does). The writes run on a
+background thread, followers included.
+
+**Read:** `/Catalyst/PowerManager/Target` and `Applied` agree a moment after each change;
+`ApplyFailures` stays 0 (a failed write is retried every second, and `LastFailure` names the load).
 
 **Read:** with the Drive mode's mechanism buttons (it still holds the drivetrain until step 12's
 constants are all measured), run each mechanism under load: no breaker trips, and
@@ -229,7 +240,17 @@ temperature appear under `/Catalyst/Health/`.
 | Driver | Left bumper (hold) | Eject |
 | Driver | Left trigger | Prepare to score |
 | Driver | A / B | Force a shot / idle |
+| Driver | Right bumper (hold) | Overdrive: full speed, the drive gets the current (not while shooting) |
 | Operator | Y / X | Unjam / home the hood and deploy |
+| Operator | Left bumper (hold) | The intake gets the current |
+
+While RobotManager warms up, prepares or takes a shot, **the aim turns the robot** (the shooter faces
+backward, so the back points at the hub) and the left stick still translates, held to 581's shot speed
+caps: 1.5 m/s scoring, 4.0 m/s feeding. `/Catalyst/Numbers/Aim/Turns` off gives the turn back to the
+driver; the shot still waits for the heading. The heading gain (`Aim/Kp`, X1's 6.0) and turn-rate limit
+(`Aim/MaxRateRadps`, 3.0) were tuned on Catalyst X1, which is much lighter: they are the first things to
+tune, on the Console's Tunables page. Catalyst Console shows the aim on its field tile (chevrons turn
+blue when a ball fed now would land).
 
 4. **Drive** mode, enabled. **Read:** `/Catalyst/Numbers/DriveGuard/DriveAllowed` true. Physics Core may
    hold the sticks at 75% until a camera has seeded the pose (`/Catalyst/Numbers/PhysicsAdvice` says

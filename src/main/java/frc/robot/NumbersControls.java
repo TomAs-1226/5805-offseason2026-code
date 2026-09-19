@@ -25,8 +25,10 @@ final class NumbersControls {
     c.add(Control.driver("Left trigger", "Prepare to score: spin up and aim the hood"));
     c.add(Control.driver("A", "Force a shot"));
     c.add(Control.driver("B", "Idle: stop scoring or feeding"));
+    c.add(Control.driver("Right bumper", "Overdrive while held: full speed, the drive gets the current"));
     c.add(Control.operator("Y", "Unjam"));
     c.add(Control.operator("X", "Home the hood and the deploy"));
+    c.add(Control.operator("Left bumper", "Intake gets the current while held"));
     return c;
   }
 

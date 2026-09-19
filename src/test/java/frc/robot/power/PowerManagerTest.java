@@ -61,7 +61,8 @@ class PowerManagerTest {
         writes.clear();
         pm.setTurbo(true);
         assertEquals(PowerState.TURBO, pm.target());
-        assertEquals(List.of("SHOOTER=30", "INTAKE=5", "DEPLOY=18", "HOOD=10", "FEEDER=10", "CONVEYOR=10", "DRIVE=70"),
+        // The cuts first, then the raises: the drive gets its 70 A only once the mechanisms have given theirs up.
+        assertEquals(List.of("SHOOTER=30", "INTAKE=5", "HOOD=10", "FEEDER=10", "CONVEYOR=10", "DEPLOY=18", "DRIVE=70"),
                 writes);
         writes.clear();
         pm.request(PowerState.FEEDING);
@@ -69,7 +70,8 @@ class PowerManagerTest {
         pm.setTurbo(false);
         // Back to what was requested meanwhile, feeding - not IDLE, where 581 lands.
         assertEquals(PowerState.FEEDING, pm.applied());
-        assertEquals(List.of("SHOOTER=35", "INTAKE=20", "DEPLOY=15", "HOOD=40", "FEEDER=30", "CONVEYOR=30", "DRIVE=40"),
+        // And back: the drive gives up its turbo before the mechanisms get theirs.
+        assertEquals(List.of("DEPLOY=15", "DRIVE=40", "SHOOTER=35", "INTAKE=20", "HOOD=40", "FEEDER=30", "CONVEYOR=30"),
                 writes);
     }
 

@@ -308,9 +308,12 @@ public final class Constants {
   }
 
   // ------------------------------------------------------------------ field
-  /** REBUILT carpet, from the 2026 field drawings. */
-  public static final double FIELD_LENGTH_M = 16.54;
-  public static final double FIELD_WIDTH_M = 8.07;
+  /**
+   * The REBUILT field: the field model's numbers, "field" in WPILib's 2026-rebuilt-welded AprilTag
+   * layout, so every AllianceFlipUtil.configure in the robot agrees.
+   */
+  public static final double FIELD_LENGTH_M = frc.robot.field.RebuiltField.FIELD_LENGTH_X;
+  public static final double FIELD_WIDTH_M = frc.robot.field.RebuiltField.FIELD_WIDTH_Y;
 
   // ------------------------------------------------------------------ vision
   /**

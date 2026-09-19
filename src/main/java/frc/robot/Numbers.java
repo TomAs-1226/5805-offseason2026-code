@@ -44,15 +44,25 @@ import frc.lib.catalyst.util.RumbleEvents;
 import frc.lib.catalyst.util.SystemCheck;
 import frc.lib.catalyst.util.TunableNumber;
 import frc.robot.NumbersTunables.Rumble;
+import frc.robot.aiming.AimDriveShaper;
+import frc.robot.aiming.AimedDrive;
+import frc.robot.aiming.NumbersAiming;
+import frc.robot.aiming.ShotAim;
+import frc.robot.autos.AutoRoutines;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
+import frc.robot.drive.Overdrive;
 import frc.robot.feeder.Feeder;
+import frc.robot.field.RebuiltFieldAnswers;
 import frc.robot.hood.Hood;
 import frc.robot.hub.HubActivity;
 import frc.robot.intake.Intake;
 import frc.robot.managers.HopperManager;
 import frc.robot.managers.RobotManager;
+import frc.robot.power.PowerManager;
+import frc.robot.power.SupplyLimits;
 import frc.robot.shooter.Shooter;
+import frc.robot.shooter.ShooterConfig;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -154,6 +164,13 @@ public final class Numbers {
   public final HubActivity hubActivity;
   public final HopperManager hopperManager;
   public final RobotManager robotManager;
+  /** 581's power manager on Catalyst's motors: each mechanism's supply limit, by what the robot is doing. */
+  public final PowerManager power;
+  /** 581's shot model on Catalyst X1's V8 heading control: where Numbers aims while it scores or feeds. */
+  public final NumbersAiming aiming;
+  /** Overdrive, the driver's right bumper held: the drivetrain's full speed and 581's turbo currents. */
+  final Overdrive overdrive;
+  private volatile boolean overdriveHeld;
   public final NumbersAutos autos;
   public final AutoStartCheck startCheck;
   public final PhysicsCore physics;
@@ -205,6 +222,14 @@ public final class Numbers {
       .getDoubleTopic(NumbersTunables.SPEED_CAP).getEntry(Constants.Driving.MAX_SPEED);
   private final DoubleEntry rumbleStrength = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.RUMBLE_STRENGTH).getEntry(1.0);
+  private final DoubleEntry aimKp = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.AIM_KP).getEntry(NumbersTunables.AIM_KP_DEFAULT);
+  private final DoubleEntry aimMaxRate = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.AIM_MAX_RATE).getEntry(NumbersTunables.AIM_MAX_RATE_DEFAULT);
+  private final DoubleEntry aimExit = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.AIM_EXIT_BEHIND).getEntry(ShotAim.EXIT_BEHIND_M);
+  private final BooleanEntry aimTurns = NetworkTableInstance.getDefault()
+      .getBooleanTopic(NumbersTunables.AIM_TURNS).getEntry(true);
   /** One switch per event Numbers buzzes for, all on by default - see buzz. */
   private final Map<Rumble, BooleanEntry> rumbleOn = rumbleSwitches();
   /** Both pads' rumble, through Catalyst's RumbleEvents and the live strength. */
@@ -226,6 +251,10 @@ public final class Numbers {
     speedCap.set(Constants.Driving.MAX_SPEED);
     rumbleStrength.set(1.0);
     rumbleOn.values().forEach(on -> on.set(true));
+    aimKp.set(NumbersTunables.AIM_KP_DEFAULT);
+    aimMaxRate.set(NumbersTunables.AIM_MAX_RATE_DEFAULT);
+    aimExit.set(ShotAim.EXIT_BEHIND_M);
+    aimTurns.set(true);
 
     // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
     // Catalyst motor - adds itself to it (Console's Park view reads it).
@@ -287,6 +316,21 @@ public final class Numbers {
             () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
 
+    // The battery and the shot, as 581 has them for this robot (frc.robot.power, frc.robot.aiming):
+    // RobotManager asks the power manager for a state on each transition, and asks the aim its
+    // questions (on target in the feeder-to-shooter time? moving too fast? which field zone?).
+    power = new PowerManager(powerChannels());
+    robotManager.setPowerManager(power);
+    aiming = new NumbersAiming(
+        new ShotAim(new AimDriveShaper(
+            new AimDriveShaper.Config().maxModuleSpeed(drive.getMaxSpeedMPS()), wheelPositions())),
+        new AimedDrive());
+    aiming.setField(new RebuiltFieldAnswers(Numbers::red));
+    aiming.setTimeOfFlightTables(
+        ShooterConfig.DISTANCE_TO_SCORE_TOF::get, ShooterConfig.DISTANCE_TO_FEED_TOF::get);
+    robotManager.setAimingStatus(aiming);
+    overdrive = new Overdrive(drive.getMaxSpeedMPS());
+
     RobotModel model = RobotModel.builder()
         .massKg(Constants.Chassis.MASS_KG)
         .footprintMeters(Constants.Chassis.TRACK_WIDTH_M, Constants.Chassis.WHEELBASE_M)
@@ -315,7 +359,8 @@ public final class Numbers {
 
     vision = new VisionSubsystem(visionConfig());
 
-    autos = new NumbersAutos(drive);
+    autos = new NumbersAutos(drive,
+        new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot));
     startCheck = autos.startCheck(drive::getPose).tolerances(0.30, 10.0);
     checks = NumbersChecks.preDrive(this);
     HealthMonitor.systemCoreChecks();
@@ -384,17 +429,31 @@ public final class Numbers {
     if (!managersPaused) {
       hubActivity.periodic();
       deploy.periodic();
-      hopperManager.periodic();
+      // The aim first: RobotManager's shot gates ask it, and read their tables at its distances.
+      updateAim();
+      // RobotManager before the hopper, as its contract says: it issues the hopper's score, feed and
+      // idle requests in its loop, and the hopper acts on them the same loop, not the next.
       robotManager.periodic();
+      hopperManager.periodic();
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
 
     physics.update();
-    // The one place the drivetrain's speed multiplier is written: Physics Core's scale (slip,
-    // localisation confidence, tipping). Only ever below 1, and explained beside it.
-    double scale = constraints.speedScale();
-    drive.setSpeedMultiplier(scale);
     brownout.update();
+    // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
+    boolean overdriving = overdrive.update(overdriveHeld, RobotState.isTeleop() && RobotState.isEnabled(),
+        aiming.shotAim().active(), brownout.atRisk());
+    power.setTurbo(overdriving);
+    power.periodic();
+    // The one place the drivetrain's speed multiplier is written: Physics Core's scale (slip,
+    // localisation confidence, tipping), times the driver's cap - 581's normal 4.75 m/s, or the whole
+    // top speed in overdrive. Only ever below 1, and explained beside it.
+    double scale = constraints.speedScale();
+    double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
+    drive.setSpeedMultiplier(scale * capScale);
+    // Console's speed readout: overdrive's stripes and the TOP badge.
+    CatalystLog.log("Drive/Overdrive", overdriving);
+    CatalystLog.log("Drive/SpeedCapMps", drive.getMaxSpeedMPS() * scale * capScale);
     applyDriverFeel();
     // Stepped after the scheduler has run, as RumbleEvents asks.
     rumble.update();
@@ -439,6 +498,9 @@ public final class Numbers {
   /** The Drive op mode has ended: nobody holds the sticks any more. */
   void endTeleop() {
     drive.setDefaultCommand(drive.idle());
+    // The bindings go with the mode; a button still held as it ended must not stay pressed.
+    overdriveHeld = false;
+    power.setPrioritizeIntake(false);
   }
 
   /**
@@ -486,6 +548,129 @@ public final class Numbers {
         () -> profile.apply(-driver.getLeftX()),
         () -> MathUtil.applyDeadband(-driver.getRightX(), profile.deadband()),
         0.0);
+  }
+
+  /**
+   * While RobotManager scores or feeds (WARMUP, PREPARE and the shot itself), the aim has the heading
+   * and the driver keeps the translation, as 581's swerve does: V8 on Phoenix's facing request, the
+   * driver's speed held to the shot's cap. A loop the aim has nothing usable for, the sticks drive as
+   * they always do, so the driver is never left without the robot.
+   */
+  CatalystCommand aimedTeleopDrive() {
+    return drive.run(() -> {
+          if (!aiming.drive(drivetrain)) {
+            double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
+            drive.driveFieldCentric(
+                profile.apply(-driver.getLeftY()) * speed,
+                profile.apply(-driver.getLeftX()) * speed,
+                MathUtil.applyDeadband(-driver.getRightX(), profile.deadband())
+                    * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
+          }
+        })
+        .withName("Aimed drive");
+  }
+
+  /**
+   * An auto shot: the robot held where it is while the aim turns it onto the hub, for 581's SHOOT
+   * window - {@code minSeconds}, then until the hopper has stopped shooting, {@code maxSeconds} at
+   * most. HopperManager.isShooting is true outside a shooting state, so a shot RobotManager has not
+   * yet started waits the full window.
+   */
+  CatalystCommand aimedShot(double minSeconds, double maxSeconds) {
+    double[] start = new double[1];
+    return drive.run(() -> {
+          if (!aiming.drive(drivetrain)) {
+            drive.driveRobotCentric(0.0, 0.0, 0.0);
+          }
+        })
+        .beforeStarting(() -> start[0] = Timer.getTimestamp())
+        .untilTrue(() -> {
+          double t = Timer.getTimestamp() - start[0];
+          return t >= maxSeconds || (t >= minSeconds && !hopperManager.isShooting());
+        })
+        .withName("Aimed shot");
+  }
+
+  /**
+   * The aim, once a loop before RobotManager: where the robot is and what the driver asks, then the
+   * distances RobotManager reads the shooter's and the hood's tables at - the aim's, to the led goal,
+   * while it aims, else the robot's own.
+   */
+  private void updateAim() {
+    ShotAim shot = aiming.shotAim();
+    shot.tracker().config()
+        .kP(NumbersTunables.knob(aimKp.get(NumbersTunables.AIM_KP_DEFAULT), 0.0, 15.0,
+            NumbersTunables.AIM_KP_DEFAULT))
+        .maxRateRadps(NumbersTunables.knob(aimMaxRate.get(NumbersTunables.AIM_MAX_RATE_DEFAULT), 0.5, 10.0,
+            NumbersTunables.AIM_MAX_RATE_DEFAULT));
+    shot.setExitBehindM(NumbersTunables.knob(aimExit.get(ShotAim.EXIT_BEHIND_M), 0.0, 0.5, ShotAim.EXIT_BEHIND_M));
+
+    Pose2d pose = drive.getPose();
+    double[] asked = driverFieldVelocity();
+    aiming.update(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
+        pose.getRotation().getRadians(), Math.toRadians(pigeon.getYawRate()), asked[0], asked[1],
+        drive.getCurrentSpeed());
+    double scoring = aiming.scoringDistanceM();
+    if (Double.isFinite(scoring)) {
+      robotManager.setScoringDistanceMeters(scoring);
+    }
+    double feeding = aiming.feedingDistanceM();
+    if (Double.isFinite(feeding)) {
+      robotManager.setFeedingDistanceMeters(feeding);
+    }
+  }
+
+  /** What the driver's translation stick asks, on the field in the Blue Alliance's frame, m/s; nothing outside teleop. */
+  private double[] driverFieldVelocity() {
+    if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
+      return new double[] {0.0, 0.0};
+    }
+    double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
+    return AimedDrive.toField(
+        profile.apply(-driver.getLeftY()) * speed, profile.apply(-driver.getLeftX()) * speed, red());
+  }
+
+  /** The overdrive button: the driver's right bumper, and the simulation tests. */
+  void holdOverdrive(boolean held) {
+    overdriveHeld = held;
+  }
+
+  /** On the red alliance, by Catalyst's alliance source. */
+  static boolean red() {
+    return frc.lib.catalyst.util.RobotState.isRed();
+  }
+
+  /** The four wheels from the centre, m, front-left, front-right, back-left, back-right (x forward, y left). */
+  private static double[][] wheelPositions() {
+    double x = Constants.Chassis.MODULE_X_IN * 0.0254;
+    double y = Constants.Chassis.MODULE_Y_IN * 0.0254;
+    return new double[][] {{x, y}, {x, -y}, {-x, y}, {-x, -y}};
+  }
+
+  /**
+   * The power manager's channels: every motor of every load, followers included (SupplyLimits), and
+   * the four drive motors - the steer motors keep their own limit.
+   */
+  private Map<PowerManager.Load, PowerManager.Channel> powerChannels() {
+    Map<PowerManager.Load, PowerManager.Channel> m = new EnumMap<>(PowerManager.Load.class);
+    var flywheel = shooter.getMechanism();
+    PowerManager.Channel primary = SupplyLimits.of(flywheel.getPrimaryMotor());
+    m.put(PowerManager.Load.SHOOTER, flywheel.getSecondaryMotor() == null ? primary : amps -> {
+      primary.applySupplyLimit(amps);
+      SupplyLimits.of(flywheel.getSecondaryMotor()).applySupplyLimit(amps);
+    });
+    m.put(PowerManager.Load.INTAKE, SupplyLimits.of(intake.getMechanism().getMotor()));
+    var deployMotors = deploy.getMechanism().getDifferentialMechanism();
+    m.put(PowerManager.Load.DEPLOY, SupplyLimits.of(deployMotors.getLeader(), deployMotors.getFollower()));
+    m.put(PowerManager.Load.HOOD, SupplyLimits.of(hood.getMechanism().getMotor()));
+    m.put(PowerManager.Load.FEEDER, SupplyLimits.of(feeder.getMechanism().getMotor()));
+    m.put(PowerManager.Load.CONVEYOR, SupplyLimits.of(conveyor.getMechanism().getMotor()));
+    TalonFX[] driveMotors = new TalonFX[4];
+    for (int i = 0; i < driveMotors.length; i++) {
+      driveMotors[i] = drivetrain.getModule(i).getDriveMotor();
+    }
+    m.put(PowerManager.Load.DRIVE, SupplyLimits.of(driveMotors));
+    return m;
   }
 
   private static DriverProfile buildProfile(DriverProfile.Curve curve, double deadband, double maxSpeed) {
@@ -559,7 +744,18 @@ public final class Numbers {
       // Catalyst 2.x's xBrake() holds for as long as it runs; 1.x's ended after one loop, which is
       // why this was drive.run(drive::setBrake) before.
       driver.x().whileTrue(drive.xBrake());
+      // While RobotManager scores or feeds, the aim turns the robot. Aim/Turns off gives the turn back
+      // to the driver; the shot still waits for the heading.
+      new Trigger(() -> aiming.shotAim().active() && aimTurns.get(true)).whileTrue(aimedTeleopDrive());
+      // Overdrive, held (see Overdrive): Console shows it the way the Model S Plaid does.
+      driver.rightBumper()
+          .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
+          .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
     }
+    // 581's operator left bumper: the intake gets the current while held (PRIORITIZE_INTAKE).
+    operator.leftBumper()
+        .onTrue(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(true)))
+        .onFalse(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(false)));
 
     driver
         .rightTrigger(0.3)

@@ -62,9 +62,9 @@ import org.wpilib.math.geometry.Rotation2d;
  * {@link Routine} is the clean surface for that: one enum constant per routine, each carrying a factory
  * with exactly the signature the task asked for.
  */
-public final class NumbersAutos {
+public final class AutoRoutines {
 
-    private NumbersAutos() {}
+    private AutoRoutines() {}
 
     // ============================================================================================
     // Field geometry
@@ -226,7 +226,7 @@ public final class NumbersAutos {
     }
 
     // ============================================================================================
-    // Step lists - pure data. Package-visible so NumbersAutosTest can check them directly.
+    // Step lists - pure data. Package-visible so AutoRoutinesTest can check them directly.
     // ============================================================================================
 
     static List<RoutineStep> doNothingSteps() {
@@ -417,11 +417,11 @@ public final class NumbersAutos {
      * neither.
      */
     public enum Routine {
-        DO_NOTHING("Do nothing", DO_NOTHING_START, NumbersAutos::doNothing),
-        LEFT_NORMAL("Left normal", LEFT_START, NumbersAutos::leftNormal),
-        RIGHT_NORMAL("Right normal", RIGHT_START, NumbersAutos::rightNormal),
-        LEFT_SPECIAL("Left special", LEFT_SPECIAL_START, NumbersAutos::leftSpecial),
-        RIGHT_SPECIAL("Right special", RIGHT_SPECIAL_START, NumbersAutos::rightSpecial);
+        DO_NOTHING("Do nothing", DO_NOTHING_START, AutoRoutines::doNothing),
+        LEFT_NORMAL("Left normal", LEFT_START, AutoRoutines::leftNormal),
+        RIGHT_NORMAL("Right normal", RIGHT_START, AutoRoutines::rightNormal),
+        LEFT_SPECIAL("Left special", LEFT_SPECIAL_START, AutoRoutines::leftSpecial),
+        RIGHT_SPECIAL("Right special", RIGHT_SPECIAL_START, AutoRoutines::rightSpecial);
 
         /** Dashboard/DS-facing name. */
         public final String label;

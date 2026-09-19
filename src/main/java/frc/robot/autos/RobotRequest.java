@@ -9,7 +9,7 @@ import frc.robot.managers.RobotManager;
  * own javadoc for what each one actually does. Nothing new was added to {@code RobotManager} to
  * support autos; where team 581's auto asked its {@code RobotManager} (or a manager beneath it) for
  * something Numbers' {@code RobotManager} does not expose, the step is left out of the routine rather
- * than invented here. {@link NumbersAutos} lists what was skipped.
+ * than invented here. {@link AutoRoutines} lists what was skipped.
  */
 public enum RobotRequest {
     /** {@link RobotManager#homeDeployRequest()} - 581's {@code homeDeployInAutoRequest()}. */

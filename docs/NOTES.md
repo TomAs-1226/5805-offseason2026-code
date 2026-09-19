@@ -1,0 +1,159 @@
+# What the port found
+
+Numbers was ported from team 581's code in July, onto Catalyst 1.x on the roboRIO (the `main` branch);
+this `systemcore` line starts from the mechanical WPILib 2027 port of 2026-08-25 (commit c3bb85e). On
+2026-09-18 the port was audited against 581's then-current code
+(team581/offseason-2026 on GitHub, `comp-bot/` and `shared/`), Numbers' own CAD, and Catalyst X1
+(5805's test drivebase). Nothing here has run on Numbers' hardware yet; each claim below says how it
+was checked.
+
+## Where each part came from
+
+- **581's comp-bot code**: the mechanisms, RobotManager, HopperManager, HubActivity, the shot and
+  hood tables, the power-manager table, the field model's zones and feed locations, the four autos'
+  points. Data and logic only - 581's own libraries (their Trailblazer path follower, DogLog) are not
+  used; Catalyst's equivalents are.
+- **Catalyst X1**: the V8 heading controller (`aiming/HeadingTracker`), the drive shaper
+  (`aiming/AimDriveShaper`), the bring-up tools and modes, `tools/*.py`.
+- **Numbers' own Onshape CAD** (glTF export of 2026-09-17, measured into Catalyst Console's
+  `src/vendor/robot.json`): swerve steering axes at x = ±11.0 in, y = ±11.75 in; wheel radius 2.00 in;
+  hood pivot 0.286 m behind the robot's centre.
+
+## Traps in 581's code (do not copy)
+
+1. Their comp bot's drive never follows their power table. `Swerve.applyCurrentLimits` writes
+   `IS_COMP_BOT ? comp.CurrentLimits : practice.CurrentLimits.withSupplyCurrentLimit(amps)`; the method
+   call binds to the practice-bot side only, so the comp bot keeps its initial 40 A drive supply limit
+   in every state. The table's drive column (IDLE 35, SCORING 30, BEAST_MODE 20, TURBO 70, ...) has
+   only ever run on their practice bot.
+2. Their comp bot's `CompTunerConstants` puts the modules at ±5.5 x ±5.875 in: exactly half their
+   practice bot's ±11 x ±11.75, which Numbers' CAD confirms to the millimetre. A halving mistake.
+3. `Shooter.setTurboMode` / `turboMode` and `ShooterConfig.TURBO_MODE_FF_CURRENT` are dead code. Their
+   turbo is only the power table (operator Y held); releasing it goes to IDLE whatever RobotManager
+   wanted.
+4. Every shot table (RPM, time of flight, hood angle, heading tolerance) is keyed by the distance from
+   the robot's CENTRE: their `SHOOTER_TO_ROBOT` turns half a turn and moves nowhere.
+5. Their hood table carries the comment "TODO: Update interpolating map numbers later": it is their
+   working table.
+6. `HopperManager.isShooting()` returns true when the hopper is NOT in a shooting state. It reads
+   inverted but their autos rely on it (a shot waits until the hopper has really shot); Numbers keeps
+   it.
+7. They keep tuning the same robot: seven values changed between July and 2026-09-18 (next section).
+
+## What changed since July (commit 8365cad)
+
+Old -> new, all from 581's comp bot as of 2026-09-18. The July values stay in comments beside each so
+they can be restored.
+
+| Value | Old (July) | New (2026-09-18) | Where |
+|---|---|---|---|
+| Feeder current -> shooter feedforward, 20 A | 0 | 10 | ShooterConfig |
+| Feeder current -> shooter feedforward, 30 A | 15 | 24 | ShooterConfig |
+| Feeder current -> shooter feedforward, 50 A | 22 | 27 | ShooterConfig |
+| Feeding RPM at 8.71 m | 2500 | 2300 | ShooterConfig |
+| Feeder-to-shooter travel time | 0.25 s | 0.15 s | ShooterConfig - "calculated from average of CAPIN logs" |
+| Feeder BALL_FILLING / INTAKING | 1.0 V / -1.0 V | 1.5 V / -1.5 V | Feeder |
+| Hopper compaction delay | 0.7 s | 0.25 s | HopperManager - tunable `HopperManager/CompactionDelay` |
+| Score compaction | held in | shuffled between compaction and full extension every 0.25 s | HopperManager - tunable `HopperManager/CompactionShuffleInterval`, 0 restores the July behaviour |
+| Score compaction waiting length | MAX - 3.5 in | MAX - 2.5 in | HopperManager |
+
+## What the July port was missing
+
+- **The hood angle table.** 581's `ShooterHoodConfig`: score 1.42 m -> 12.5 deg, 2.38 m -> 20 deg,
+  3.46 m -> 29 deg, 4.92 m -> 33 deg; feed 6 m -> 35 deg, 8.71 m -> 40 deg, 13.6 m -> 40 deg. The port
+  shot every distance at a fixed 30 degrees. Now `hood/HoodConfig`, read by RobotManager at the same
+  distance as the shooter RPM (commit f5f2999).
+- **The power manager.** Every mechanism ran its boot supply limit in every state. Now `power/`
+  (commit 78257e0).
+- **Beast mode** was disabled; now 581's rule, the last 5 s of teleop (`HubActivity.shouldBeastMode`).
+- **Aiming.** RobotManager's aim questions were stubs. Now `aiming/` (ShotAim, NumbersAiming) answers
+  them.
+- **Loop order.** RobotManager ran after HopperManager each loop although its own documentation says
+  before (a loop of lag between a feed request and the hopper acting); now before.
+- **Fixed by the restructure** (commit 7d9ab8f and after): the intake was on bus "rio" (Catalyst read
+  it as a CANivore named rio, so the intake would never be found), the tower sensor was on DIO 9
+  (Systemcore has SmartIO 0-5 only; it would throw at boot), and nothing called
+  HubActivity.autonomousInit / teleopInit or RobotManager.teleopInit.
+
+## Calls made, and why
+
+- **Drive supply limit**: 40 A in every state, 70 A only in turbo. That is what 581's comp bot actually
+  drives with (trap 1) plus the turbo value from their table; following their whole column would put
+  the drive at 20 A in beast mode, which their comp bot never ran.
+- **Turbo and the operator's intake priority** are held overlays: letting go gives back whatever
+  RobotManager asked for meanwhile (581 goes to IDLE).
+- **Power writes run off the main loop**, on one background thread, as 581's do: a limit change is a
+  configuration write each motor acknowledges, and the first full write of Numbers' 21 motors takes
+  about a second in simulation. Every cut is written before any raise, so the budget is never over
+  while a change is half written: turbo cuts the mechanisms before it raises the drive, and letting go
+  lowers the drive before they get theirs back. A failed write is retried once a second.
+- **Overdrive is the driver's right bumper** (581's turbo was the operator's Y; Numbers' operator Y is
+  unjam). It engages only in teleop, never while the robot is warming up, preparing or taking a shot,
+  and drops out on a brownout warning until the button is let go. It lifts the driver's cap from 581's
+  normal 4.75 m/s to the drivetrain's top speed and requests the TURBO power state. With 581's 7.67:1
+  gearing the top speed is 4.02 m/s, under that cap, so on that gearing the current is all it adds.
+  Catalyst Console shows it with two stripes sweeping past the robot (the Model S Plaid's cue).
+- **Shot tables are read at the centre distance** (trap 4). The aim solve still models the ball leaving
+  0.286 m behind the centre, for the velocity the ball gets when the robot turns;
+  `/Catalyst/Numbers/Aim/ExitBehindM` set to 0 reproduces 581's model exactly (commit 0080e01 fixed a
+  version that read the tables 0.286 m short, 20 to 60 RPM low).
+- **The aim turns the robot** during WARMUP, PREPARE and the shot, as 581's swerve does; the driver
+  keeps translation, capped at 1.5 m/s scoring and 4.0 m/s feeding.
+  `/Catalyst/Numbers/Aim/Turns` off hands the turn back to the driver while the shot still waits for
+  the heading.
+- **Autos**: each 581 spline segment became one Catalyst `driveToPose` leg to its marked point. Every
+  shot is an "aimed shot" held for 581's window (at least 2 s, then until the hopper stops shooting,
+  3.25 s at most): 581's LEFT_SHOOT pose arrives about 40 degrees off the hub, and without the aim the
+  heading gate would never open. The collect legs ask for 581's AUTO_FIRST_SEGMENT and
+  PRIORITIZE_INTAKE power states.
+- **Drive ratio and coupling** default to 7.6737 and 5.4 (the WCP X2 "X1" ratio kit with a 10T
+  pinion), which both of 581's bots run; they are placeholders measured in BRING_UP step 5. The
+  right-side drive inversion differs between 581's bots (practice true, comp false): step 7 decides.
+
+## Catalyst library fixes found here
+
+Both are local commits on FrcCatalyst's `systemcore-alpha6` branch, not in any release; Numbers builds
+against 2.0.0-alpha.3 and works around them:
+
+- **6911f3c**: `CatalystMotor.setSupplyCurrentLimit` (and the stator/both variants) wrote the leader
+  only, so a follower kept its boot limit through every power state. Numbers' `power/SupplyLimits`
+  writes each follower itself until it moves to a version with the fix.
+- **7570ca5**: `AllianceFlipUtil`, `VisionConfig` and `CatalystMath` defaulted to a 16.54 x 8.21 m
+  field (2024's width) while claiming REBUILT; REBUILT is 16.541 x 8.069 m (WPILib's
+  2026-rebuilt-welded AprilTag layout). Numbers configures the field itself, with the field model's
+  numbers.
+
+## Still unmeasured
+
+Each lives in `Constants` or `TunerConstants`, and `/Catalyst/Numbers/Placeholders` lists what is
+left:
+
+- Every CAN id (581's plan) and the CANivore's name.
+- The four wheel zeros.
+- Drive and coupling ratio; wheel radius; slip current.
+- Pigeon mount and IMU positions.
+- Robot mass and centre-of-mass height.
+- The three Limelights' addresses and mounts.
+- The tower sensor port.
+- Whether a PDH is on the bus.
+- The hopper CANrange "full" distance (90 mm guess).
+
+Also to find out on the robot: the aim's heading gain and turn-rate limit on a robot this heavy
+(`Aim/Kp`, X1's 6.0; `Aim/MaxRateRadps`, 3.0), whether 581's shot and hood tables suit Numbers'
+shooter, and each auto, run in simulation and then walked at low speed before full speed (straight
+legs replace 581's curves, and nothing gates the bump crossing on the IMU yet).
+
+## How it was checked
+
+- Unit and simulation tests: 209 tests pass (`devtools gradle -- test`, 2026-09-18).
+- A whole-robot simulation test builds Numbers in HAL simulation and runs its op modes
+  (`NumbersSimTest`).
+- A second one (`NumbersShootingSimTest`) sets the robot down in the blue alliance zone facing the
+  wrong way and asks RobotManager to score: the aim takes the drivetrain and turns the robot's back onto
+  the hub (within 5 degrees), the power manager follows RobotManager, overdrive holds off while the
+  robot shoots and asks for turbo once it has stopped, and every simulated motor takes every write.
+  In simulation the hopper's range sensor reads 0 mm, which is "full", so the robot warms up on its
+  own; the test turns the sensor off as the pit's `UseCANRange` option does.
+- `devtools gradle -- simulateJava` starts the robot program cleanly.
+- Nothing has run on Numbers' hardware. Catalyst X1 has run the V8 controller at low speed only; its
+  high-speed behaviour is simulated.

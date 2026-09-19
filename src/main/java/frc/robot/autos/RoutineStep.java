@@ -4,12 +4,12 @@ import org.wpilib.math.geometry.Pose2d;
 
 /**
  * One step of an auto routine, as plain data - no {@code SwerveSubsystem}, no {@code RobotManager}, no
- * command. {@link NumbersAutos} builds each routine as a {@code List<RoutineStep>} first and only turns
+ * command. {@link AutoRoutines} builds each routine as a {@code List<RoutineStep>} first and only turns
  * that into a {@code CatalystCommand} afterward, so the step list (the points and their order, and which
  * request goes with which point) can be unit-tested without a robot.
  *
  * <p>Every {@link DriveTo#blueTarget()} is authored in the blue-alliance frame, same as
- * {@code AllianceFlipUtil}'s own convention; {@link NumbersAutos} mirrors it for Red at build time.
+ * {@code AllianceFlipUtil}'s own convention; {@link AutoRoutines} mirrors it for Red at build time.
  */
 public sealed interface RoutineStep {
 

@@ -4,6 +4,7 @@ import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
 import frc.lib.catalyst.sysid.SysIdRoutine;
 import frc.lib.catalyst.util.Preflight;
+import frc.robot.autos.AutoRoutines;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
 import org.wpilib.driverstation.DriverStation;
@@ -91,6 +92,45 @@ public class Robot extends OpModeRobot {
   public static class Leave extends CommandOpMode {
     public Leave() {
       super(() -> ROBOT.autonomous("Leave", true, ROBOT.autos::leave));
+    }
+  }
+
+  // 581's comp-bot autos (frc.robot.autos.AutoRoutines). The names match the chooser's, which is how
+  // the auto start check knows where each expects the robot set down.
+
+  @Autonomous(name = "Left normal", group = "Numbers",
+              description = "581's depot side: three intake-and-shoot cycles")
+  public static class LeftNormal extends CommandOpMode {
+    public LeftNormal() {
+      super(() -> ROBOT.autonomous("Left normal", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_NORMAL)));
+    }
+  }
+
+  @Autonomous(name = "Right normal", group = "Numbers",
+              description = "581's outpost side: three intake-and-shoot cycles")
+  public static class RightNormal extends CommandOpMode {
+    public RightNormal() {
+      super(() -> ROBOT.autonomous("Right normal", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_NORMAL)));
+    }
+  }
+
+  @Autonomous(name = "Left special", group = "Numbers",
+              description = "581's left special: over the midline and back, one shot")
+  public static class LeftSpecial extends CommandOpMode {
+    public LeftSpecial() {
+      super(() -> ROBOT.autonomous("Left special", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_SPECIAL)));
+    }
+  }
+
+  @Autonomous(name = "Right special", group = "Numbers",
+              description = "581's right special: over the midline and back, one shot")
+  public static class RightSpecial extends CommandOpMode {
+    public RightSpecial() {
+      super(() -> ROBOT.autonomous("Right special", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_SPECIAL)));
     }
   }
 

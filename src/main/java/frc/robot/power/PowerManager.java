@@ -163,21 +163,26 @@ public final class PowerManager {
     private void write(PowerState s) {
         double[] limits = s.limits();
         boolean complete = true;
-        for (Load load : Load.values()) {
-            Channel channel = channels.get(load);
-            double amps = limits[load.ordinal()];
-            if (channel == null || amps == written[load.ordinal()]) {
-                continue;
-            }
-            try {
-                channel.applySupplyLimit(amps);
-                written[load.ordinal()] = amps;
-            } catch (RuntimeException e) {
-                // Left unwritten, so the retry and the next state both try it again; the rest still get theirs.
-                written[load.ordinal()] = Double.NaN;
-                complete = false;
-                failures++;
-                lastFailure = load + ": " + e.getMessage();
+        // Every cut before any raise, so the budget is never over while a change is half written: turbo cuts the
+        // mechanisms before it raises the drive, and letting go lowers the drive before they get theirs back.
+        for (boolean cuts : new boolean[] {true, false}) {
+            for (Load load : Load.values()) {
+                Channel channel = channels.get(load);
+                double amps = limits[load.ordinal()];
+                double was = written[load.ordinal()];
+                if (channel == null || amps == was || (amps < was) != cuts) {
+                    continue;
+                }
+                try {
+                    channel.applySupplyLimit(amps);
+                    written[load.ordinal()] = amps;
+                } catch (RuntimeException e) {
+                    // Left unwritten, so the retry and the next state both try it again; the rest still get theirs.
+                    written[load.ordinal()] = Double.NaN;
+                    complete = false;
+                    failures++;
+                    lastFailure = load + ": " + e.getMessage();
+                }
             }
         }
         applied = s;

@@ -65,6 +65,22 @@ final class NumbersTunables {
   /** Which CAN id the Find motor mode runs. */
   static final String FIND_MOTOR_ID = SETUP + "FindMotorId";
 
+  // ------------------------------------------------------------------ aim (frc.robot.aiming)
+  static final String AIM = "/Catalyst/Numbers/Aim/";
+  /**
+   * The facing request's heading gain, 1/s, which V8 also allocates the turn with. Catalyst X1's 6.0;
+   * Numbers is far heavier, so it is the first thing to tune on the field.
+   */
+  static final String AIM_KP = AIM + "Kp";
+  static final double AIM_KP_DEFAULT = 6.0;
+  /** The largest turn rate the aim may command, rad/s (X1's 3.0). */
+  static final String AIM_MAX_RATE = AIM + "MaxRateRadps";
+  static final double AIM_MAX_RATE_DEFAULT = 3.0;
+  /** Where the ball leaves, behind the centre, m: 0.286 by the CAD's hood pivot, 0 for 581's model. */
+  static final String AIM_EXIT_BEHIND = AIM + "ExitBehindM";
+  /** Whether the aim turns the robot while it scores or feeds; off, the driver turns it. */
+  static final String AIM_TURNS = AIM + "Turns";
+
   /** The tunable manifest's entries, in the order the Console lists them. */
   static List<Tunable> all() {
     List<Tunable> t = new ArrayList<>();
@@ -82,6 +98,13 @@ final class NumbersTunables {
     String bringUp = "Bring-up";
     t.add(Tunable.number(FIND_MOTOR_ID, "Find motor: CAN id to run (applies when the mode starts)",
         bringUp, 0, 62, 1, null));
+
+    String aim = "Aim";
+    t.add(Tunable.toggle(AIM_TURNS, "The aim turns the robot while scoring or feeding", aim));
+    t.add(Tunable.number(AIM_KP, "Heading gain (1/s)", aim, 0.0, 15.0, 0.25, null));
+    t.add(Tunable.number(AIM_MAX_RATE, "Turn-rate limit (rad/s)", aim, 0.5, 10.0, 0.25, null));
+    // 2 mm steps, so the CAD's 0.286 m is a stop on the slider.
+    t.add(Tunable.number(AIM_EXIT_BEHIND, "Ball exit behind the centre (m)", aim, 0.0, 0.5, 0.002, null));
     return t;
   }
 
