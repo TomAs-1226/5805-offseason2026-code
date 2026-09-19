@@ -5,6 +5,7 @@ import org.wpilib.math.filter.Debouncer.DebounceType;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.system.Timer;
 import frc.lib.catalyst.logging.CatalystLog;
+import frc.lib.catalyst.util.TunableNumber;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
 import frc.robot.feeder.Feeder;
@@ -44,9 +45,17 @@ import java.util.function.BooleanSupplier;
  */
 public class HopperManager {
 
-  // 581 HopperManagerConfig.HOPPER_COMPACTION_DELAY (tunable, default 0.7 s): how long after
-  // entering SCORE/FEED before the deploy sweeps in to compact the remaining fuel.
-  private static final double HOPPER_COMPACTION_DELAY_SECONDS = 0.7;
+  // 581 HopperManagerConfig.HOPPER_COMPACTION_DELAY: how long after entering SCORE/FEED before the
+  // deploy sweeps in to compact the remaining fuel. 0.25 s on 581's comp bot of 2026-09-18 (0.7 s
+  // when this robot was ported in July).
+  private final TunableNumber compactionDelaySeconds =
+      new TunableNumber("HopperManager/CompactionDelay", 0.25);
+
+  // 581 HopperManagerConfig.HOPPER_COMPACTION_SHUFFLE_INTERVAL: while scoring, the deploy moves
+  // between the compaction length and full extension every this many seconds, shaking the last fuel
+  // down (581, 2026-09-18). 0 holds the compaction length instead, as the July port did.
+  private final TunableNumber compactionShuffleSeconds =
+      new TunableNumber("HopperManager/CompactionShuffleInterval", 0.25);
 
   // 581 towerSensorDebouncer = new Debouncer(0.25, kFalling): holds "fuel present" true through a
   // brief sensor dropout so a passing ball doesn't flicker the reading.
@@ -68,7 +77,7 @@ public class HopperManager {
     INTAKE(Deploy.MAX_LENGTH_INCHES), // 581 DeployState.INTAKE (MAX_LENGTH = 11.8)
     STOW(5.0), // 581 DeployState.STOW (raised 1.0 -> 5.0 in commit 84074ccc)
     SAFE_KICKER_STOW(7.915), // 581 DeployState.SAFE_KICKER_STOW
-    SCORE_COMPACTION_WAITING(Deploy.MAX_LENGTH_INCHES - 3.5), // 581 SCORE_COMPACTION_WAITING (MAX-3.5 = 8.3)
+    SCORE_COMPACTION_WAITING(Deploy.MAX_LENGTH_INCHES - 2.5), // 581 SCORE_COMPACTION_WAITING, 2026-09-18 (MAX-2.5 = 9.3; MAX-3.5 in July)
     SCORE_COMPACTION(1.0), // 581 SCORE_COMPACTION (placeholder 1.0, clamps to the 5.0 floor)
     FEED_COMPACTION(6.915), // 581 FEED_COMPACTION
     BEAST_MODE_COMPACTION(5.0); // 581 BEAST_MODE_COMPACTION
@@ -282,9 +291,15 @@ public class HopperManager {
           commandDeploy(DeployPose.BEAST_MODE_COMPACTION);
           intake.shoot();
           conveyor.shoot();
-        } else if (timeout(HOPPER_COMPACTION_DELAY_SECONDS)) {
-          // 0.7 s after entering SCORE: sweep the deploy in to compact remaining fuel, intake off.
-          commandDeploy(DeployPose.SCORE_COMPACTION);
+        } else if (timeout(compactionDelaySeconds.get())) {
+          // After the delay: compact the remaining fuel, intake off - shuffling in and out as 581's
+          // comp bot now does, or held in with the shuffle at 0.
+          double shuffle = compactionShuffleSeconds.get();
+          if (!(shuffle > 0) || ((long) (Timer.getTimestamp() / shuffle)) % 2 == 0) {
+            commandDeploy(DeployPose.SCORE_COMPACTION);
+          } else {
+            commandDeploy(DeployPose.INTAKE);
+          }
           intake.idle();
           conveyor.shoot();
         } else {
@@ -299,7 +314,7 @@ public class HopperManager {
         feeder.idle();
       }
       case FEED -> {
-        if (timeout(HOPPER_COMPACTION_DELAY_SECONDS)) {
+        if (timeout(compactionDelaySeconds.get())) {
           commandDeploy(DeployPose.FEED_COMPACTION);
           intake.idle();
           conveyor.shoot();
