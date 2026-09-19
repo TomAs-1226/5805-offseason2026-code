@@ -580,52 +580,55 @@ public class RobotManager {
     return true;
   }
 
-  /** TODO(localization): Localization.imu.accelerationLowEnoughToShoot(). */
+  // ---- The aim and the field, through AimingStatus (the questions 581's RobotManager asks its Swerve, Localization
+  // ---- and FieldUtil). Until the robot answers them (setAimingStatus), the stubs give what the placeholders gave.
+
+  private AimingStatus aiming = AimingStatus.STUBS;
+
+  /** Where RobotManager's aim and field questions are answered; see AimingStatus. */
+  public void setAimingStatus(AimingStatus status) {
+    aiming = status == null ? AimingStatus.STUBS : status;
+  }
+
   private boolean imuAccelerationLowEnoughToShoot() {
-    return true;
+    return aiming.imuAccelerationLowEnoughToShoot();
   }
 
-  /** TODO(aiming): Swerve.atGoal(ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME) lookahead heading check. */
+  /** The heading will be on the shot by the time the ball has gone from the feeder to the shooter. */
   private boolean swerveAtGoal() {
-    return true;
+    return aiming.atGoal(ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME);
   }
 
-  /** TODO(aiming): Swerve.isMovingBeyondSafeSpeed(). */
   private boolean swerveMovingBeyondSafeSpeed() {
-    return false;
+    return aiming.movingBeyondSafeSpeed();
   }
 
-  /** TODO(aiming): Swerve.driverStillDecidingSotm(). */
   private boolean swerveDriverStillDecidingSotm() {
-    return false;
+    return aiming.driverStillDecidingSotm();
   }
 
-  /** TODO(aiming): Swerve.isNear(scoringParameters.goalAngle(), 90). */
+  /** 581's isNear(scoringParameters.goalAngle(), 90): the front within 90 degrees of the shot's heading. */
   private boolean swerveNearGoalAngle() {
-    return true;
+    return aiming.nearGoalAngle(90.0);
   }
 
-  /** TODO(field): FieldUtil.isRobotPastObstacleTowardAllianceZone(pose), with a hub-TOF fallback when blind. */
   private boolean isInAllianceZone() {
-    return true;
+    return aiming.inAllianceZone();
   }
 
-  /** TODO(field): !FieldUtil.isFeedPathObstructed(pose, feedLocation), fail-open when blind. */
   private boolean isInSafeFeedingLocation() {
-    return true;
+    return aiming.inSafeFeedingLocation();
   }
 
-  /** TODO(field/aiming): FieldUtil.inTrench(pose) || SwerveAssist.ableToTrenchAssist(pose, speeds), honoring trenchOverride. */
   private boolean nearTrench() {
     if (trenchOverride) {
       return false;
     }
-    return false;
+    return aiming.nearTrench();
   }
 
-  /** TODO(aiming): MathHelpers.getLinearVelocity(swerve.getFieldRelativeSpeeds()) > 0.2 m/s. */
   private boolean isMoving() {
-    return false;
+    return aiming.isMoving();
   }
 
   // ==========================================================================================
