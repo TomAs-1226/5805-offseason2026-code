@@ -1,0 +1,24 @@
+package frc.robot.autos;
+
+import org.wpilib.math.geometry.Pose2d;
+
+/**
+ * One step of an auto routine, as plain data - no {@code SwerveSubsystem}, no {@code RobotManager}, no
+ * command. {@link NumbersAutos} builds each routine as a {@code List<RoutineStep>} first and only turns
+ * that into a {@code CatalystCommand} afterward, so the step list (the points and their order, and which
+ * request goes with which point) can be unit-tested without a robot.
+ *
+ * <p>Every {@link DriveTo#blueTarget()} is authored in the blue-alliance frame, same as
+ * {@code AllianceFlipUtil}'s own convention; {@link NumbersAutos} mirrors it for Red at build time.
+ */
+public sealed interface RoutineStep {
+
+    /** Drive to {@code blueTarget} (blue frame) with {@code SwerveSubsystem.driveToPose}. */
+    record DriveTo(String label, Pose2d blueTarget, double timeoutSeconds) implements RoutineStep {}
+
+    /** Issue one of RobotManager's public requests (see {@link RobotRequest}); fires once, does not block. */
+    record Request(RobotRequest request) implements RoutineStep {}
+
+    /** Hold position (whatever was last commanded) for a fixed duration. */
+    record WaitSeconds(double seconds) implements RoutineStep {}
+}
