@@ -41,6 +41,7 @@ public final class NumbersAiming implements AimingStatus {
     private double y = Double.NaN;
     private double headingRad = Double.NaN;
     private double speedMps;
+    private boolean red;
 
     public NumbersAiming(ShotAim aim, AimedDrive aimedDrive) {
         this.aim = aim;
@@ -77,6 +78,7 @@ public final class NumbersAiming implements AimingStatus {
         this.y = y;
         this.headingRad = headingRad;
         this.speedMps = speedMps;
+        this.red = red;
         ShotAim.Mode mode = modeFor(state);
         double[] target = mode == null ? null
                 : mode == ShotAim.Mode.SCORE ? (red ? RED_HUB : BLUE_HUB)
@@ -167,5 +169,17 @@ public final class NumbersAiming implements AimingStatus {
     public boolean imuAccelerationLowEnoughToShoot() {
         // 581's Localization.imu threshold is not ported yet; RobotManager's old answer until it is.
         return STUBS.imuAccelerationLowEnoughToShoot();
+    }
+
+    @Override
+    public double distanceToHubM() {
+        double[] hub = red ? RED_HUB : BLUE_HUB;
+        return Math.hypot(hub[0] - x, hub[1] - y);
+    }
+
+    @Override
+    public double distanceToFeedTargetM() {
+        double[] target = field != null && Double.isFinite(x) ? field.feedTarget(x, y) : null;
+        return target == null ? Double.NaN : Math.hypot(target[0] - x, target[1] - y);
     }
 }

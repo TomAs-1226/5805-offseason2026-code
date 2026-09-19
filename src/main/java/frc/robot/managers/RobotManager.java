@@ -9,6 +9,8 @@ import frc.robot.config.DSOptions;
 import frc.robot.config.FeatureFlags;
 import frc.robot.hood.Hood;
 import frc.robot.hub.HubActivity;
+import frc.robot.power.PowerManager;
+import frc.robot.power.PowerState;
 import frc.robot.shooter.Shooter;
 import frc.robot.shooter.ShooterConfig;
 import org.wpilib.driverstation.RobotState;
@@ -247,10 +249,11 @@ public class RobotManager {
   }
 
   private void afterTransition(RobotManagerState newState) {
-    // NOTE: 581 also commanded vision / swerve / powerManager here. Those subsystems are not injected
-    // in this port (they land with the aiming/localization tasks), so only the shooter + hood
-    // actuations survive. The hopper is "controlled separately" — never touched in afterTransition,
-    // only in whileInState — exactly as 581 does.
+    // NOTE: 581 also commanded vision / swerve here. Those are not injected in this port (the aim
+    // answers through AimingStatus instead), so the shooter + hood actuations and the power request
+    // survive. The hopper is "controlled separately" — never touched in afterTransition, only in
+    // whileInState — exactly as 581 does.
+    requestPower(newState);
     switch (newState) {
       case IDLE -> {
         idleShooterAndHood();
@@ -559,10 +562,64 @@ public class RobotManager {
   }
 
   private boolean shouldBeastMode() {
-    // 581 passed hubActivity.shouldBeastMode(); the reduced HubActivity API has no such method, so
-    // beast mode is disabled here.
-    // TODO(5805): port HubActivity.shouldBeastMode() and feed it in.
-    return false;
+    return hubActivity.shouldBeastMode();
+  }
+
+  // ---- The power manager: 581's afterTransition requests, state by state.
+
+  /**
+   * 581 RobotManager "RobotManager/FarScoreThreshold": separates close scoring (about 2.38 m) from
+   * next-to-the-trench scoring (about 2.90 m), m from the hub.
+   */
+  static final double FAR_SCORE_THRESHOLD_M = 3.0;
+
+  /** 581 RobotManager "RobotManager/FarFeedThreshold", m from the feed location. */
+  static final double FAR_FEED_THRESHOLD_M = 8.5;
+
+  private PowerManager powerManager;
+
+  /** Where the power requests go; none is set in tests that do not need one. */
+  public void setPowerManager(PowerManager powerManager) {
+    this.powerManager = powerManager;
+  }
+
+  private void requestPower(RobotManagerState newState) {
+    if (powerManager == null) {
+      return;
+    }
+    powerManager.request(
+        powerFor(
+            newState, shouldBeastMode(), aiming.distanceToHubM(), aiming.distanceToFeedTargetM()));
+  }
+
+  /**
+   * The power state 581 requests on entering {@code state}. Scoring asks for beast mode first, then
+   * far or near by the hub distance (581 smartScoringPowerManagerRequest); feeding far or near by the
+   * feed location's (smartFeedingPowerManagerRequest). An unknown distance (NaN) compares false and
+   * gets the near state.
+   */
+  static PowerState powerFor(
+      RobotManagerState state,
+      boolean beastMode,
+      double distanceToHubM,
+      double distanceToFeedTargetM) {
+    PowerState scoring =
+        beastMode
+            ? PowerState.BEAST_MODE
+            : distanceToHubM > FAR_SCORE_THRESHOLD_M ? PowerState.SCORING_FAR : PowerState.SCORING;
+    PowerState feeding =
+        distanceToFeedTargetM > FAR_FEED_THRESHOLD_M ? PowerState.FEEDING_FAR : PowerState.FEEDING;
+    return switch (state) {
+      case IDLE, UNJAM -> PowerState.IDLE;
+      case PREPARE_FORCE_SCORE,
+          FORCE_SCORE,
+          PREPARE_FALLBACK_SCORE,
+          FALLBACK_SCORE,
+          WARMUP_SCORE -> PowerState.SCORING;
+      case PREPARE_SCORE, SCORE -> scoring;
+      case PREPARE_FALLBACK_FEED -> PowerState.FEEDING;
+      case PREPARE_FEED, FEED, FALLBACK_FEED, WARMUP_FEED -> feeding;
+    };
   }
 
   // ==========================================================================================

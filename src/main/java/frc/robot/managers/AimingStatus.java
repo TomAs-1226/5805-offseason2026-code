@@ -35,6 +35,12 @@ public interface AimingStatus {
     /** Not accelerating too hard for the shot (581: Localization.imu.accelerationLowEnoughToShoot). */
     boolean imuAccelerationLowEnoughToShoot();
 
+    /** From the robot's centre to our hub, m; NaN when unknown (581: robotPose to FieldUtil.HUB_POSE). */
+    double distanceToHubM();
+
+    /** From the robot's centre to the feed location it would lob to, m; NaN when unknown (581: to FeedLocation.closest). */
+    double distanceToFeedTargetM();
+
     /** The answers RobotManager's placeholders gave before anything answered for real. */
     AimingStatus STUBS = new AimingStatus() {
         @Override public boolean atGoal(double lookaheadS) { return true; }
@@ -46,5 +52,7 @@ public interface AimingStatus {
         @Override public boolean inSafeFeedingLocation() { return true; }
         @Override public boolean nearTrench() { return false; }
         @Override public boolean imuAccelerationLowEnoughToShoot() { return true; }
+        @Override public double distanceToHubM() { return Double.NaN; }
+        @Override public double distanceToFeedTargetM() { return Double.NaN; }
     };
 }

@@ -41,6 +41,10 @@ public class HubActivity {
   private double timeUntilNextShift = 0.0;
   private boolean actualHubActive = true;
   private String currentShift = "";
+  private boolean shouldBeastMode = false;
+
+  /** 581's beast mode starts this long before the match ends, s (HubActivity: ENDGAME_DURATION - 5.0). */
+  public static final double BEAST_MODE_BEFORE_END_S = 5.0;
 
   // Set true ONLY in autonomousInit() and NEVER reset. Once auto has run, disabling mid-match
   // (e-stop, field fault) must NOT rewind the clock; only a fresh boot / teleop-only practice does.
@@ -89,6 +93,9 @@ public class HubActivity {
     timeUntilNextShift = FmsUtil.timeUntilNextShiftChange(timeSinceMatchStart, wonAutoOrDefault());
     actualHubActive = calculateActualHubActive();
     currentShift = calculateCurrentShift();
+    shouldBeastMode =
+        beastModeAt(
+            RobotState.isTeleop(), DSOptions.USE_HUB_STATE.getAsBoolean(), timeSinceMatchStart);
 
     // Edge case (581 whileInState): while sitting disabled pre-match, pin both clocks at 0 every
     // loop. hasStartedMatch gates this off the instant auto begins, so a real match never rewinds.
@@ -106,6 +113,23 @@ public class HubActivity {
     CatalystLog.log("HubActivity/TimeSinceMatchStart", timeSinceMatchStart);
     CatalystLog.log("HubActivity/TimeSinceTeleopEnable", teleopTimer.get());
     CatalystLog.log("HubActivity/ActualHubActive", actualHubActive);
+    CatalystLog.log("HubActivity/ShouldBeastMode", shouldBeastMode);
+  }
+
+  /**
+   * Beast mode: the last {@value #BEAST_MODE_BEFORE_END_S} s of the match, when every ball left should go at once
+   * (581's HubActivity). The scoring feed then skips its compaction wait and the power manager gives the feeder and
+   * conveyor 30 A.
+   */
+  public boolean shouldBeastMode() {
+    return shouldBeastMode;
+  }
+
+  /** 581's rule: teleop, the hub schedule in use, and the match clock past its end less five seconds. */
+  static boolean beastModeAt(boolean teleop, boolean useHubState, double timeSinceMatchStart) {
+    return teleop
+        && useHubState
+        && timeSinceMatchStart > FmsUtil.ENDGAME_DURATION - BEAST_MODE_BEFORE_END_S;
   }
 
   /**
