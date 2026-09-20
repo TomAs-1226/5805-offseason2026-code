@@ -1,7 +1,7 @@
 {
   "fileName": "FrcCatalyst.json",
   "name": "FrcCatalyst",
-  "version": "1.1.0-local",
+  "version": "1.12.0",
   "frcYear": "2026",
   "uuid": "a3f5c1e8-9d24-4b7a-bf12-6e0c3d8a91f4",
   "mavenUrls": [],
@@ -10,7 +10,7 @@
     {
       "groupId": "com.frccatalyst",
       "artifactId": "FrcCatalyst",
-      "version": "1.1.0"
+      "version": "1.12.0"
     }
   ],
   "jniDependencies": [],
