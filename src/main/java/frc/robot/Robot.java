@@ -1,5 +1,7 @@
 package frc.robot;
 
+import frc.lib.catalyst.fieldlab.FieldLabOpMode;
+import frc.robot.fieldlab.NumbersCampaigns;
 import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
 import frc.lib.catalyst.sysid.SysIdRoutine;
@@ -230,6 +232,32 @@ public class Robot extends OpModeRobot {
   public static class HomeDeploy extends BringUp {
     public HomeDeploy() {
       super(ROBOT::homeDeploy, false, false);
+    }
+  }
+
+  // ==========================================================================================
+  // Field Lab - the planned measurement campaign, for the afternoon we get a real field.
+  //
+  // A campaign banks each procedure as it finishes, so DISABLE PAUSES IT and enabling resumes from
+  // the next unfinished procedure. That is the battery-swap workflow, not a workaround for it.
+  // The current prompt is on /Catalyst/FieldLab/Prompt; answer it by changing
+  // /Catalyst/Tuning/FieldLab/Value and then /Catalyst/Tuning/FieldLab/Advance from Console or the
+  // tablet. Pull the .wpilog afterwards and run the library's tools/fieldlab.py over it.
+  // ==========================================================================================
+
+  @Utility(name = "Field day (full)", group = "Field Lab",
+           description = "Wheel radius, slip current, feedforward, drift, shot map, aim, soak. ~90 min, resumable")
+  public static class FieldDay extends FieldLabOpMode {
+    public FieldDay() {
+      super(NumbersCampaigns.fieldDay(ROBOT));
+    }
+  }
+
+  @Utility(name = "Field day (drivetrain only)", group = "Field Lab",
+           description = "The three calibrations and odometry drift. ~25 min - run this if field time is short")
+  public static class FieldDayDrivetrain extends FieldLabOpMode {
+    public FieldDayDrivetrain() {
+      super(NumbersCampaigns.drivetrainOnly(ROBOT));
     }
   }
 

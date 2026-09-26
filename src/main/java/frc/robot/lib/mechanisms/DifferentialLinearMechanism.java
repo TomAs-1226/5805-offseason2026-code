@@ -11,6 +11,8 @@ import org.wpilib.math.util.MathUtil;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.Current;
 import org.wpilib.framework.RobotBase;
+import org.wpilib.system.Timer;
+import frc.lib.catalyst.util.AlertManager;
 
 /**
  * Generic, reusable linear extension mechanism driven by a CTRE Phoenix&nbsp;6 {@link
@@ -79,6 +81,21 @@ public class DifferentialLinearMechanism {
   private final StatusSignal<Current> followerStatorCurrentSignal;
 
   private HomingState homingState = HomingState.UNHOMED;
+  private double homingStartedAt = 0;
+  private boolean homingFailed = false;
+
+  /**
+   * How long homing may push before giving up.
+   *
+   * <p>There was no bound. Both branches looped forever applying homing voltage until BOTH motors
+   * spiked, which is a better test than one motor (it catches a racked mechanism) and still no test at
+   * all for "this will never spike". A deploy that is binding mid-travel, or whose belt is slipping,
+   * pushed indefinitely with nothing distinguishing it from one that was simply still travelling.
+   *
+   * <p>Deliberately longer than the hood's: this is a two-motor linear extension with real travel, and
+   * the cost of being too eager here is a false failure on a cold mechanism.
+   */
+  private static final double HOMING_TIMEOUT_S = 6.0;
   private double leaderPosition = 0.0;
   private double followerPosition = 0.0;
   private double averagePosition = 0.0;
@@ -132,6 +149,9 @@ public class DifferentialLinearMechanism {
         if (RobotBase.isSimulation() || spiked) {
           differentialMechanism.setPosition(config.inwardHomingSeed);
           homingState = HomingState.HOMED;
+          homingFailed = false;
+        } else if (timedOut()) {
+          failHoming("inward", config.inwardHomingCurrent);
         } else {
           applyHomingVoltage(config.inwardHomingVoltage);
         }
@@ -143,6 +163,9 @@ public class DifferentialLinearMechanism {
         if (RobotBase.isSimulation() || spiked) {
           differentialMechanism.setPosition(config.outwardHomingSeed);
           homingState = HomingState.HOMED;
+          homingFailed = false;
+        } else if (timedOut()) {
+          failHoming("outward", config.outwardHomingCurrent);
         } else {
           applyHomingVoltage(config.outwardHomingVoltage);
         }
@@ -266,11 +289,13 @@ public class DifferentialLinearMechanism {
   /** Begin homing into the inner hardstop. Allowed from any state (re-homes if already homed). */
   public void requestHomeInward() {
     homingState = HomingState.HOMING_INWARD;
+    beginHoming();
   }
 
   /** Begin homing into the outer hardstop. Allowed from any state (re-homes if already homed). */
   public void requestHomeOutward() {
     homingState = HomingState.HOMING_OUTWARD;
+    beginHoming();
   }
 
   // --- Queries ---
@@ -281,6 +306,42 @@ public class DifferentialLinearMechanism {
   }
 
   /** True once homing has established a valid encoder zero. */
+  private void beginHoming() {
+    homingStartedAt = Timer.getTimestamp();
+    homingFailed = false;
+  }
+
+  private boolean timedOut() {
+    return Timer.getTimestamp() - homingStartedAt > HOMING_TIMEOUT_S;
+  }
+
+  /**
+   * Give up on a home that never reached the stop.
+   *
+   * <p>It does not seed a position. Seeding one from a home that did not find the hardstop would
+   * invent a zero, and every extension afterwards would be measured from it — plausible-looking and
+   * wrong. Staying UNHOMED means the command methods keep refusing positions, which is loud in a pit
+   * and safe on a field.
+   */
+  private void failHoming(String direction, double thresholdAmps) {
+    differentialMechanism.setNeutralOut();
+    homingState = HomingState.UNHOMED;
+    homingFailed = true;
+    AlertManager.getInstance()
+        .error(
+            "Deploy",
+            String.format(
+                "%s homing gave up after %.1f s without both motors reaching %.0f A - UNHOMED, and "
+                    + "positions will be refused. Check for binding, a slipping belt, or a threshold "
+                    + "this mechanism cannot reach.",
+                direction, HOMING_TIMEOUT_S, thresholdAmps));
+  }
+
+  /** Whether the last homing attempt timed out rather than finding the stop. */
+  public boolean homingFailed() {
+    return homingFailed;
+  }
+
   public boolean isHomed() {
     return homingState == HomingState.HOMED;
   }

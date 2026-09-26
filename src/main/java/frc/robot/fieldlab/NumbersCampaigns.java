@@ -1,0 +1,278 @@
+package frc.robot.fieldlab;
+
+import frc.lib.catalyst.fieldlab.Procedures;
+import frc.lib.catalyst.fieldlab.TestCampaign;
+import frc.lib.catalyst.fieldlab.TestProcedure;
+import frc.lib.catalyst.fieldlab.TestStep;
+
+import frc.robot.Constants;
+import frc.robot.Numbers;
+import frc.robot.TunerConstants;
+import frc.robot.hood.HoodConfig;
+import frc.robot.shooter.ShooterConfig;
+
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.util.Units;
+import org.wpilib.command3.Command;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * What Numbers measures on a real field, and in what order.
+ *
+ * <h2>Why this exists at all</h2>
+ *
+ * <p>Almost every number this robot depends on is currently someone else's. {@code TunerConstants}
+ * carries {@code kSlipCurrent} as a placeholder of 120 A, which is Tuner X's default and not a
+ * measurement; {@code kWheelRadius} as 2.0 in from CAD; {@code kCoupleRatio} and
+ * {@code kDriveGearRatio} as team 581's Tuner X output; and all four wheel-zero offsets as 0.0 until
+ * bring-up writes them. The shot tables in {@code ShooterConfig} and {@code HoodConfig} were measured
+ * on 581's robot, with 581's shooter, at 581's hood angles.
+ *
+ * <p>{@code DriveGuard} already refuses to drive while any of those is unset, which is the right
+ * behaviour and also the reason the field day matters: the robot is telling us it does not know its
+ * own dimensions. This campaign is the afternoon that answers it.
+ *
+ * <h2>Order is priority order</h2>
+ *
+ * <p>The campaign will be cut short — it always is — so the ordering is a decision about what to risk,
+ * not a schedule. Wheel radius first, because every distance the robot believes is scaled by it and
+ * getting it wrong makes every later measurement wrong in the same direction. Slip current second,
+ * because above it the odometry is measuring a wheel spinning on carpet. Feedforward third. Only then
+ * odometry drift, which is meaningless until those three are right. The shot map last of the
+ * measurements, because it is the longest and the most interruptible.
+ *
+ * @see frc.lib.catalyst.fieldlab.CampaignRunner
+ */
+public final class NumbersCampaigns {
+
+    private NumbersCampaigns() {}
+
+    /**
+     * The same follower gains the autos use, so a campaign leg drives the way a match does.
+     *
+     * <p>Copied rather than shared because {@code AutoRoutines} keeps them private, and a campaign
+     * quietly using different gains than the autos would measure a drivetrain nobody runs.
+     */
+    private static final double TRANSLATION_KP = 5.0;
+
+    private static final double POSE_TOLERANCE_M = 0.05;
+
+    /**
+     * What the robot currently believes the slip current is.
+     *
+     * <p>Read through {@code TunerConstants}' accessor, so it reflects whatever a previous calibration
+     * wrote rather than the 120 A placeholder — a campaign that reported the placeholder after a real
+     * calibration had run would be describing a robot from before the last field day.
+     */
+    private static double currentSlipAmps() {
+        return TunerConstants.slipCurrentAmps();
+    }
+
+    /** Centre of the robot to a module, from {@code Constants.Chassis}. */
+    private static double driveBaseRadiusMeters() {
+        double x = Units.inchesToMeters(Constants.Chassis.MODULE_X_IN);
+        double y = Units.inchesToMeters(Constants.Chassis.MODULE_Y_IN);
+        return Math.hypot(x, y);
+    }
+
+    /**
+     * The full field day: about an hour and a half of measurement, checkpointed per procedure.
+     *
+     * <p>Longer than a field slot on purpose. The runner banks each procedure as it finishes and
+     * resumes where it stopped, so over-planning costs nothing and the ordering decides what actually
+     * gets done. Running out of time is the expected ending.
+     */
+    public static TestCampaign fieldDay(Numbers robot) {
+        List<TestProcedure> all = new ArrayList<>();
+
+        all.add(Procedures.wheelRadius(
+                robot.drive,
+                TunerConstants.wheelRadiusMeters(),
+                driveBaseRadiusMeters()));
+
+        all.add(Procedures.slipCurrent(robot.drive, currentSlipAmps()));
+
+        // 12 m of runway: a REBUILT field is 16.541 m long, and a sweep wants to stop well short of
+        // the far wall rather than discover the wall.
+        all.add(Procedures.driveFeedforward(robot.driveSysId, 12.0));
+
+        all.add(Procedures.odometryDrift(robot.drive, () -> squareLoop(robot), 24.0));
+
+        all.add(shotMap(robot));
+        all.add(hoodSweep(robot));
+        all.add(aimSettle(robot));
+
+        all.add(Procedures.thermalSoak(() -> squareLoop(robot), 24.0, 8.0));
+
+        return TestCampaign.builder("Numbers field day").add(all.toArray(new TestProcedure[0])).build();
+    }
+
+    /**
+     * A shorter campaign for a half-hour slot: the three calibrations and drift, nothing else.
+     *
+     * <p>What to run if the field time is uncertain. It answers "does this drivetrain know its own
+     * dimensions", which is the question that blocks everything else.
+     */
+    public static TestCampaign drivetrainOnly(Numbers robot) {
+        return TestCampaign.builder("Numbers drivetrain")
+                .add(Procedures.drivetrainBasics(
+                                robot.drive,
+                                robot.driveSysId,
+                                TunerConstants.wheelRadiusMeters(),
+                                driveBaseRadiusMeters(),
+                                currentSlipAmps(),
+                                12.0,
+                                () -> squareLoop(robot),
+                                24.0)
+                        .toArray(new TestProcedure[0]))
+                .build();
+    }
+
+    /**
+     * A closed loop the robot drives and returns from, for the drift measurement.
+     *
+     * <p>A square rather than a straight there-and-back, because a there-and-back cancels a scale
+     * error on the way home: drive 4 m too short and come back 4 m too short and you finish on your
+     * mark with 8 m of error nobody can see. A square accumulates it in two axes and leaves it on the
+     * floor where a tape can find it.
+     *
+     * <p>Four 3 m sides via {@code driveToPose}, which is Catalyst's own follower — this robot uses no
+     * foreign path library.
+     */
+    private static Command squareLoop(Numbers robot) {
+        Pose2d start = robot.drive.getPose();
+        double side = 3.0;
+        Pose2d[] corners = {
+            new Pose2d(start.getX() + side, start.getY(), start.getRotation()),
+            new Pose2d(start.getX() + side, start.getY() + side, start.getRotation()),
+            new Pose2d(start.getX(), start.getY() + side, start.getRotation()),
+            start,
+        };
+        Command loop = robot.drive.driveToPose(() -> corners[0], TRANSLATION_KP, POSE_TOLERANCE_M);
+        for (int i = 1; i < corners.length; i++) {
+            final int leg = i;
+            loop = loop.andThen(robot.drive.driveToPose(() -> corners[leg], TRANSLATION_KP, POSE_TOLERANCE_M))
+                    .named("square leg " + leg);
+        }
+        return loop;
+    }
+
+    /**
+     * The shot map: the hour-filler, and the procedure that replaces 581's tables with ours.
+     *
+     * <p>Sweeps the distances the existing table is keyed at, commanding the hood angle and flywheel
+     * speed that table currently asks for, and has a person score each shot. What comes out is not a
+     * new table directly — it is the evidence for one: the distances where the inherited numbers
+     * already work, and the distances where they do not.
+     *
+     * <p>Scored 1 for in, 0.5 for a rim, 0 for a miss, because "did it go in" is the only judgement a
+     * person can make reliably from the side of a field and half credit is what distinguishes "close"
+     * from "wrong".
+     */
+    private static TestProcedure shotMap(Numbers robot) {
+        List<Procedures.Setpoint> setpoints = new ArrayList<>();
+        // The table's own keys, so the sweep asks the robot to do exactly what a match would ask.
+        for (double metres : new double[] {2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 7.0}) {
+            double rpm = ShooterConfig.DISTANCE_TO_SCORE_RPM.get(metres);
+            double deg = HoodConfig.DISTANCE_TO_SCORE_DEG.get(metres);
+            setpoints.add(new Procedures.Setpoint(String.format("%.1f m", metres), metres, deg, rpm));
+        }
+
+        return Procedures.sweep(
+                "shot-map",
+                "Shot map: 581's table, measured on this robot",
+                robot.hood::setAngleDeg,
+                rpm -> robot.shooter.setTarget(rpm / 60.0),
+                () -> robot.shooter.atSpeed() && robot.hood.atGoal(),
+                () -> feedOneBall(robot),
+                setpoints,
+                "1 = in, 0.5 = rim, 0 = miss");
+    }
+
+    /**
+     * The hood's own sweep, at one distance, to separate two failures the shot map cannot.
+     *
+     * <p>If the shot map misses everywhere, the table could be wrong about speed or wrong about angle,
+     * and one sweep of the whole map cannot say which. Holding the distance and the speed and walking
+     * the angle through the table's neighbours does: whichever angle scores is the one the table should
+     * have said.
+     */
+    private static TestProcedure hoodSweep(Numbers robot) {
+        double metres = 4.0;
+        double rpm = ShooterConfig.DISTANCE_TO_SCORE_RPM.get(metres);
+        double table = HoodConfig.DISTANCE_TO_SCORE_DEG.get(metres);
+
+        List<Procedures.Setpoint> setpoints = new ArrayList<>();
+        for (double offset : new double[] {-6, -4, -2, 0, 2, 4, 6}) {
+            setpoints.add(new Procedures.Setpoint(
+                    String.format("%+.0f deg", offset), table + offset, table + offset, rpm));
+        }
+
+        return Procedures.sweep(
+                "hood-sweep",
+                String.format("Hood angle sweep at %.1f m, %.0f RPM", metres, rpm),
+                robot.hood::setAngleDeg,
+                r -> robot.shooter.setTarget(r / 60.0),
+                () -> robot.shooter.atSpeed() && robot.hood.atGoal(),
+                () -> feedOneBall(robot),
+                setpoints,
+                "1 = in, 0.5 = rim, 0 = miss");
+    }
+
+    /**
+     * How long the aim takes to settle, and whether it overshoots.
+     *
+     * <p>Aimed squarely at the open turret-jitter problem: on Catalyst X1 a predictive aim jittered
+     * about twice as much as the simpler one it replaced, and the argument about why has been made from
+     * feel rather than from numbers. This produces the numbers — step the robot's heading away from the
+     * goal, let the aim bring it back, and record how long and how far past.
+     *
+     * <p>Fully automatic; the operator only clears the field once. It is in the campaign rather than in
+     * its own op mode so the aim data lands in the same log as everything else, with the same battery
+     * and the same tyres.
+     */
+    private static TestProcedure aimSettle(Numbers robot) {
+        TestProcedure.Builder b = TestProcedure.builder("aim-settle", "Aim settle time and overshoot")
+                .why("The turret-jitter question has been argued from feel. Stepping the heading and"
+                        + " logging the return gives it a settle time and an overshoot, in degrees,"
+                        + " against a known step - which is what a comparison between two aim"
+                        + " implementations actually needs.")
+                .needsBattery(12.3)
+                .step(TestStep.Confirm.of("clear the field and put the robot facing roughly at the goal"));
+
+        for (double step : new double[] {15, 30, 45, 60, -30, -60}) {
+            b.step(TestStep.Act.of(
+                    String.format("step %+.0f deg and let the aim return", step),
+                    () -> turnBy(robot, step),
+                    6.0));
+            b.step(TestStep.Settle.of("let it settle and the log catch up", 2.0));
+        }
+        return b.build();
+    }
+
+    /** Rotate the robot by {@code degrees} in place, so the aim has something to correct. */
+    private static Command turnBy(Numbers robot, double degrees) {
+        Pose2d now = robot.drive.getPose();
+        Pose2d target = new Pose2d(
+                now.getTranslation(), now.getRotation().plus(Rotation2d.fromDegrees(degrees)));
+        return robot.drive.driveToPose(() -> target, TRANSLATION_KP, POSE_TOLERANCE_M);
+    }
+
+    /**
+     * Put one ball through the shooter.
+     *
+     * <p>Left as the simplest thing that fires: the feeder on for a fixed time. A cleverer version
+     * would watch the tower sensor, and would then be measuring the sensor as well as the shot — which
+     * is the wrong experiment for a table that only wants "where did it land".
+     */
+    private static Command feedOneBall(Numbers robot) {
+        return Command.noRequirements(co -> {
+                    robot.hopperManager.feedRequest();
+                    co.wait(org.wpilib.units.Units.Seconds.of(1.5));
+                })
+                .named("feed one");
+    }
+}

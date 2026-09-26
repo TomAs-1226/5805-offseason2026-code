@@ -87,6 +87,22 @@ public class TunerConstants {
   private static final Current kSlipCurrent =
       Amps.of(Constants.placeholder("TunerConstants.SLIP_CURRENT_A", 120.0));
 
+  /**
+   * What the robot currently believes the slip current is, in amps.
+   *
+   * <p>Exists so the field-day campaign can report the value it is about to replace. Reading it rather
+   * than hardcoding 120 matters: once a calibration has written a real number, a campaign that still
+   * printed the placeholder would be describing a robot from before the last field day.
+   */
+  public static double slipCurrentAmps() {
+    return kSlipCurrent.in(Amps);
+  }
+
+  /** What the robot currently believes one wheel's radius is, in metres. */
+  public static double wheelRadiusMeters() {
+    return kWheelRadius.in(org.wpilib.units.Units.Meters);
+  }
+
   // Initial configs for the drive and steer motors and the azimuth encoder; these cannot be null.
   // Some configs will be overwritten; check the `with*InitialConfigs()` API documentation.
   private static final TalonFXConfiguration driveInitialConfigs =
