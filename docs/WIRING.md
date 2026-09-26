@@ -396,7 +396,7 @@ Ids are `Constants.java`'s, which are **581's, unconfirmed on Numbers** — see 
 | Bus | SPI | Util | Device | Id | Type | Chain order | |
 |---|---|---:|---|---:|---|---:|---|
 | **can_s2** | SPI3 alone | **33.8%** | | | | | **drivetrain + Pigeon** |
-| | | | *Systemcore can_s2* | | | — | **120 Ω** ⚠ see §7 |
+| | | | *Systemcore can_s2* | | | — | **120 Ω** ⚠ only if it does not terminate itself — see below |
 | | | | Pigeon 2 | 2 | Pigeon2 | 1 | |
 | | | | Front-left drive | 3 | TalonFX | 2 | |
 | | | | Front-left steer | 4 | TalonFX | 3 | |
