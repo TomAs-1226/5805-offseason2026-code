@@ -108,7 +108,7 @@ public final class NumbersCampaigns {
 
         all.add(shotMap(robot));
         all.add(hoodSweep(robot));
-        all.add(aimSettle(robot));
+        // Deliberately no aim-settle procedure here; see the note on aimSettleBelongsInTeleop().
 
         all.add(Procedures.thermalSoak(() -> squareLoop(robot), 24.0, 8.0));
 
@@ -286,42 +286,38 @@ public final class NumbersCampaigns {
     }
 
     /**
-     * How long the aim takes to settle, and whether it overshoots.
+     * Why there is no aim-settle procedure here, and where that measurement belongs.
      *
-     * <p>Aimed squarely at the open turret-jitter problem: on Catalyst X1 a predictive aim jittered
-     * about twice as much as the simpler one it replaced, and the argument about why has been made from
-     * feel rather than from numbers. This produces the numbers — step the robot's heading away from the
-     * goal, let the aim bring it back, and record how long and how far past.
+     * <p>There was one. It stepped the robot's heading away from the goal and timed the return, meaning
+     * to turn the open turret-jitter question — a predictive aim that jittered about twice as much as the
+     * simpler one it replaced — from an argument about feel into a settle time and an overshoot in
+     * degrees. That is still worth measuring. It cannot be measured here, for two reasons, and the
+     * second one is fatal rather than fixable:
      *
-     * <p>Fully automatic; the operator only clears the field once. It is in the campaign rather than in
-     * its own op mode so the aim data lands in the same log as everything else, with the same battery
-     * and the same tyres.
+     * <ol>
+     *   <li>A campaign runs with the managers paused, and {@code Numbers.updateAim()} is inside the
+     *       managers' block. So {@code ShotAim} never ticks during a campaign and there is no aim to
+     *       settle. That alone could be worked around.
+     *   <li><b>The step itself was driven by {@code driveToPose}.</b> So what it timed was
+     *       {@code driveToPose}'s heading controller returning to a commanded angle — not
+     *       {@code ShotAim} and {@code AimedDrive}'s facing request tracking a moving bearing. Those are
+     *       different controllers with different gains. The procedure would have produced clean,
+     *       plausible, precisely wrong numbers, and they would have been used to judge the aim.
+     * </ol>
+     *
+     * <p>A number that looks like a measurement of the thing you care about, and is a measurement of
+     * something else, is worse than no number: it ends the argument in the wrong place.
+     *
+     * <p><b>Where it belongs.</b> The aim only exists while the robot is in teleop with the managers
+     * running and {@code ShotAim} active, so the measurement has to happen there: drive the robot with
+     * the aim engaged and record it, then read the settle out of the log. Everything needed is already
+     * built — {@code AimPublisher} puts {@code Aim/HeadingErrorDeg}, {@code Aim/Ready} and the rest on
+     * NetworkTables every loop, and both Catalyst Console's run recorder and the tablet's recorder
+     * capture any announced numeric topic. That is a recording task, not a campaign procedure, and it
+     * wants a human driving.
      */
-    private static TestProcedure aimSettle(Numbers robot) {
-        TestProcedure.Builder b = TestProcedure.builder("aim-settle", "Aim settle time and overshoot")
-                .why("The turret-jitter question has been argued from feel. Stepping the heading and"
-                        + " logging the return gives it a settle time and an overshoot, in degrees,"
-                        + " against a known step - which is what a comparison between two aim"
-                        + " implementations actually needs.")
-                .needsBattery(12.3)
-                .step(TestStep.Confirm.of("clear the field and put the robot facing roughly at the goal"));
-
-        for (double step : new double[] {15, 30, 45, 60, -30, -60}) {
-            b.step(TestStep.Act.of(
-                    String.format("step %+.0f deg and let the aim return", step),
-                    () -> turnBy(robot, step),
-                    6.0));
-            b.step(TestStep.Settle.of("let it settle and the log catch up", 2.0));
-        }
-        return b.build();
-    }
-
-    /** Rotate the robot by {@code degrees} in place, so the aim has something to correct. */
-    private static Command turnBy(Numbers robot, double degrees) {
-        Pose2d now = robot.drive.getPose();
-        Pose2d target = new Pose2d(
-                now.getTranslation(), now.getRotation().plus(Rotation2d.fromDegrees(degrees)));
-        return robot.drive.driveToPose(() -> target, TRANSLATION_KP, POSE_TOLERANCE_M);
+    private static void aimSettleBelongsInTeleop() {
+        // Intentionally empty: this exists to carry the note above next to the campaign it was cut from.
     }
 
     /**
