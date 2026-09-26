@@ -264,15 +264,37 @@ public final class NumbersCampaigns {
     /**
      * Put one ball through the shooter.
      *
-     * <p>Left as the simplest thing that fires: the feeder on for a fixed time. A cleverer version
-     * would watch the tower sensor, and would then be measuring the sensor as well as the shot — which
-     * is the wrong experiment for a table that only wants "where did it land".
+     * <p><b>Drives the feeder and conveyor directly, not through {@code HopperManager}.</b> That is not a
+     * shortcut, it is the only thing that works here: a campaign runs with the managers paused (see
+     * {@code Robot.FieldLab}), so {@code HopperManager.periodic()} is not being called and a
+     * {@code feedRequest()} would be recorded and never acted on. The first version of this did exactly
+     * that — the sweep would have held every hood angle and flywheel speed correctly and never fired a
+     * single ball.
+     *
+     * <p>The conveyor runs with the feeder because the feeder alone only pushes what is already staged
+     * above it; without it the first shot of a sweep works and the rest are dry.
+     *
+     * <p>Left as the simplest thing that fires: both on for a fixed time, then off. A cleverer version
+     * would watch the tower sensor, and would then be measuring the sensor as well as the shot — the
+     * wrong experiment for a table that only wants to know where the ball landed.
      */
     private static Command feedOneBall(Numbers robot) {
         return Command.noRequirements(co -> {
-                    robot.hopperManager.feedRequest();
-                    co.wait(org.wpilib.units.Units.Seconds.of(1.5));
+                    robot.feeder.shoot();
+                    robot.conveyor.shoot();
+                    co.wait(org.wpilib.units.Units.Seconds.of(FEED_SECONDS));
+                    robot.feeder.idle();
+                    robot.conveyor.idle();
                 })
                 .named("feed one");
     }
+
+    /**
+     * How long the feeder runs per shot, seconds.
+     *
+     * <p>Assumed, not measured: long enough to clear one ball at 10 V and short enough not to send two.
+     * The shot map's own operator scores will show if it is sending more than one — a row scored as a
+     * miss with two balls in the air is a feed-time problem, not a table problem.
+     */
+    private static final double FEED_SECONDS = 0.6;
 }
