@@ -38,6 +38,7 @@ public final class NumbersAiming implements AimingStatus {
 
     private final ShotAim aim;
     private final AimedDrive aimedDrive;
+    private final ShotRangeAlign rangeAlign = ShotRangeAlign.forNumbers();
     private Field field;
     private DoubleUnaryOperator scoreTof;
     private DoubleUnaryOperator feedTof;
@@ -54,6 +55,34 @@ public final class NumbersAiming implements AimingStatus {
 
     public ShotAim shotAim() {
         return aim;
+    }
+
+    /** The shot table's trustworthy range, for the auto-align. */
+    public ShotRangeAlign rangeAlign() {
+        return rangeAlign;
+    }
+
+    /** This alliance's hub centre, field metres. */
+    public double[] hub() {
+        return red ? RED_HUB : BLUE_HUB;
+    }
+
+    /**
+     * Where to drive to put the robot at a distance the shot table was measured over, or {@code null}
+     * when there is nothing trustworthy to say.
+     *
+     * <p>Uses the pose {@link #update} was last given, so it answers for this loop and not for whenever
+     * the caller happens to ask.
+     */
+    public double[] rangeAlignTarget() {
+        double[] h = hub();
+        return rangeAlign.target(x, y, h[0], h[1]);
+    }
+
+    /** Whether the robot is already at a distance the shot table covers. */
+    public boolean inShotRange() {
+        double[] h = hub();
+        return rangeAlign.inRange(Math.hypot(x - h[0], y - h[1]));
     }
 
     /** Plug in 581's FieldUtil once it is on the robot. */

@@ -83,6 +83,7 @@ import org.wpilib.framework.RobotBase;
 import org.wpilib.hardware.discrete.DigitalInput;
 import org.wpilib.hardware.power.PowerDistribution;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.linalg.Matrix;
@@ -778,6 +779,9 @@ public final class Numbers {
           .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
           .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
       ControlsManifest.bind("Right bumper (hold)", "Overdrive", "driver");
+      // Held: releasing hands the robot straight back to the driver.
+      driver.y().whileTrue(rangeAlign());
+      ControlsManifest.bind("Y (hold)", "Auto-align to shot range", "driver");
     }
     // 581's operator left bumper: the intake gets the current while held (PRIORITIZE_INTAKE).
     operator.leftBumper()
@@ -1146,6 +1150,55 @@ public final class Numbers {
    * {@code routine} if the drivetrain may be used this way, else a command that moves nothing and
    * says why, loudly. Built when the op mode starts, so a wheel zeroed a minute ago counts.
    */
+  /**
+   * Auto-align: drive to a distance the shot table was actually measured over, facing the hub.
+   *
+   * <p>The translation half of aiming. {@link frc.robot.aiming.ShotAim} keeps the robot pointed at the
+   * goal while the driver moves and does that well; what it cannot do is fix where the driver is
+   * standing, and a shot from outside the table's range is taken with the table's clamped end values.
+   * See {@link frc.robot.aiming.ShotRangeAlign} for why the move is radial.
+   *
+   * <p>Held, not latched. Release and the driver has the robot back immediately — an alignment that
+   * keeps driving after the button is let go is the kind of surprise that ends with a robot in a wall.
+   *
+   * <p>It re-reads the target every loop rather than capturing one at the start, so a pose correction
+   * from vision mid-move updates where it is going instead of driving confidently to a stale point.
+   *
+   * <p>Refuses, and hands the driver back, whenever {@code rangeAlignTarget()} has nothing trustworthy
+   * to say: no pose, on top of the hub, already in range, or no in-field distance on this bearing.
+   */
+  CatalystCommand rangeAlign() {
+    return drive.driveToPose(
+            () -> {
+              double[] t = aiming.rangeAlignTarget();
+              double[] hub = aiming.hub();
+              if (t == null) {
+                // Its own pose: driveToPose with where we already are is a no-op that finishes, which
+                // is how "nothing to do" is expressed without a second control path.
+                return drive.getPose();
+              }
+              // Face the hub from the target. The heading matters because the shot is taken from here:
+              // arriving square to the hub means the shot needs no further turn.
+              return new Pose2d(t[0], t[1],
+                  new Rotation2d(Math.atan2(hub[1] - t[1], hub[0] - t[0])));
+            },
+            ALIGN_TRANSLATION_KP,
+            ALIGN_TOLERANCE_M)
+        .withName("Range align");
+  }
+
+  /** The align's follower gain. The autos' value, so an align drives the way an auto does. */
+  private static final double ALIGN_TRANSLATION_KP = 5.0;
+
+  /**
+   * How close the align has to get, metres.
+   *
+   * Looser than the autos' 5 cm on purpose: the shot table is sampled every 1.4 m or so, and the
+   * interpolation between samples is far flatter than 10 cm of standoff. Chasing a tighter tolerance
+   * costs time on the field and buys nothing the shot can tell.
+   */
+  private static final double ALIGN_TOLERANCE_M = 0.10;
+
   Command guarded(String name, DriveGuard.Use use, Supplier<? extends Command> routine) {
     DriveGuard.Verdict v = guard(use);
     if (!v.allowed()) {
