@@ -1,6 +1,7 @@
 package frc.robot;
 
 import frc.lib.catalyst.fieldlab.FieldLabOpMode;
+import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.fieldlab.TestCampaign;
 import frc.robot.fieldlab.NumbersCampaigns;
 import frc.lib.catalyst.opmode.CatalystOpMode;
@@ -11,6 +12,7 @@ import frc.robot.autos.AutoRoutines;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
 import org.wpilib.driverstation.DriverStation;
+import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.framework.OpModeRobot;
 import org.wpilib.system.DataLogManager;
 import org.wpilib.opmode.Autonomous;
@@ -268,14 +270,39 @@ public class Robot extends OpModeRobot {
       super(campaign);
     }
 
+    private boolean started;
+
     @Override
     protected void onStart() {
+      // A campaign drives, so it answers to the drive guard like every other mode that does.
+      // CALIBRATE, not DRIVE: a campaign exists to measure the calibration values, so it must be
+      // allowed to run while those are still placeholders — but NOT while the CAN wiring or the wheel
+      // zeros are unconfirmed, because then "the drive motor" may be a steer motor and the offsets are
+      // wrong. That is exactly the distinction DriveGuard.Use.CALIBRATE draws.
+      //
+      // Without this the campaign scheduled itself and drove regardless, which is the one thing the
+      // guard exists to prevent and the reason it is checked before the managers are touched.
+      DriveGuard.Verdict v = ROBOT.guard(DriveGuard.Use.CALIBRATE);
+      if (!v.allowed()) {
+        String text = "[Numbers] Field Lab refused. " + v.message();
+        DriverStationErrors.reportError(text, false);
+        System.out.println(text);
+        CatalystLog.log("FieldLab/Refused", v.message());
+        return;
+      }
+      started = true;
       ROBOT.enterBringUp(true, false);
       super.onStart();
     }
 
     @Override
     protected void onEnd() {
+      // Only give back what was taken. A refused campaign never paused the managers, and calling
+      // exitBringUp() anyway would un-pause managers that something else may have paused.
+      if (!started) {
+        return;
+      }
+      started = false;
       // finally, as the bring-up modes do: a campaign that threw on its way out must still give the
       // managers back, or the robot is left with every mechanism neutral and no way to drive it.
       try {
