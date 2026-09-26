@@ -1,6 +1,7 @@
 package frc.robot;
 
 import frc.lib.catalyst.fieldlab.FieldLabOpMode;
+import frc.lib.catalyst.fieldlab.TestCampaign;
 import frc.robot.fieldlab.NumbersCampaigns;
 import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
@@ -245,9 +246,49 @@ public class Robot extends OpModeRobot {
   // tablet. Pull the .wpilog afterwards and run the library's tools/fieldlab.py over it.
   // ==========================================================================================
 
+  /**
+   * A Field Lab campaign, with the managers paused for its duration.
+   *
+   * <p>Pausing them is not optional, and leaving it out was a real bug: the managers write every
+   * mechanism on every tick, so the shot map's hood and flywheel setpoints were overwritten the same
+   * loop they were set and the sweep would have measured nothing. Worse quietly — 581's managers
+   * warm-idle the shooter whenever the robot is enabled, so a campaign would have run its whole
+   * session with the flywheel spinning at 750 RPM that nobody asked for.
+   *
+   * <p>The drivetrain is NOT held: a campaign drives. That is the one difference from the bring-up
+   * modes, most of which want it still.
+   *
+   * <p>The shooter survives the pause because its setpoint is applied by a default command that
+   * re-reads {@code targetRps} every loop from the scheduler, which an op mode runs, rather than from
+   * the managers' loop. The hood survives it because {@code setAngleDeg} commands the Talon directly.
+   * Both were checked; neither is an assumption.
+   */
+  abstract static class FieldLab extends FieldLabOpMode {
+    FieldLab(TestCampaign campaign) {
+      super(campaign);
+    }
+
+    @Override
+    protected void onStart() {
+      ROBOT.enterBringUp(true, false);
+      super.onStart();
+    }
+
+    @Override
+    protected void onEnd() {
+      // finally, as the bring-up modes do: a campaign that threw on its way out must still give the
+      // managers back, or the robot is left with every mechanism neutral and no way to drive it.
+      try {
+        super.onEnd();
+      } finally {
+        ROBOT.exitBringUp();
+      }
+    }
+  }
+
   @Utility(name = "Field day (full)", group = "Field Lab",
            description = "Wheel radius, slip current, feedforward, drift, shot map, aim, soak. ~90 min, resumable")
-  public static class FieldDay extends FieldLabOpMode {
+  public static class FieldDay extends FieldLab {
     public FieldDay() {
       super(NumbersCampaigns.fieldDay(ROBOT));
     }
@@ -255,7 +296,7 @@ public class Robot extends OpModeRobot {
 
   @Utility(name = "Field day (drivetrain only)", group = "Field Lab",
            description = "The three calibrations and odometry drift. ~25 min - run this if field time is short")
-  public static class FieldDayDrivetrain extends FieldLabOpMode {
+  public static class FieldDayDrivetrain extends FieldLab {
     public FieldDayDrivetrain() {
       super(NumbersCampaigns.drivetrainOnly(ROBOT));
     }
