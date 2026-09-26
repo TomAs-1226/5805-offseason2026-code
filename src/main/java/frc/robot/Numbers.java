@@ -35,7 +35,10 @@ import frc.lib.catalyst.system.SystemCoreStatus;
 import frc.lib.catalyst.util.AlertManager;
 import frc.lib.catalyst.util.AllianceFlipUtil;
 import frc.lib.catalyst.util.AutoStartCheck;
+import frc.lib.catalyst.driver.ControlsManifest;
+import frc.lib.catalyst.util.BatteryMonitor;
 import frc.lib.catalyst.util.BrownoutMonitor;
+import frc.lib.catalyst.util.RobotSummary;
 import frc.lib.catalyst.util.DriverProfile;
 import frc.lib.catalyst.util.HealthMonitor;
 import frc.lib.catalyst.util.LoopMonitor;
@@ -470,9 +473,19 @@ public final class Numbers {
     CatalystLog.log("Numbers/PhysicsAdvice", constraints.explain());
     CatalystLog.log("Numbers/PhysicsCaution", constraints.isCautionAdvised());
     CatalystLog.log("Numbers/Driver/ActiveCurve", profile.curve().name());
-    // From the controller, not the PDH: the same number, and a PDH that is not on the bus reports a
-    // CAN error every call.
-    CatalystLog.log("Numbers/BatteryVolts", RobotController.getBatteryVoltage());
+    // /Catalyst/Status/BatteryVolts, which is the key Catalyst Console and Catalyst Tab both try
+    // FIRST. This used to publish the same number to Numbers/BatteryVolts, a robot-specific key that
+    // neither dashboard reads - so the voltage was in the log and the pit still showed a blank
+    // battery. BatteryMonitor exists because that was true of every 2.x robot, not just this one.
+    //
+    // Still from the controller rather than the PDH: the same number, and a PDH that is not on the
+    // bus reports a CAN error on every call.
+    BatteryMonitor.update();
+    // The headline rollup (/Catalyst/Tablet/Summary) and the match clock (/Catalyst/Match/TimeLeft).
+    // Both dashboards were reconstructing "is this robot all right" from about fifteen subscriptions
+    // with slightly different thresholds, which is how two screens in one pit disagree; and both read
+    // a match clock that nothing published. Every number in the rollup was already being computed.
+    RobotSummary.update();
     loop.end();
   }
 
@@ -739,11 +752,24 @@ public final class Numbers {
    *     commands the steer motors
    */
   void bindControls(boolean driving) {
+    // Every binding below is also declared to ControlsManifest, which publishes
+    // /Catalyst/Controls/.manifest for the tablet's controls screen. That screen is empty on a stock
+    // Catalyst robot, and the question it answers - "which button does the thing I need" - gets asked
+    // in a pit by whoever is standing there when the usual driver is not, thirty seconds before a
+    // match. The answer was only ever in this file.
+    //
+    // Declared by hand, one line per binding, because the useful field is the description and no
+    // wrapper can infer it: a generated manifest reading "A -> forceShootRequest" would look complete
+    // while telling a pit nothing it could not guess.
+    ControlsManifest.clear();
+
     driver.start().onTrue(drive.resetHeading());
+    ControlsManifest.bind("Start", "Reset heading", "driver");
     if (driving) {
       // Catalyst 2.x's xBrake() holds for as long as it runs; 1.x's ended after one loop, which is
       // why this was drive.run(drive::setBrake) before.
       driver.x().whileTrue(drive.xBrake());
+      ControlsManifest.bind("X (hold)", "X-brake", "driver");
       // While RobotManager scores or feeds, the aim turns the robot. Aim/Turns off gives the turn back
       // to the driver; the shot still waits for the heading.
       new Trigger(() -> aiming.shotAim().active() && aimTurns.get(true)).whileTrue(aimedTeleopDrive());
@@ -751,27 +777,36 @@ public final class Numbers {
       driver.rightBumper()
           .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
           .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
+      ControlsManifest.bind("Right bumper (hold)", "Overdrive", "driver");
     }
     // 581's operator left bumper: the intake gets the current while held (PRIORITIZE_INTAKE).
     operator.leftBumper()
         .onTrue(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(false)));
+    ControlsManifest.bind("Left bumper (hold)", "Give the intake the current", "operator");
 
     driver
         .rightTrigger(0.3)
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(false)));
+    ControlsManifest.bind("Right trigger (hold)", "Intake", "driver");
     driver
         .leftBumper()
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
+    ControlsManifest.bind("Left bumper (hold)", "Eject", "driver");
 
     driver.leftTrigger(0.3).onTrue(runOnceIgnoringDisable(robotManager::prepareScoreRequest));
+    ControlsManifest.bind("Left trigger", "Prepare a shot (spin up and aim)", "driver");
     driver.a().onTrue(runOnceIgnoringDisable(robotManager::forceShootRequest));
+    ControlsManifest.bind("A", "Shoot now, ready or not", "driver");
     driver.b().onTrue(runOnceIgnoringDisable(robotManager::idleRequest));
+    ControlsManifest.bind("B", "Stop and idle", "driver");
 
     operator.y().onTrue(runOnceIgnoringDisable(robotManager::unjamRequest));
+    ControlsManifest.bind("Y", "Unjam", "operator");
     operator.x().onTrue(runOnceIgnoringDisable(this::armHoming));
+    ControlsManifest.bind("X", "Arm homing (hood and deploy re-home)", "operator");
 
     // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.
     buzzOn(new Trigger(() -> robotManager.getState() == frc.robot.managers.RobotManagerState.SCORE),
