@@ -101,6 +101,11 @@ public final class NumbersCampaigns {
 
         all.add(Procedures.odometryDrift(robot.drive, () -> squareLoop(robot), 24.0));
 
+        // Before anything that moves the hood: an unhomed hood silently ignores every angle it is
+        // given, and reports atGoal() false forever, so a sweep would burn its cap on every row and
+        // measure nothing. See homing().
+        all.add(homing(robot));
+
         all.add(shotMap(robot));
         all.add(hoodSweep(robot));
         all.add(aimSettle(robot));
@@ -158,6 +163,64 @@ public final class NumbersCampaigns {
                     .named("square leg " + leg);
         }
         return loop;
+    }
+
+    /**
+     * Home the hood and the deploy, because everything after this silently does nothing without it.
+     *
+     * <p>This procedure exists because of a specific failure that is invisible until the data is
+     * useless. {@code Hood.setAngleDeg} is guarded on {@code hasHomed()} and does nothing when it is
+     * false; {@code Hood.atGoal()} returns false <em>forever</em> when unhomed. So on a robot that
+     * booted and was never homed, the shot map holds no angle, its readiness check never becomes true,
+     * every row runs to its 8-second cap, and the operator scores thirty misses and concludes the shot
+     * tables are wrong. Nothing anywhere says "the hood is unhomed".
+     *
+     * <p>So the campaign homes it rather than assuming someone ran the bring-up mode first. Both
+     * mechanisms now have their own homing timeout and raise an error alert on failure, so a home that
+     * cannot find its stop says so instead of pushing forever.
+     *
+     * <p>The loop calls {@code home()} every tick, which is what both mechanisms' homing state machines
+     * expect — a single call only starts it.
+     */
+    private static TestProcedure homing(Numbers robot) {
+        return TestProcedure.builder("homing", "Home the hood and deploy")
+                .why("An unhomed hood ignores every angle it is given and reports atGoal() false forever,"
+                        + " so every later procedure that moves it would run to its cap and record"
+                        + " nothing - while looking exactly like a shot table that is badly wrong.")
+                .needsBattery(12.0)
+                .step(TestStep.Confirm.of("clear of the hood and the deploy - both drive into their stops"))
+                .step(TestStep.Act.of("home the hood", () -> homeHood(robot), HOMING_CAP_S))
+                .step(TestStep.Act.of("home the deploy", () -> homeDeploy(robot), HOMING_CAP_S))
+                .step(TestStep.Measure.of(
+                        "are both homed? (the dashboard shows Hood/State and Deploy state) 1 = yes, 0 = no",
+                        "both-homed", "bool", 0.0, 1.0))
+                .build();
+    }
+
+    /** Long enough for both mechanisms' own internal timeouts (4 s hood, 6 s deploy) to fire first. */
+    private static final double HOMING_CAP_S = 10.0;
+
+    private static Command homeHood(Numbers robot) {
+        return Command.noRequirements(co -> {
+                    while (!robot.hood.hasHomed()) {
+                        // Every tick: a single call only enters the homing state, and the mechanism's own
+                        // timeout is what ends a home that never finds its stop.
+                        robot.hood.home();
+                        co.yield();
+                    }
+                })
+                .named("home the hood");
+    }
+
+    private static Command homeDeploy(Numbers robot) {
+        return Command.noRequirements(co -> {
+                    while (!robot.deploy.hasHomed()) {
+                        robot.deploy.home();
+                        robot.deploy.periodic();
+                        co.yield();
+                    }
+                })
+                .named("home the deploy");
     }
 
     /**
