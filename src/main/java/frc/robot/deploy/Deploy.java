@@ -155,13 +155,13 @@ public class Deploy {
     // Phoenix's DifferentialMechanism builds these two Talons itself, so Catalyst's motor wrapper -
     // which claims its own ids - never sees them. Claimed here, before they exist, so a clash with
     // any other device's id is a boot-time CANConflictException naming both.
-    CANRegistry.register("DeployLeader", Constants.Mechanisms.DEPLOY_LEADER, Constants.MECHANISM_BUS, "TalonFX (Kraken X60)");
-    CANRegistry.register("DeployFollower", Constants.Mechanisms.DEPLOY_FOLLOWER, Constants.MECHANISM_BUS, "TalonFX (Kraken X60)");
+    CANRegistry.register("DeployLeader", Constants.Mechanisms.DEPLOY_LEADER, Constants.EXTENDER_BUS, "TalonFX (Kraken X60)");
+    CANRegistry.register("DeployFollower", Constants.Mechanisms.DEPLOY_FOLLOWER, Constants.EXTENDER_BUS, "TalonFX (Kraken X60)");
     DifferentialMechanism<TalonFX> differentialMechanism =
         new DifferentialMechanism<>(
             TalonFX::new,
             new DifferentialMotorConstants<TalonFXConfiguration>()
-                .withCANBusName(Constants.phoenixBus(Constants.MECHANISM_BUS).getName())
+                .withCANBusName(Constants.phoenixBus(Constants.EXTENDER_BUS).getName())
                 .withLeaderId(Constants.Mechanisms.DEPLOY_LEADER)
                 .withFollowerId(Constants.Mechanisms.DEPLOY_FOLLOWER)
                 .withAlignment(MotorAlignmentValue.Opposed)

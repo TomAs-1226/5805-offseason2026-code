@@ -50,7 +50,7 @@ public class Shooter {
         new FlywheelMechanism(
             FlywheelMechanism.Config.builder()
                 .name("Shooter")
-                .canBus(Constants.MECHANISM_BUS)
+                .canBus(Constants.SHOOTER_BUS)
                 // CAN 26 top-right is the leader: CounterClockwise_Positive, i.e. NOT inverted.
                 .motor(Constants.Mechanisms.SHOOTER_TOP_RIGHT)
                 .primaryInverted(false)

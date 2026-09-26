@@ -40,7 +40,7 @@ public class Feeder {
         new RollerMechanism(
             RollerMechanism.Config.builder()
                 .name("Feeder")
-                .canBus(Constants.MECHANISM_BUS)
+                .canBus(Constants.SHOOTER_BUS)
                 .motor(Constants.Mechanisms.FEEDER_TOP)
                 // Leader = 581 TOP_MOTOR_CONFIG: Clockwise_Positive (inverted=true).
                 .inverted(true)

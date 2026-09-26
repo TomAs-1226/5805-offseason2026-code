@@ -298,9 +298,9 @@ public final class Numbers {
     // Phoenix builds the deploy's two Talons, so Catalyst's roster never hears of them; Console's
     // header strip counts motors from it.
     var deployMotors = deploy.getMechanism().getDifferentialMechanism();
-    DeviceRoster.registerMotor("DeployLeader", Constants.MECHANISM_BUS, Constants.Mechanisms.DEPLOY_LEADER,
+    DeviceRoster.registerMotor("DeployLeader", Constants.EXTENDER_BUS, Constants.Mechanisms.DEPLOY_LEADER,
         deployMotors.getLeader()::isConnected);
-    DeviceRoster.registerMotor("DeployFollower", Constants.MECHANISM_BUS, Constants.Mechanisms.DEPLOY_FOLLOWER,
+    DeviceRoster.registerMotor("DeployFollower", Constants.EXTENDER_BUS, Constants.Mechanisms.DEPLOY_FOLLOWER,
         deployMotors.getFollower()::isConnected);
     hopperCanRange = newHopperCanRange();
     towerSensor = new DigitalInput(Constants.SmartIo.TOWER_SENSOR);
@@ -1264,8 +1264,8 @@ public final class Numbers {
   /** The hopper CANrange, claimed in the CAN plan before it exists: Phoenix builds it, not Catalyst. */
   private static CANrange newHopperCanRange() {
     CANRegistry.register("HopperCANrange", Constants.Mechanisms.HOPPER_CANRANGE,
-        Constants.MECHANISM_BUS, "CANrange");
+        Constants.SENSOR_BUS, "CANrange");
     return new CANrange(Constants.Mechanisms.HOPPER_CANRANGE,
-        Constants.phoenixBus(Constants.MECHANISM_BUS));
+        Constants.phoenixBus(Constants.SENSOR_BUS));
   }
 }

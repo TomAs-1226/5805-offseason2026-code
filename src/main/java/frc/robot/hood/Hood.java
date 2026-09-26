@@ -112,7 +112,7 @@ public class Hood {
             RotationalMechanism.Config.builder()
                 .name("Hood")
                 .motor(Constants.Mechanisms.HOOD)
-                .canBus(Constants.MECHANISM_BUS)
+                .canBus(Constants.SHOOTER_BUS)
                 .inverted(true) // 581: InvertedValue.Clockwise_Positive
                 .brakeMode(false) // 581: NeutralModeValue.Coast
                 .gearRatio(GEAR_RATIO)

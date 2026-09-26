@@ -90,7 +90,7 @@ final class MotorFinder {
     // Which bus: the plan's, or - for an id the plan does not have - whichever answers.
     List<String> buses = planned != null
         ? List.of(planned.bus())
-        : List.of(Constants.DRIVETRAIN_BUS, Constants.MECHANISM_BUS);
+        : Constants.allBuses();
     TalonFX motor = null;
     String bus = buses.get(0);
     for (String b : buses) {

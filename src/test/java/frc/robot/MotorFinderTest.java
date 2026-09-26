@@ -59,7 +59,7 @@ class MotorFinderTest {
     CanDevice hood = plan("Hood");
     assertTrue(MotorFinder.verdict(hood.id(), hood, hood.bus(), false, 0, NOTHING, MODULES).contains("did not answer"));
     assertTrue(MotorFinder.verdict(hood.id(), hood, hood.bus(), true, 0.01, NOTHING, MODULES).contains("did not turn"));
-    assertTrue(MotorFinder.verdict(44, null, Constants.MECHANISM_BUS, true, 3.0, NOTHING, MODULES)
+    assertTrue(MotorFinder.verdict(44, null, Constants.SHOOTER_BUS, true, 3.0, NOTHING, MODULES)
         .contains("not in the CAN plan"));
   }
 
