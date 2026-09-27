@@ -22,11 +22,23 @@ import org.wpilib.math.geometry.Translation3d;
  *
  * <h2>The CAN plan</h2>
  *
- * <p>Numbers is not wired yet. The ids below are 581's ({@code Hardware.java} on their comp bot),
- * kept as the <em>proposed</em> wiring plan: assign each device the id written here and nothing else
- * in the code changes. Every one is a placeholder until somebody has checked it on the robot with
- * the Find motor mode (docs/BRING_UP.md); then replace the {@code wiring(...)} or {@code
- * placeholder(...)} call with the bare number.
+ * <p><b>The motor ids come from 5805's own motor tracking sheet</b> (<em>5805 Motor Tracking</em>,
+ * the "Num" column), not from 581 any more. The sheet allocates a pool per role - 30-33 drive,
+ * 34-37 steer, 20-23 shooter, 24-25 transport (this code's conveyor), 26-27 floor (the intake
+ * rollers), 38-39 intake pivot (the deploy) - so the ids within each group are in ascending order
+ * here and <em>which motor went to which corner or side is still unknown</em>. That is what Find
+ * motor mode settles (docs/BRING_UP.md); until it has, the drivetrain ids keep their {@code
+ * wiring(...)} mark and {@link DriveGuard} refuses to drive. Then replace the call with the bare
+ * number.
+ *
+ * <p>The CANcoder ids and the Pigeon's are <b>not</b> on that sheet - it tracks motors - so those
+ * are still 581's numbers and still guesses.
+ *
+ * <p><b>The sheet allocates no hood motor and no feeder motors to Numbers.</b> 581's robot had
+ * three that this one does not appear to: {@code HOOD}, {@code FEEDER_TOP} and {@code
+ * FEEDER_BOTTOM}. They are still declared, moved to 40-42 so they cannot collide with the real
+ * shooter ids, and they will read as absent on the robot. Deciding whether Numbers has them is a
+ * question for a person; deleting the subsystems on a spreadsheet's silence is not.
  *
  * <p><b>Five buses, one constant each</b>, so moving any of them is a one-line change. There is no
  * CANivore on Numbers, so all five are Systemcore's own:
@@ -137,17 +149,17 @@ public final class Constants {
 
     public static final int PIGEON = wiring("Drivetrain.PIGEON", 2);
 
-    public static final int FL_DRIVE = wiring("Drivetrain.FL_DRIVE", 3);
-    public static final int FL_STEER = wiring("Drivetrain.FL_STEER", 4);
+    public static final int FL_DRIVE = wiring("Drivetrain.FL_DRIVE", 30);
+    public static final int FL_STEER = wiring("Drivetrain.FL_STEER", 34);
     public static final int FL_ENCODER = wiring("Drivetrain.FL_ENCODER", 11);
-    public static final int FR_DRIVE = wiring("Drivetrain.FR_DRIVE", 5);
-    public static final int FR_STEER = wiring("Drivetrain.FR_STEER", 6);
+    public static final int FR_DRIVE = wiring("Drivetrain.FR_DRIVE", 31);
+    public static final int FR_STEER = wiring("Drivetrain.FR_STEER", 35);
     public static final int FR_ENCODER = wiring("Drivetrain.FR_ENCODER", 12);
-    public static final int BL_DRIVE = wiring("Drivetrain.BL_DRIVE", 7);
-    public static final int BL_STEER = wiring("Drivetrain.BL_STEER", 8);
+    public static final int BL_DRIVE = wiring("Drivetrain.BL_DRIVE", 32);
+    public static final int BL_STEER = wiring("Drivetrain.BL_STEER", 36);
     public static final int BL_ENCODER = wiring("Drivetrain.BL_ENCODER", 13);
-    public static final int BR_DRIVE = wiring("Drivetrain.BR_DRIVE", 9);
-    public static final int BR_STEER = wiring("Drivetrain.BR_STEER", 10);
+    public static final int BR_DRIVE = wiring("Drivetrain.BR_DRIVE", 33);
+    public static final int BR_STEER = wiring("Drivetrain.BR_STEER", 37);
     public static final int BR_ENCODER = wiring("Drivetrain.BR_ENCODER", 14);
   }
 
@@ -156,30 +168,38 @@ public final class Constants {
     private Mechanisms() {}
 
     /** Deploy is a CTRE DifferentialMechanism: the leader leads, the follower is mounted opposed. */
-    public static final int DEPLOY_LEADER = placeholder("Mechanisms.DEPLOY_LEADER", 15);
-    public static final int DEPLOY_FOLLOWER = placeholder("Mechanisms.DEPLOY_FOLLOWER", 30);
+    public static final int DEPLOY_LEADER = placeholder("Mechanisms.DEPLOY_LEADER", 38);
+    public static final int DEPLOY_FOLLOWER = placeholder("Mechanisms.DEPLOY_FOLLOWER", 39);
 
     /** 581 had the intake on the roboRIO's own bus; Systemcore has none, so it joins the rest. */
-    public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 16);
-    public static final int INTAKE_RIGHT = placeholder("Mechanisms.INTAKE_RIGHT", 17);
+    public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 26);
+    public static final int INTAKE_RIGHT = placeholder("Mechanisms.INTAKE_RIGHT", 27);
 
-    public static final int CONVEYOR_TOP = placeholder("Mechanisms.CONVEYOR_TOP", 18);
-    public static final int CONVEYOR_BOTTOM = placeholder("Mechanisms.CONVEYOR_BOTTOM", 19);
+    public static final int CONVEYOR_TOP = placeholder("Mechanisms.CONVEYOR_TOP", 24);
+    public static final int CONVEYOR_BOTTOM = placeholder("Mechanisms.CONVEYOR_BOTTOM", 25);
 
-    public static final int FEEDER_TOP = placeholder("Mechanisms.FEEDER_TOP", 20);
-    public static final int FEEDER_BOTTOM = placeholder("Mechanisms.FEEDER_BOTTOM", 21);
+    public static final int FEEDER_TOP = placeholder("Mechanisms.FEEDER_TOP", 40);
+    public static final int FEEDER_BOTTOM = placeholder("Mechanisms.FEEDER_BOTTOM", 41);
 
-    public static final int HOOD = placeholder("Mechanisms.HOOD", 22);
+    public static final int HOOD = placeholder("Mechanisms.HOOD", 42);
 
     // Shooter: four motors, but only TOP_RIGHT is ever commanded - the other three are Phoenix
     // Followers of it. 581's source comments claim top-left leads; it does not.
-    public static final int SHOOTER_BOTTOM_LEFT = placeholder("Mechanisms.SHOOTER_BOTTOM_LEFT", 23);
-    public static final int SHOOTER_BOTTOM_RIGHT = placeholder("Mechanisms.SHOOTER_BOTTOM_RIGHT", 24);
-    public static final int SHOOTER_TOP_LEFT = placeholder("Mechanisms.SHOOTER_TOP_LEFT", 25);
-    public static final int SHOOTER_TOP_RIGHT = placeholder("Mechanisms.SHOOTER_TOP_RIGHT", 26);
+    public static final int SHOOTER_BOTTOM_LEFT = placeholder("Mechanisms.SHOOTER_BOTTOM_LEFT", 20);
+    public static final int SHOOTER_BOTTOM_RIGHT = placeholder("Mechanisms.SHOOTER_BOTTOM_RIGHT", 21);
+    public static final int SHOOTER_TOP_LEFT = placeholder("Mechanisms.SHOOTER_TOP_LEFT", 22);
+    public static final int SHOOTER_TOP_RIGHT = placeholder("Mechanisms.SHOOTER_TOP_RIGHT", 23);
 
-    /** The hopper's fill sensor. 581 put it on the rio bus (comp) or the CANivore (practice). */
-    public static final int HOPPER_CANRANGE = placeholder("Mechanisms.HOPPER_CANRANGE", 27);
+    /**
+     * The hopper's fill sensor - what replaces 581's beam-break. 581 put theirs on the rio bus
+     * (comp) or the CANivore (practice); this one is on {@link Constants#SENSOR_BUS}.
+     *
+     * <p>Not on the tracking sheet - that sheet tracks motors - so this id is ours to pick, and
+     * it is picked clear of every motor number on the robot. 27 would have been legal (it is on
+     * another bus, and each bus is its own id space) but 27 is also "Num Floor" on the sheet,
+     * and two things called 27 on one robot is a person's mistake waiting to happen at a bench.
+     */
+    public static final int HOPPER_CANRANGE = placeholder("Mechanisms.HOPPER_CANRANGE", 43);
   }
 
   /**
