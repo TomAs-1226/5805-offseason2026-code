@@ -208,6 +208,14 @@ public final class AutoRoutines {
      * {@code FIELD_WIDTH_M - y}, {@code deg + 180}) so {@link AllianceFlipUtil#flip(Pose2d)} - the
      * inverse of the same transform - reconstructs 581's exact number when this routine runs on Red.
      */
+    /**
+     * 581's two auto shooting spots (LEFT_SHOOT, RIGHT_SHOOT), blue frame: about 2.2 m from the hub, clear of the
+     * trench and the bump. Where the driver's go-shoot button takes the robot.
+     */
+    public static List<Pose2d> shootingSpotsBlue() {
+        return List.of(LEFT_SHOOT, RIGHT_SHOOT);
+    }
+
     private static Pose2d bluePose(double redX, double redY, double redDeg) {
         double blueX = FIELD_LENGTH_M - redX;
         double blueY = FIELD_WIDTH_M - redY;

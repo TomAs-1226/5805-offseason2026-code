@@ -28,6 +28,8 @@ final class NumbersTunables {
   static final String DEADBAND = DRIVER + "Deadband";
   /** The DriverProfile's cap on the translation sticks, a fraction of top speed. */
   static final String SPEED_CAP = DRIVER + "SpeedCap";
+  /** The turn stick's own deadband: a DualSense's right stick rests above the translation one. */
+  static final String TURN_DEADBAND = DRIVER + "TurnDeadband";
   /** Not declared - a string. See the class comment. */
   static final String CURVE = DRIVER + "Curve";
 
@@ -45,7 +47,8 @@ final class NumbersTunables {
     SAFETY_TRIP("SafetyTrip", "Buzz both pads when the safety watchdog trips"),
     DRIVE_HANDOFF("DriveHandoff", "Buzz both pads when the operator takes or gives back the drive"),
     GOVERNOR("Governor", "Buzz the operator when the driver's speed limit changes"),
-    AUTO_WINNER_UNKNOWN("AutoWinnerUnknown", "Buzz the operator when teleop starts and nobody knows who won auto");
+    AUTO_WINNER_UNKNOWN("AutoWinnerUnknown", "Buzz the operator when teleop starts and nobody knows who won auto"),
+    GO_SHOOT_REFUSED("GoShootRefused", "Buzz the driver when go shoot is refused: the pose is not trusted");
 
     private final String leaf;
     private final String label;
@@ -93,6 +96,7 @@ final class NumbersTunables {
 
     String feel = "Driver feel";
     t.add(Tunable.number(DEADBAND, "Stick deadband", feel, 0.0, 0.3, 0.005, null));
+    t.add(Tunable.number(TURN_DEADBAND, "Turn stick deadband", feel, 0.0, 0.4, 0.005, null));
     t.add(Tunable.number(SPEED_CAP, "Speed cap (driving sticks)", feel, 0.2, 1.0, 0.05, null));
 
     String rumble = "Rumble";

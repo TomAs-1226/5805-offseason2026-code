@@ -10,24 +10,24 @@ robot yet.
    e-stops on the space bar even when its window is not focused.
 2. **When anything is in doubt, run "Shoot and leave".** It shoots the preload and drives out. It uses
    only the aim and one drive leg.
-3. **The map below assumes an Xbox-layout pad.** A DualSense on the 2027 Driver Station has been
-   measured on Catalyst X1 to deliver no triggers, and its system buttons sit on different indexes. The
-   driver could then neither intake nor shoot. Numbers' pads have **not been measured**: do that before
-   the event, on the pads and laptop that will be used (BRING_UP step 12 only says to check them; this
-   repo has no press-test tool, so it must be measured by hand on the Driver Station's USB page).
+3. **Both pads are PS5 DualSenses.** The map follows the layout Catalyst X1 measured for a DualSense on
+   the 2027 Driver Station. **L2 and R2 never reached the robot there**, so nothing a match needs is on
+   them. Before the event, press every button on the Driver Station's USB page with the pads and laptop
+   that will be used, and check each against this card.
 
 ## Driver pad
 
 | Input | Does |
 |---|---|
 | Left stick | Drive, field-centric |
-| Right stick | Turn. The aim takes over the turning while the robot shoots |
-| Left trigger | Shoot: scores in our zone, feeds anywhere else |
-| Right trigger (hold) | Intake |
-| Left bumper (hold) | Eject |
-| B | Stop shooting or feeding |
-| X (hold) | X-brake |
-| Right bumper (hold) | Overdrive: full speed, the drive gets the current. Not while shooting |
+| Right stick | Turn. The aim takes over the turning while the robot shoots; the bump assist squares it to a bump |
+| L1 | Shoot: scores in our zone, feeds anywhere else |
+| R1 (hold) | Intake |
+| Circle (hold) | Eject |
+| Cross | Stop shooting or feeding |
+| Triangle (hold) | Go shoot: drives to the nearer shooting spot, shoots, stops. Let go, or push a stick hard, to cancel |
+| Square (hold) | X-brake |
+| R2 (hold) | Overdrive, only if the Driver Station delivers R2. Not while shooting |
 
 While the robot shoots, the aim turns it and the left stick still translates, at most 1.5 m/s scoring
 and 4.0 m/s feeding.
@@ -36,17 +36,17 @@ and 4.0 m/s feeding.
 
 | Input | Does |
 |---|---|
-| Start | Take the drive / give it back. The driver's intake, eject and shoot keep working |
-| Back | Driver speed limit: 100%, 70%, 45%, then round again |
-| A | We won auto |
-| B | We lost auto |
+| Options | Take the drive / give it back. The driver's intake, eject and shoot keep working |
+| Create | Driver speed limit: 100%, 70%, 45%, then round again |
+| Cross | We won auto |
+| Circle | We lost auto |
 | D-pad up | Forward is where the robot faces now (reset heading) |
-| Right bumper | Force a shot. Skips every safety check |
-| Y | Unjam |
-| X | Home the hood and the deploy |
-| Left bumper (hold) | The intake gets the current |
+| R1 | Force a shot. Skips every safety check |
+| Triangle | Unjam |
+| Square | Home the hood and the deploy |
+| L1 (hold) | The intake gets the current |
 
-A and B count only when the field has not said who won auto. Once the field has said, they are ignored.
+Cross and Circle count only when the field has not said who won auto. Once the field has said, they are ignored.
 The speed limit never slows the operator.
 
 ## Rumble
@@ -56,12 +56,13 @@ of them (0 to 1).
 
 | Feel | Pad | Means |
 |---|---|---|
-| Triple tap | Both | The drive was handed over or handed back (operator Start) |
+| Triple tap | Both | The drive was handed over or handed back (operator Options) |
 | 1, 2 or 3 buzzes | Operator | Driver speed limit is now 100%, 70% or 45% |
-| Long, about a second into teleop | Operator | Nobody knows who won auto. Press A or B |
+| Long, about a second into teleop | Operator | Nobody knows who won auto. Press Cross (won) or Circle (lost) |
 | Double tap | Driver | The robot is shooting |
 | Short | Operator | The hopper reads full |
 | Long | Driver | Tip risk is high; or the drive guard is holding the drivetrain (heard once, at the start) |
+| Double tap, on pressing Triangle | Driver | Go shoot refused: the pose is not TRUSTED. Drive there yourself |
 | Long | Both | A brownout is predicted; or the safety watchdog tripped |
 
 Nothing buzzes for "moving too fast" or "near trench": read the screen for those.
@@ -101,9 +102,12 @@ DEPLOY STOWED, FEED PATH BLOCKED, POSE LOST.
 
 - **`Numbers/DriveOwner`**: who holds the sticks now. DRIVER, DRIVER_AIMED (the aim is turning),
   OPERATOR, OPERATOR_AIMED, or AUTO.
-- **`HubActivity/WinnerSource`**: who told the robot the auto result. FMS, OPERATOR (A or B pressed),
+- **`HubActivity/WinnerSource`**: who told the robot the auto result. FMS, OPERATOR (Cross or Circle pressed),
   or UNKNOWN. When UNKNOWN the hub gate stays open. `SIM_DEFAULT` appears only in simulation.
 - **`HubActivity/WonAuto`**: WON, LOST or `?`.
+- **`Numbers/Assist`**: which assist steers: NONE, TRENCH, BUMP or GO_SHOOT.
+- **`Numbers/Shots/ThisMatch`**: roughly how many balls were fired this match (counted at the tower
+  sensor; two balls pressed together count as one, so it reads low). Resets when auto starts.
 - **`Numbers/Auto/PoseFrom`**: where an auto took its starting pose. VISION (vision's pose stood),
   START POSE (the routine's own), or NOTHING (with the reason).
 
@@ -119,14 +123,18 @@ each time the robot boots**, so a change made on a dashboard does not survive a 
 | `UseHubState` | on | The hub schedule is ignored |
 | `ResetPoseForAuto` | on | An auto never resets the pose to its start pose |
 | `PitFunctionality` | off | **Must be OFF on the field.** On, the hub gate is always open and the fallback shot ignores the pose and the robot's motion; it is for bench testing |
+| `UseBumpAssist` | on | 581's bump assist is off. On: driving at a bump (faster than 0.5 m/s, within 22.5 degrees), the heading snaps square to it and the driver keeps the speed. It does not slow down; 581 crosses fast on purpose |
+| `UseTrenchAssist` | on | Driving at a trench (faster than 0.75 m/s, within 30 degrees), the robot is no longer steered onto its centre line. The driver keeps the speed and the turn either way |
+| `UseGoShoot` | on | Triangle does nothing |
 
-`UseBumpAssist` (on by default) caps the drive at 1.5 m/s while the robot is tilted more than 6 degrees
-from its own level, until it has been level for 0.3 s. It works in teleop only, and it learns "level" while
-the robot is disabled, so disable the robot on flat carpet, not on a bump. Turn it off if the robot slows for
-no reason: `/Catalyst/Numbers/Bump/Capped` and `/Catalyst/Numbers/Bump/TiltDeg` show why.
+Both assists need the pose at least HEALTHY, act only in teleop, and give way to the aim while it shoots.
 
 There are other switches (`UseCANRange`, `UseTowerSensor`, `DefaultWonAuto`, `UseTeleopTimer`); leave them
 at their defaults.
+
+Live tunable: `/Catalyst/Numbers/Driver/TurnDeadband` (default 0.20). A DualSense's right stick rests at
+0.1 to 0.2, and above this the robot would turn slowly with nobody touching it. Lower it if the driver's pad
+rests near zero.
 
 Live tunable: `/Catalyst/Numbers/Shot/SteadyThresholdMps2` (default 3.43, which is 0.35 g). The robot
 will not shoot while its averaged acceleration is above it. Raise it if ROBOT BUMPED blocks shots too

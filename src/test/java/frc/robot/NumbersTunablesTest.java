@@ -22,6 +22,7 @@ class NumbersTunablesTest {
   private static Map<String, Double> bootDefaults() {
     Map<String, Double> d = new HashMap<>();
     d.put(NumbersTunables.DEADBAND, Constants.Driving.DEADBAND);
+    d.put(NumbersTunables.TURN_DEADBAND, Constants.Driving.TURN_DEADBAND);
     d.put(NumbersTunables.SPEED_CAP, Constants.Driving.MAX_SPEED);
     d.put(NumbersTunables.RUMBLE_STRENGTH, 1.0);
     d.put(NumbersTunables.FIND_MOTOR_ID, (double) Numbers.FIND_MOTOR_ID_DEFAULT);
@@ -96,19 +97,25 @@ class NumbersTunablesTest {
   }
 
   @Test
-  void theControlsAre581sTwoPadsListedOnce() {
+  void theControlsAreTwoDualSensesListedOnce() {
     List<Control> bindings = NumbersControls.bindings();
     Set<String> seen = new HashSet<>();
     for (Control c : bindings) {
       assertTrue(seen.add(c.controller() + "/" + c.control()), "listed twice: " + c.control());
-      assertFalse(c.combo(), "581's bindings have no chords");
+      assertFalse(c.combo(), "no chords");
     }
-    assertTrue(seen.contains("Driver/Right trigger"));
-    assertTrue(seen.contains("Driver/Left trigger"));
-    assertTrue(seen.contains("Operator/Y"));
-    assertTrue(seen.contains("Operator/X"));
-    assertTrue(seen.contains("Driver/Right bumper"), "overdrive");
-    assertTrue(seen.contains("Operator/Left bumper"), "581's intake priority");
+    assertTrue(seen.contains("Driver/L1"), "shoot");
+    assertTrue(seen.contains("Driver/R1"), "intake");
+    assertTrue(seen.contains("Driver/Triangle"), "go shoot");
+    assertTrue(seen.contains("Operator/Options"), "take the drive");
+    assertTrue(seen.contains("Operator/Triangle"), "unjam");
+    assertTrue(seen.contains("Operator/L1"), "581's intake priority");
+    for (Control c : bindings) {
+      // L2/R2 never reached the robot on the alpha-6 Driver Station: only overdrive may sit there.
+      if (c.control().equals("L2") || c.control().equals("R2")) {
+        assertTrue(c.action().startsWith("Overdrive"), "a match needs nothing on L2/R2: " + c.action());
+      }
+    }
     Object parsed = MiniJson.read(NumbersControls.manifest());
     assertEquals(bindings.size(), ((List<?>) parsed).size());
   }

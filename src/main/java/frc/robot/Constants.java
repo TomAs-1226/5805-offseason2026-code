@@ -392,6 +392,18 @@ public final class Constants {
     /** No cap: the driver gets the whole robot. */
     public static final double MAX_SPEED = 1.0;
     public static final DriverProfile.Curve DEFAULT_CURVE = DriverProfile.Curve.LINEAR;
+    /**
+     * The turn stick's own deadband. A DualSense's right stick rests at 0.1-0.2 (Catalyst X1, measured),
+     * above {@link #DEADBAND}, which would turn the robot with nobody touching it. Live under
+     * Driver/TurnDeadband; lower it if this pad rests closer to zero.
+     */
+    public static final double TURN_DEADBAND = 0.20;
+    /** A stick pushed past this, above any pad's rest drift, cancels an assist or go shoot. */
+    public static final double TAKEOVER_STICK = 0.35;
+    /** Go shoot's driveToPose: gain, arrival tolerance and a give-up time. */
+    public static final double GO_SHOOT_KP = 3.0;
+    public static final double GO_SHOOT_TOLERANCE_M = 0.10;
+    public static final double GO_SHOOT_TIMEOUT_S = 4.0;
   }
 
   // ------------------------------------------------------------------ the registry

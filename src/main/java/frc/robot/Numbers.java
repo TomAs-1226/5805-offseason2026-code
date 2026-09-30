@@ -51,8 +51,9 @@ import frc.robot.aiming.ShotAim;
 import frc.robot.autos.AutoRoutines;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
-import frc.robot.drive.BumpGate;
+import frc.robot.drive.AssistDrive;
 import frc.robot.drive.DriveOwner;
+import frc.robot.drive.FieldAssist;
 import frc.robot.drive.Overdrive;
 import frc.robot.feeder.Feeder;
 import frc.robot.field.RebuiltFieldAnswers;
@@ -69,6 +70,7 @@ import frc.robot.power.PowerManager;
 import frc.robot.power.SupplyLimits;
 import frc.robot.shooter.Shooter;
 import frc.robot.shooter.ShooterConfig;
+import frc.robot.shooter.ShotCounter;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -79,7 +81,7 @@ import org.wpilib.command3.Command;
 import org.wpilib.command3.Coroutine;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
-import org.wpilib.command3.button.CommandNiDsXboxController;
+import org.wpilib.command3.button.CommandGamepad;
 import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.framework.RobotBase;
@@ -180,8 +182,16 @@ public final class Numbers {
   private volatile boolean overdriveHeld;
   /** Who drives: the driver, or the operator who has taken the drive; and the driver's governor. */
   final DriveOwner driveOwner = new DriveOwner();
-  /** Slows the drivetrain while the robot is tilted on a bump (UseBumpAssist). */
-  private final BumpGate bump = new BumpGate();
+  /** The trench and bump assists' requests to Phoenix, and which one steers this loop. */
+  private final AssistDrive assistDrive = new AssistDrive();
+  private volatile FieldAssist.Mode assistMode = FieldAssist.Mode.NONE;
+  /** Go shoot: armed while the button is held with a trusted pose, running while it drives or shoots. */
+  private volatile boolean goShootArmed;
+  private volatile boolean goShootRunning;
+  /** Roughly how many balls have gone into the shooter this match. */
+  private final ShotCounter shots = new ShotCounter();
+  private final DoubleEntry turnDeadband = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.TURN_DEADBAND).getEntry(Constants.Driving.TURN_DEADBAND);
   /** How far the pose can be trusted; answers RobotManager's two localization questions. */
   public final LocalizationStatus localization = new LocalizationStatus(new LocalizationStatus.Config());
   /** 581's hub-tag mode: while scoring, the cameras solve from our hub's tags only. */
@@ -222,8 +232,8 @@ public final class Numbers {
    * reports a different one on the 2027 Driver Station (Catalyst X1 measured it), so check every
    * binding on the Driver Station's USB page before driving - docs/BRING_UP.md.
    */
-  final CommandNiDsXboxController driver = new CommandNiDsXboxController(Constants.Controllers.DRIVER);
-  final CommandNiDsXboxController operator = new CommandNiDsXboxController(Constants.Controllers.OPERATOR);
+  final CommandGamepad driver = new CommandGamepad(Constants.Controllers.DRIVER);
+  final CommandGamepad operator = new CommandGamepad(Constants.Controllers.OPERATOR);
 
   /**
    * Driver feel, through Catalyst's DriverProfile: the translation sticks' deadband, response curve
@@ -274,6 +284,7 @@ public final class Numbers {
     aimMaxRate.set(NumbersTunables.AIM_MAX_RATE_DEFAULT);
     aimExit.set(ShotAim.EXIT_BEHIND_M);
     aimTurns.set(true);
+    turnDeadband.set(Constants.Driving.TURN_DEADBAND);
 
     // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
     // Catalyst motor - adds itself to it (Console's Park view reads it).
@@ -457,6 +468,8 @@ public final class Numbers {
       hubActivity.periodic();
       deploy.periodic();
       updateLocalization();
+      updateAssist();
+      countShots();
       // The aim first: RobotManager's shot gates ask it, and read their tables at its distances.
       updateAim();
       // RobotManager before the hopper, as its contract says: it issues the hopper's score, feed and
@@ -481,13 +494,7 @@ public final class Numbers {
     // driver goes.
     double scale = constraints.speedScale();
     double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
-    // On a bump, whoever drives is held to BumpGate.CAP_MPS until the robot has been level a moment.
-    boolean onBump = bump.update(Timer.getTimestamp(), pigeon.getPitch(), pigeon.getRoll(), RobotState.isEnabled())
-        && frc.robot.config.DSOptions.USE_BUMP_ASSIST.get();
-    double bumpScale = onBump ? bump.speedFactor(drive.getMaxSpeedMPS()) : 1.0;
-    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor() * bumpScale);
-    CatalystLog.log("Numbers/Bump/TiltDeg", bump.tiltDeg());
-    CatalystLog.log("Numbers/Bump/Capped", onBump);
+    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor());
     CatalystLog.log("Numbers/DriveOwner", driveOwner.owner(
         RobotState.isAutonomous() && RobotState.isEnabled(), aiming.shotAim().active()).name());
     CatalystLog.log("Numbers/Driver/Governor", driveOwner.speedFactor());
@@ -554,6 +561,7 @@ public final class Numbers {
   Command autonomous(String name, boolean drives, Supplier<? extends Command> routine) {
     armHomingOnFirstEnable();
     hubActivity.autonomousInit();
+    shots.reset();
     seedAutoStart(name);
     return drives ? guarded(name, DriveGuard.Use.DRIVE, routine) : routine.get();
   }
@@ -608,12 +616,28 @@ public final class Numbers {
     return drive.advancedDrive(
         () -> profile.apply(-sticks().getLeftY()),
         () -> profile.apply(-sticks().getLeftX()),
-        () -> MathUtil.applyDeadband(-sticks().getRightX(), profile.deadband()),
+        this::turnStick,
         0.0);
   }
 
+  /**
+   * The turn stick, deadbanded on its own: a DualSense's right stick rests at 0.1-0.2 (Catalyst X1,
+   * measured), above the translation deadband, and would turn the robot slowly with nobody touching it.
+   */
+  private double turnStick() {
+    double deadband = NumbersTunables.knob(turnDeadband.get(Constants.Driving.TURN_DEADBAND), 0.0, 0.4,
+        Constants.Driving.TURN_DEADBAND);
+    return MathUtil.applyDeadband(-sticks().getRightX(), deadband);
+  }
+
+  /** A stick pushed hard enough to mean it: above any pad's rest drift. It cancels an assist. */
+  private boolean stickPushed() {
+    return Math.hypot(sticks().getLeftX(), sticks().getLeftY()) > Constants.Driving.TAKEOVER_STICK
+        || Math.abs(sticks().getRightX()) > Constants.Driving.TAKEOVER_STICK;
+  }
+
   /** Whose sticks drive: the operator's once they have taken the drive, else the driver's. */
-  private CommandNiDsXboxController sticks() {
+  private CommandGamepad sticks() {
     return driveOwner.operatorHasDrive() ? operator : driver;
   }
 
@@ -630,11 +654,117 @@ public final class Numbers {
             drive.driveFieldCentric(
                 profile.apply(-sticks().getLeftY()) * speed,
                 profile.apply(-sticks().getLeftX()) * speed,
-                MathUtil.applyDeadband(-sticks().getRightX(), profile.deadband())
-                    * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
+                turnStick() * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
           }
         })
         .withName("Aimed drive");
+  }
+
+  /**
+   * The trench and bump assists (FieldAssist), while one applies: the driver's velocity bent onto the
+   * trench's centre line, or the heading held square to the bump. A loop neither applies, the sticks
+   * drive as they always do.
+   */
+  CatalystCommand assistedTeleopDrive() {
+    return drive.run(() -> {
+          Pose2d pose = drive.getPose();
+          double[] v = driverFieldVelocity();
+          switch (assistMode) {
+            case TRENCH -> {
+              double[] bent = FieldAssist.trenchVelocity(pose.getX(), pose.getY(), v[0], v[1]);
+              assistDrive.trench(drivetrain, bent[0], bent[1],
+                  turnStick() * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
+            }
+            case BUMP -> assistDrive.bump(drivetrain, v[0], v[1],
+                FieldAssist.bumpHeading(pose.getRotation().getRadians()), aimKpValue(), aimMaxRateValue());
+            default -> {
+              double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
+              drive.driveFieldCentric(
+                  profile.apply(-sticks().getLeftY()) * speed,
+                  profile.apply(-sticks().getLeftX()) * speed,
+                  turnStick() * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
+            }
+          }
+        })
+        .withName("Assisted drive");
+  }
+
+  /**
+   * Go shoot: to the nearer of 581's two auto shooting spots with driveToPose, then an aimed shot for
+   * 581's window, then idle. It ends early on a stick pushed hard, the button let go, or the pose
+   * dropping below HEALTHY; a shot already started keeps going under the driver's sticks, as the shoot
+   * button's does, until B-on-the-pad (Cross) stops it.
+   */
+  CatalystCommand goShoot() {
+    Pose2d[] target = new Pose2d[1];
+    return Commands.sequence(
+            drive.driveToPose(() -> target[0], Constants.Driving.GO_SHOOT_KP, Constants.Driving.GO_SHOOT_TOLERANCE_M)
+                .withTimeout(Constants.Driving.GO_SHOOT_TIMEOUT_S),
+            Commands.runOnce(robotManager::prepareScoreRequest),
+            aimedShot(2.0, 3.25),
+            Commands.runOnce(robotManager::idleRequest))
+        .beforeStarting(() -> {
+          target[0] = nearestShootingSpot();
+          goShootRunning = true;
+          CatalystLog.log("Numbers/GoShoot/Target", new double[] {target[0].getX(), target[0].getY(), target[0].getRotation().getDegrees()});
+        })
+        .untilTrue(() -> stickPushed() || !localization.healthy())
+        .finallyDo(() -> {
+          goShootRunning = false;
+          goShootArmed = false;
+        })
+        .withName("Go shoot");
+  }
+
+  /** The nearer of 581's two auto shooting spots, on our alliance. */
+  private Pose2d nearestShootingSpot() {
+    Pose2d here = drive.getPose();
+    Pose2d best = null;
+    for (Pose2d blue : AutoRoutines.shootingSpotsBlue()) {
+      Pose2d spot = red() ? AllianceFlipUtil.flip(blue) : blue;
+      if (best == null || here.getTranslation().getDistance(spot.getTranslation())
+          < here.getTranslation().getDistance(best.getTranslation())) {
+        best = spot;
+      }
+    }
+    return best;
+  }
+
+  private double aimKpValue() {
+    return NumbersTunables.knob(aimKp.get(NumbersTunables.AIM_KP_DEFAULT), 0.0, 15.0, NumbersTunables.AIM_KP_DEFAULT);
+  }
+
+  private double aimMaxRateValue() {
+    return NumbersTunables.knob(aimMaxRate.get(NumbersTunables.AIM_MAX_RATE_DEFAULT), 0.5, 10.0,
+        NumbersTunables.AIM_MAX_RATE_DEFAULT);
+  }
+
+  /**
+   * Which field assist steers this loop: in teleop, with the pose at least HEALTHY (581 asks the same),
+   * while neither the aim nor go shoot has the drivetrain.
+   */
+  private void updateAssist() {
+    FieldAssist.Mode mode = FieldAssist.Mode.NONE;
+    if (RobotState.isTeleop() && RobotState.isEnabled() && !aiming.shotAim().active() && !goShootRunning
+        && localization.healthy()) {
+      Pose2d pose = drive.getPose();
+      double[] v = driverFieldVelocity();
+      mode = FieldAssist.choose(pose.getX(), pose.getY(), v[0], v[1],
+          frc.robot.config.DSOptions.USE_TRENCH_ASSIST.get(), frc.robot.config.DSOptions.USE_BUMP_ASSIST.get());
+    }
+    assistMode = mode;
+    CatalystLog.log("Numbers/Assist", goShootRunning ? "GO_SHOOT" : mode.name());
+  }
+
+  /** The shot counter, from the tower sensor, while RobotManager shoots. */
+  private void countShots() {
+    RobotManagerState state = robotManager.getState();
+    boolean shooting = state == RobotManagerState.SCORE || state == RobotManagerState.FEED
+        || state == RobotManagerState.FALLBACK_SCORE || state == RobotManagerState.FALLBACK_FEED
+        || state == RobotManagerState.FORCE_SCORE;
+    boolean ballPresent = frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get();
+    shots.update(ballPresent, shooting);
+    CatalystLog.log("Numbers/Shots/ThisMatch", (double) shots.shots());
   }
 
   /**
@@ -837,26 +967,46 @@ public final class Numbers {
    *     commands the steer motors
    */
   void bindControls(boolean driving) {
-    // Reset heading is the operator's now: vision sets the heading from the tags before the match,
-    // and a new driver pressing it by accident on Red used to reverse the robot.
-    operator.povUp().onTrue(drive.resetHeading());
+    // Both pads are PS5 DualSenses. On the 2027 Driver Station they report the SDL gamepad layout
+    // CommandGamepad names (Cross = south face, Circle = east, Square = west, Triangle = north, Create =
+    // back, Options = start, L1/R1 = bumpers, the D-pad as buttons 11-14), measured on Catalyst X1.
+    // L2 and R2 never reached the robot on the alpha-6 Driver Station, so nothing a match needs is on
+    // them. docs/DRIVE_TEAM.md is the card.
+    //
+    // Reset heading is the operator's: vision sets the heading from the tags before the match, and a
+    // new driver pressing it by accident on Red used to reverse the robot.
+    operator.dpadUp().onTrue(drive.resetHeading());
     if (driving) {
-      // Catalyst 2.x's xBrake() holds for as long as it runs; 1.x's ended after one loop, which is
-      // why this was drive.run(drive::setBrake) before.
-      driver.x().whileTrue(drive.xBrake());
+      // Square: X-brake while held.
+      driver.westFace().whileTrue(drive.xBrake());
       // While RobotManager scores or feeds, the aim turns the robot. Aim/Turns off gives the turn back
-      // to the driver; the shot still waits for the heading.
-      new Trigger(() -> aiming.shotAim().active() && aimTurns.get(true)).whileTrue(aimedTeleopDrive());
-      // Overdrive, held (see Overdrive): Console shows it the way the Model S Plaid does.
-      driver.rightBumper()
+      // to the driver; the shot still waits for the heading. Go shoot aims through its own shot.
+      new Trigger(() -> aiming.shotAim().active() && aimTurns.get(true) && !goShootRunning)
+          .whileTrue(aimedTeleopDrive());
+      // The trench and bump assists, while one applies (updateAssist).
+      new Trigger(() -> assistMode != FieldAssist.Mode.NONE).whileTrue(assistedTeleopDrive());
+      // Triangle, held: go shoot - only with a pose good enough to score from; otherwise a "no" buzz.
+      driver.northFace()
+          .onTrue(runOnceIgnoringDisable(() -> {
+            goShootArmed = frc.robot.config.DSOptions.USE_GO_SHOOT.get() && localization.trustworthy();
+            if (!goShootArmed) {
+              buzz(Rumble.GO_SHOOT_REFUSED, RumbleEvents.Pattern.DOUBLE_TAP, RumbleEvents.Channel.DRIVER);
+            }
+          }))
+          .onFalse(runOnceIgnoringDisable(() -> goShootArmed = false));
+      new Trigger(() -> goShootArmed).whileTrue(goShoot());
+      // Overdrive, held on R2 (see Overdrive) - if the Driver Station delivers R2 at all; nothing
+      // else depends on it.
+      driver.rightTrigger(0.3)
           .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
           .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
       // The operator takes the drive, or gives it back; the driver's mechanism buttons keep working.
+      // Options: the operator takes the drive, or gives it back.
       operator.start().onTrue(runOnceIgnoringDisable(() -> {
         driveOwner.toggleOperator();
         buzz(Rumble.DRIVE_HANDOFF, RumbleEvents.Pattern.TRIPLE_TAP, RumbleEvents.Channel.BOTH);
       }));
-      // The driver's governor: full, 70%, 45%, and round again - one, two, three buzzes.
+      // Create: the driver's governor - full, 70%, 45%, and round again; one, two, three buzzes.
       operator.back().onTrue(runOnceIgnoringDisable(() -> {
         driveOwner.cycleGovernor();
         buzz(Rumble.GOVERNOR, switch (driveOwner.governorStep()) {
@@ -866,32 +1016,34 @@ public final class Numbers {
         }, RumbleEvents.Channel.OPERATOR);
       }));
     }
-    // 581's operator left bumper: the intake gets the current while held (PRIORITIZE_INTAKE).
+    // Operator L1: the intake gets the current while held (581's PRIORITIZE_INTAKE).
     operator.leftBumper()
         .onTrue(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(false)));
 
-    driver
-        .rightTrigger(0.3)
+    // Driver R1: intake while held.
+    driver.rightBumper()
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(false)));
-    driver
-        .leftBumper()
+    // Driver Circle: eject while held.
+    driver.eastFace()
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
 
-    // One shoot button: scores in our zone, feeds anywhere else, and RobotManager picks the FALLBACK
-    // pipeline itself when the pose cannot be trusted.
-    driver.leftTrigger(0.3).onTrue(runOnceIgnoringDisable(robotManager::prepareScoreOrFeedRequest));
-    driver.b().onTrue(runOnceIgnoringDisable(robotManager::idleRequest));
-    // The force shot bypasses every interlock, so it is the operator's, not a new driver's.
+    // Driver L1: the one shoot button - scores in our zone, feeds anywhere else, and RobotManager
+    // picks the FALLBACK pipeline itself when the pose cannot be trusted.
+    driver.leftBumper().onTrue(runOnceIgnoringDisable(robotManager::prepareScoreOrFeedRequest));
+    // Driver Cross: stop shooting or feeding.
+    driver.southFace().onTrue(runOnceIgnoringDisable(robotManager::idleRequest));
+    // Operator R1: the force shot bypasses every interlock, so it is the operator's.
     operator.rightBumper().onTrue(runOnceIgnoringDisable(robotManager::forceShootRequest));
-    // Who won auto, when the FMS message has not arrived: the drive coach can see which hub lit.
-    operator.a().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(true)));
-    operator.b().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(false)));
+    // Operator Cross / Circle: we won / lost auto, when the FMS message has not arrived.
+    operator.southFace().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(true)));
+    operator.eastFace().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(false)));
 
-    operator.y().onTrue(runOnceIgnoringDisable(robotManager::unjamRequest));
-    operator.x().onTrue(runOnceIgnoringDisable(this::armHoming));
+    // Operator Triangle: unjam. Operator Square: home the hood and the deploy.
+    operator.northFace().onTrue(runOnceIgnoringDisable(robotManager::unjamRequest));
+    operator.westFace().onTrue(runOnceIgnoringDisable(this::armHoming));
 
     // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.
     buzzOn(new Trigger(() -> robotManager.getState() == frc.robot.managers.RobotManagerState.SCORE),

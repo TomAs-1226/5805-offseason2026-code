@@ -10,30 +10,46 @@ Landed (all on the `systemcore` branch; `docs/DRIVE_TEAM.md` is the drive-team c
   pushed. Numbers builds against it.
 - **A2.1a, A2.1b, A2.1c:** RobotManager's localization questions and the shot-steadiness gate
   (10-loop Pigeon average under 0.35 g, tunable) are answered for real.
-- **A2.2 / B2:** the hub schedule reads the FMS game data, then the operator's A / B, then "unknown",
-  which leaves the hub gate open. `DefaultWonAuto` is simulation-only.
+- **A2.2 / B2:** the hub schedule reads the FMS game data, then the operator's won/lost buttons, then
+  "unknown", which leaves the hub gate open. `DefaultWonAuto` is simulation-only.
+- **A2.3:** both pads are PS5 DualSenses, bound through `CommandGamepad` (the layout X1 measured).
+  `CommandNiDsXboxController` read the right stick from axis 4, which a DualSense does not have on the
+  2027 Driver Station: the driver could not have turned. Nothing is on L2/R2 except overdrive. The turn
+  stick has its own deadband (0.20) for the DualSense's rest drift.
 - **A2.7 / B4.3:** Physics Core's speed scale is published and no longer reaches the sticks.
-- **A2.8, partly:** the driver has one shoot button (B3.1). The feed warm-up is **not** done.
+- **A2.8, partly:** the driver has one shoot button (B3.1).
 - **B1:** `LocalizationStatus`, hub-tag mode, vision standard deviations, `UseTagLimelights` as a real
   pit switch, and the robot-side rejection of an unplaceable field-centre fix.
-- **B2, B3.1, B3.2, B3.4:** as above; `RobotManager/BlockedBy` is published. The driver-only rumble for
-  "moving too fast" and "near trench" is not built.
-- **B4.1 / B4.2:** `DriveOwner`, operator takeover and the driver governor. The `ASSIST` owner is not
-  built.
-- **B6:** rebound as in `NumbersControls` and `DRIVE_TEAM.md`. They differ from the B6 table below in
-  two places: we won / we lost auto are operator A / B (not the D-pad), and the force shot is operator
-  right bumper (not A). "Go shoot" (driver Y) does not exist.
+- **B3.1, B3.2, B3.4, B3.5:** one shoot button, `RobotManager/BlockedBy`, the steadiness gate, and an
+  approximate shot count (`Numbers/Shots/ThisMatch`).
+- **B4.1 / B4.2:** `DriveOwner`, operator takeover and the driver governor.
+- **B4.4 / B4.5, changed to 581's way:** `FieldAssist`. Driving at a bump, the heading snaps square
+  to it and the driver keeps the speed (581's comp bot does this; it does not slow down, and its autos
+  cross at 4 m/s). Driving at a trench, the direction is bent onto the trench's centre line (581's
+  `getTrenchAssistSpeeds`, which their comp bot has but never calls). Both need the pose HEALTHY and
+  are pit switches. The earlier plan of a speed cap on the bump was dropped: it could stall the robot
+  on the bump.
+- **B5:** go shoot (driver Triangle, held): to the nearer of 581's two auto shooting spots, an aimed
+  shot, idle. Refused with a buzz unless the pose is TRUSTED.
+- **B6:** rebound as in `NumbersControls` and `DRIVE_TEAM.md`.
 - **B7:** an auto starts from vision's pose when it is at least HEALTHY, otherwise from its start pose
   (`ResetPoseForAuto`); `Numbers/Auto/PoseFrom` says which. "Shoot and leave" exists.
+
+Deliberately not built:
+- **B3.3 feed warm-up.** 581 has none. Spinning up to feeding speed whenever the hopper is full outside
+  our zone would fight the driver heading home to score, where the scoring warm-up already starts on
+  its own.
+- **Driver rumble for "moving too fast" / "near trench":** the screen says it; more buzzes than the
+  drive team can learn in a week is worse than fewer.
+- **The bump gate in autos:** Catalyst's `driveToPose` does not read the speed multiplier, and 581's
+  autos do the opposite (they cross fast).
 
 Still open:
 - **A1.3, A1.4:** the library has neither the tag filter nor the unplaceable-pose reject; both were done
   robot-side instead.
-- **B4.4** trench assist. **B4.5** bump gate: landed for teleop only (autos drive through driveToPose, which ignores the speed multiplier). **B5** go-shoot.
-- **B3.3** feed warm-up. **B3.5** shot counting.
-- Everything that needs the robot: the pad press test (A2.3), camera IPs, mounts and field maps, all
-  the placeholders (A2.5), the C1 taped-spot test and the C2 hand-push test.
-- Catalyst Console does not show the new NetworkTables keys yet.
+- Everything that needs the robot: the pad press test, camera IPs, mounts and field maps, all the
+  placeholders (A2.5), the C1 taped-spot test and the C2 hand-push test, and a first careful run of
+  each assist and of go shoot.
 
 **The situation.** The new driver is inexperienced. Thomas wants the robot to do most of the work, and
 wants to be able to take the drivetrain himself. There is little robot time for testing. Reliability

@@ -227,26 +227,12 @@ temperature appear under `/Catalyst/Health/`.
    a metre a second with every wheel moving. **Read:** `/Catalyst/SystemCheck/Numbers pre-drive/Ready`
    true (Console's pre-match card).
 2. `python tools/preflight.py` says **GO**.
-3. Check the pads on the Driver Station's USB page: the bindings assume an Xbox layout, and a DualSense
-   reports a different one on the 2027 Driver Station (Catalyst X1 measured it). The controls are on
-   `/Catalyst/Controls/.manifest` (Console's Drivers panel):
-
-| Pad | Control | Does |
-|---|---|---|
-| Driver | Left stick / right stick | Drive field-centric / turn |
-| Driver | X (hold) | X-brake |
-| Driver | Right trigger (hold) | Intake |
-| Driver | Left bumper (hold) | Eject |
-| Driver | Left trigger | Shoot: score in our zone, feed anywhere else |
-| Driver | B | Stop shooting |
-| Driver | Right bumper (hold) | Overdrive: full speed, the drive gets the current (not while shooting) |
-| Operator | Start | Take the drive / give it back |
-| Operator | Back | Driver speed limit 100 / 70 / 45% |
-| Operator | A / B | We won / lost auto (when the field has not said) |
-| Operator | D-pad up | Forward is where the robot faces now |
-| Operator | Right bumper | Force a shot |
-| Operator | Y / X | Unjam / home the hood and deploy |
-| Operator | Left bumper (hold) | The intake gets the current |
+3. Check the pads on the Driver Station's USB page. Both are PS5 DualSenses, bound through
+   `CommandGamepad` to the layout Catalyst X1 measured on the 2027 Driver Station; L2 and R2 never
+   reached the robot there, so nothing a match needs is on them. Press every button and check it against
+   the map in `docs/DRIVE_TEAM.md` (also on `/Catalyst/Controls/.manifest`, Console's Drivers panel).
+   With nobody touching the pad, `/Catalyst/Numbers/Driver/TurnDeadband` (0.20) must be above the right
+   stick's rest reading, or the robot turns slowly on its own.
 
 While RobotManager warms up, prepares or takes a shot, **the aim turns the robot** (the shooter faces
 backward, so the back points at the hub) and the left stick still translates, held to 581's shot speed
@@ -257,8 +243,8 @@ tune, on the Console's Tunables page. Catalyst Console shows the aim on its fiel
 blue when a ball fed now would land).
 
 4. **Drive** mode, enabled. **Read:** `/Catalyst/Numbers/DriveGuard/DriveAllowed` true. Physics Core may
-   hold the sticks at 75% until a camera has seeded the pose (`/Catalyst/Numbers/PhysicsAdvice` says
-   why) - that is expected, and it lifts on its own.
+   no longer scales the sticks (its recommendation is published as `/Catalyst/Numbers/SpeedScale`
+   only); `/Catalyst/Numbers/Localization/Level` shows whether a camera has placed the robot.
 
 ## Vision, when the cameras are on
 

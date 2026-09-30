@@ -235,6 +235,115 @@ public final class RebuiltField {
         return TRENCH_ASSIST_ZONES.stream().anyMatch(zone -> zone.contains(robot));
     }
 
+    // ---------------------------------------------------------------- trench midpoints (581 SwerveAssist)
+
+    /** 581: FieldUtil.TRENCH_LENGTH_X, the trench's length along the field. */
+    private static final double TRENCH_LENGTH_X = Units.inchesToMeters(47.0);
+
+    /**
+     * 581: FieldUtil's ALLIANCE_ZONE_TRENCH_MIDPOINTS - each trench's alliance-zone mouth, half a trench from its
+     * centre toward its own alliance wall. SwerveAssist centres the robot on the nearest one's y.
+     */
+    private static final List<Translation2d> ALLIANCE_ZONE_TRENCH_MIDPOINTS =
+            List.of(
+                    new Translation2d(BLUE_TRENCH_BUMP_HUB_X - TRENCH_LENGTH_X / 2.0, BLUE_OUTPOST_TRENCH_CENTER.getY()),
+                    new Translation2d(BLUE_TRENCH_BUMP_HUB_X - TRENCH_LENGTH_X / 2.0, BLUE_DEPOT_TRENCH_CENTER.getY()),
+                    new Translation2d(RED_TRENCH_BUMP_HUB_X + TRENCH_LENGTH_X / 2.0, RED_DEPOT_TRENCH_CENTER.getY()),
+                    new Translation2d(RED_TRENCH_BUMP_HUB_X + TRENCH_LENGTH_X / 2.0, RED_OUTPOST_TRENCH_CENTER.getY()));
+
+    /** 581: FieldUtil's NEUTRAL_ZONE_TRENCH_MIDPOINTS - each trench's neutral-zone mouth. */
+    private static final List<Translation2d> NEUTRAL_ZONE_TRENCH_MIDPOINTS =
+            List.of(
+                    new Translation2d(BLUE_TRENCH_BUMP_HUB_X + TRENCH_LENGTH_X / 2.0, BLUE_OUTPOST_TRENCH_CENTER.getY()),
+                    new Translation2d(BLUE_TRENCH_BUMP_HUB_X + TRENCH_LENGTH_X / 2.0, BLUE_DEPOT_TRENCH_CENTER.getY()),
+                    new Translation2d(RED_TRENCH_BUMP_HUB_X - TRENCH_LENGTH_X / 2.0, RED_DEPOT_TRENCH_CENTER.getY()),
+                    new Translation2d(RED_TRENCH_BUMP_HUB_X - TRENCH_LENGTH_X / 2.0, RED_OUTPOST_TRENCH_CENTER.getY()));
+
+    /** 581: FieldUtil.getClosestAllianceZoneTrenchMidpoint. */
+    public static Translation2d closestAllianceZoneTrenchMidpoint(Translation2d robot) {
+        return robot.nearest(ALLIANCE_ZONE_TRENCH_MIDPOINTS);
+    }
+
+    /** 581: FieldUtil.getClosestNeutralZoneTrenchMidpoint. */
+    public static Translation2d closestNeutralZoneTrenchMidpoint(Translation2d robot) {
+        return robot.nearest(NEUTRAL_ZONE_TRENCH_MIDPOINTS);
+    }
+
+    // ---------------------------------------------------------------- bumps (581 FieldUtil)
+
+    /** 581: FieldUtil.BUMP_LENGTH_X / BUMP_LENGTH_Y. */
+    private static final double BUMP_LENGTH_X = Units.inchesToMeters(44.4);
+
+    private static final double BUMP_LENGTH_Y = Units.inchesToMeters(73.0);
+
+    /** 581: FieldUtil.TRENCH_LENGTH_Y and the 12 in barrier between a trench and its bump. */
+    private static final double TRENCH_LENGTH_Y = Units.inchesToMeters(48.94);
+
+    private static final double TRENCH_BUMP_BARRIER_LENGTH_Y = Units.inchesToMeters(12.0);
+
+    /** 581: FieldUtil.BUMP_CENTER_Y_DISTANCE_FROM_WALL. */
+    private static final double BUMP_CENTER_Y_FROM_WALL =
+            TRENCH_LENGTH_Y + TRENCH_BUMP_BARRIER_LENGTH_Y + BUMP_LENGTH_Y / 2.0;
+
+    /** 581: FieldUtil.BUMP_ASSIST_ZONE_LENGTH_X / _Y: three bumps long, one bump wide. */
+    private static final double BUMP_ASSIST_ZONE_LENGTH_X = BUMP_LENGTH_X * 3.0;
+
+    private static final double BUMP_ASSIST_ZONE_LENGTH_Y = BUMP_LENGTH_Y;
+
+    /** The four bump centres, 581's BLUE_OUTPOST, BLUE_DEPOT, RED_OUTPOST, RED_DEPOT. */
+    private static final Translation2d BLUE_OUTPOST_BUMP_CENTER =
+            new Translation2d(BLUE_TRENCH_BUMP_HUB_X, BUMP_CENTER_Y_FROM_WALL);
+
+    private static final Translation2d BLUE_DEPOT_BUMP_CENTER =
+            new Translation2d(BLUE_TRENCH_BUMP_HUB_X, FIELD_WIDTH_Y - BUMP_CENTER_Y_FROM_WALL);
+
+    private static final Translation2d RED_OUTPOST_BUMP_CENTER =
+            new Translation2d(RED_TRENCH_BUMP_HUB_X, FIELD_WIDTH_Y - BUMP_CENTER_Y_FROM_WALL);
+
+    private static final Translation2d RED_DEPOT_BUMP_CENTER =
+            new Translation2d(RED_TRENCH_BUMP_HUB_X, BUMP_CENTER_Y_FROM_WALL);
+
+    /** 581: FieldUtil.BUMP_ASSIST_ZONES. */
+    private static final List<Rectangle2d> BUMP_ASSIST_ZONES =
+            List.of(
+                    zoneAround(BLUE_OUTPOST_BUMP_CENTER, BUMP_ASSIST_ZONE_LENGTH_X, BUMP_ASSIST_ZONE_LENGTH_Y),
+                    zoneAround(BLUE_DEPOT_BUMP_CENTER, BUMP_ASSIST_ZONE_LENGTH_X, BUMP_ASSIST_ZONE_LENGTH_Y),
+                    zoneAround(RED_OUTPOST_BUMP_CENTER, BUMP_ASSIST_ZONE_LENGTH_X, BUMP_ASSIST_ZONE_LENGTH_Y),
+                    zoneAround(RED_DEPOT_BUMP_CENTER, BUMP_ASSIST_ZONE_LENGTH_X, BUMP_ASSIST_ZONE_LENGTH_Y));
+
+    /**
+     * 581: FieldUtil's HUB_SIDE_BUMP_POINTS and TRENCH_SIDE_BUMP_POINTS - on each bump's x, a sixth of the zone toward
+     * the hub and toward the trench. A robot counts as driving at a bump when its velocity points at one of the two.
+     */
+    private static final List<Translation2d> HUB_SIDE_BUMP_POINTS =
+            List.of(
+                    BLUE_OUTPOST_BUMP_CENTER.plus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)),
+                    BLUE_DEPOT_BUMP_CENTER.minus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)),
+                    RED_DEPOT_BUMP_CENTER.plus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)),
+                    RED_OUTPOST_BUMP_CENTER.minus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)));
+
+    private static final List<Translation2d> TRENCH_SIDE_BUMP_POINTS =
+            List.of(
+                    BLUE_OUTPOST_BUMP_CENTER.minus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)),
+                    BLUE_DEPOT_BUMP_CENTER.plus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)),
+                    RED_DEPOT_BUMP_CENTER.minus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)),
+                    RED_OUTPOST_BUMP_CENTER.plus(new Translation2d(0.0, BUMP_ASSIST_ZONE_LENGTH_Y / 6.0)));
+
+    /** 581: FieldUtil.getCurrentBumpAssistZone(...).isPresent(). */
+    public static boolean inBumpAssistZone(Translation2d robot) {
+        return BUMP_ASSIST_ZONES.stream().anyMatch(zone -> zone.contains(robot));
+    }
+
+    /** 581: FieldUtil.getClosestHubSideBumpPoint. */
+    public static Translation2d closestHubSideBumpPoint(Translation2d robot) {
+        return robot.nearest(HUB_SIDE_BUMP_POINTS);
+    }
+
+    /** 581: FieldUtil.getClosestTrenchSideBumpPoint. */
+    public static Translation2d closestTrenchSideBumpPoint(Translation2d robot) {
+        return robot.nearest(TRENCH_SIDE_BUMP_POINTS);
+    }
+
     // ---------------------------------------------------------------- feed locations and the backup rule
 
     /** 581: FieldUtil.FEED_LEFT_POSE = Point.ofRed(new Pose2d(15.75, 3.0, ...)). */

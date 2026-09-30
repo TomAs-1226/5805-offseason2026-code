@@ -17,10 +17,16 @@ public final class DSOptions {
   public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", true);
   public static final BooleanSubscriber USE_HUB_STATE = DSOption.of("UseHubState", true);
   /**
-   * Caps the drivetrain at 1.5 m/s while the robot is tilted more than 6 degrees from its own level
-   * (BumpGate). Teleop only: autos drive through driveToPose, which does not read the speed multiplier.
+   * 581's bump assist (FieldAssist): driving at a bump, the heading snaps square to it and the driver
+   * keeps the speed. 581 ships it off by default; Numbers has it on, for a new driver.
    */
   public static final BooleanSubscriber USE_BUMP_ASSIST = DSOption.of("UseBumpAssist", true);
+
+  /** The trench assist (FieldAssist): driving at a trench, the robot is steered onto its centre line. */
+  public static final BooleanSubscriber USE_TRENCH_ASSIST = DSOption.of("UseTrenchAssist", true);
+
+  /** The driver's go-shoot button (Triangle, held). */
+  public static final BooleanSubscriber USE_GO_SHOOT = DSOption.of("UseGoShoot", true);
   public static final BooleanSubscriber USE_CANRANGE = DSOption.of("UseCANRange", true);
   public static final BooleanSubscriber USE_TOWER_SENSOR =
       DSOption.of("UseTowerSensor", RobotKind.IS_COMP_BOT);
