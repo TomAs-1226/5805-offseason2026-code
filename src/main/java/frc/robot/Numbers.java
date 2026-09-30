@@ -51,6 +51,7 @@ import frc.robot.aiming.ShotAim;
 import frc.robot.autos.AutoRoutines;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
+import frc.robot.drive.BumpGate;
 import frc.robot.drive.DriveOwner;
 import frc.robot.drive.Overdrive;
 import frc.robot.feeder.Feeder;
@@ -179,6 +180,8 @@ public final class Numbers {
   private volatile boolean overdriveHeld;
   /** Who drives: the driver, or the operator who has taken the drive; and the driver's governor. */
   final DriveOwner driveOwner = new DriveOwner();
+  /** Slows the drivetrain while the robot is tilted on a bump (UseBumpAssist). */
+  private final BumpGate bump = new BumpGate();
   /** How far the pose can be trusted; answers RobotManager's two localization questions. */
   public final LocalizationStatus localization = new LocalizationStatus(new LocalizationStatus.Config());
   /** 581's hub-tag mode: while scoring, the cameras solve from our hub's tags only. */
@@ -478,7 +481,13 @@ public final class Numbers {
     // driver goes.
     double scale = constraints.speedScale();
     double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
-    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor());
+    // On a bump, whoever drives is held to BumpGate.CAP_MPS until the robot has been level a moment.
+    boolean onBump = bump.update(Timer.getTimestamp(), pigeon.getPitch(), pigeon.getRoll(), RobotState.isEnabled())
+        && frc.robot.config.DSOptions.USE_BUMP_ASSIST.get();
+    double bumpScale = onBump ? bump.speedFactor(drive.getMaxSpeedMPS()) : 1.0;
+    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor() * bumpScale);
+    CatalystLog.log("Numbers/Bump/TiltDeg", bump.tiltDeg());
+    CatalystLog.log("Numbers/Bump/Capped", onBump);
     CatalystLog.log("Numbers/DriveOwner", driveOwner.owner(
         RobotState.isAutonomous() && RobotState.isEnabled(), aiming.shotAim().active()).name());
     CatalystLog.log("Numbers/Driver/Governor", driveOwner.speedFactor());

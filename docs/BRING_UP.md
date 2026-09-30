@@ -234,13 +234,17 @@ temperature appear under `/Catalyst/Health/`.
 | Pad | Control | Does |
 |---|---|---|
 | Driver | Left stick / right stick | Drive field-centric / turn |
-| Driver | Start | Forward is where the robot faces now |
 | Driver | X (hold) | X-brake |
 | Driver | Right trigger (hold) | Intake |
 | Driver | Left bumper (hold) | Eject |
-| Driver | Left trigger | Prepare to score |
-| Driver | A / B | Force a shot / idle |
+| Driver | Left trigger | Shoot: score in our zone, feed anywhere else |
+| Driver | B | Stop shooting |
 | Driver | Right bumper (hold) | Overdrive: full speed, the drive gets the current (not while shooting) |
+| Operator | Start | Take the drive / give it back |
+| Operator | Back | Driver speed limit 100 / 70 / 45% |
+| Operator | A / B | We won / lost auto (when the field has not said) |
+| Operator | D-pad up | Forward is where the robot faces now |
+| Operator | Right bumper | Force a shot |
 | Operator | Y / X | Unjam / home the hood and deploy |
 | Operator | Left bumper (hold) | The intake gets the current |
 

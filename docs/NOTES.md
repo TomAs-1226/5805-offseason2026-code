@@ -113,7 +113,7 @@ they can be restored.
 ## Catalyst library fixes found here
 
 Both shipped in FrcCatalyst 2.0.0-alpha.4 (tag `v2.0.0-alpha.4`, 2026-09-19, a source build like
-every release of the alpha-6 line), which Numbers now builds against:
+every release of the alpha-6 line), which Numbers built against until 2026-09-29 (it now builds against 2.0.0-rc.2-a6, see below):
 
 - **6911f3c**: `CatalystMotor.setSupplyCurrentLimit` (and the stator/both variants) wrote the leader
   only, so a follower kept its boot limit through every power state. On alpha.3 Numbers'
@@ -157,3 +157,26 @@ legs replace 581's curves, and nothing gates the bump crossing on the IMU yet).
 - `devtools gradle -- simulateJava` starts the robot program cleanly.
 - Nothing has run on Numbers' hardware. Catalyst X1 has run the V8 controller at low speed only; its
   high-speed behaviour is simulated.
+
+## 2026-09-29: the competition fixes
+
+`COMPETITION_PLAN.md` ranks what would break Numbers at its first event; `DRIVE_TEAM.md` is the
+drive-team card for the result. What changed in the code:
+
+- **Library:** Numbers moved to FrcCatalyst 2.0.0-rc.2-a6, cut locally (not pushed). It has the
+  `resetHeading` fix (180 degrees on Red) and a speed scale without the confidence steps.
+- **Localization is no longer stubbed.** RobotManager's two localization questions used to answer true,
+  so the FALLBACK pipelines could never run. `LocalizationStatus` answers them: TRUSTED to score,
+  HEALTHY to aim and feed. `UseTagLimelights` is a real switch, and a fix at the field's centre (a tag
+  the camera cannot place) is never fused.
+- **The hub schedule reads the field.** It was inverted after a lost auto, because the port fell back to
+  `DefaultWonAuto` (true). The winner is now the FMS message, then the operator's A / B, then unknown,
+  which keeps the hub gate open. `DefaultWonAuto` is simulation-only.
+- **The shot steadiness gate** (581's 10-loop Pigeon average under 0.35 g) replaces the last aim stub.
+- **Controls changed.** The driver's left trigger is one shoot button (score or feed by zone). The force
+  shot moved to the operator's right bumper and reset heading to the operator's D-pad up; the operator
+  also has Start (take the drive) and Back (driver speed limit), and A / B for who won auto. The
+  driver's A no longer forces a shot. `NumbersControls.java` is the list.
+- **Physics Core's speed scale no longer reaches the sticks.** It is published only.
+- **Autos** start from vision's pose when it is at least HEALTHY, otherwise from their start pose;
+  "Shoot and leave" was added.

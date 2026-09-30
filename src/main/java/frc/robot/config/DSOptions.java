@@ -16,7 +16,11 @@ public final class DSOptions {
   /** 581's hub-tag mode: while scoring, the cameras solve from our hub's tags only (HubTagMode). */
   public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", true);
   public static final BooleanSubscriber USE_HUB_STATE = DSOption.of("UseHubState", true);
-  public static final BooleanSubscriber USE_BUMP_ASSIST = DSOption.of("UseBumpAssist", false);
+  /**
+   * Caps the drivetrain at 1.5 m/s while the robot is tilted more than 6 degrees from its own level
+   * (BumpGate). Teleop only: autos drive through driveToPose, which does not read the speed multiplier.
+   */
+  public static final BooleanSubscriber USE_BUMP_ASSIST = DSOption.of("UseBumpAssist", true);
   public static final BooleanSubscriber USE_CANRANGE = DSOption.of("UseCANRange", true);
   public static final BooleanSubscriber USE_TOWER_SENSOR =
       DSOption.of("UseTowerSensor", RobotKind.IS_COMP_BOT);

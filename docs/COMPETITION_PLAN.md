@@ -1,7 +1,39 @@
 # Numbers: the competition plan
 
 Written 2026-09-29, about ten days before Numbers' first competition. It replaces `AUTONOMY_IDEAS.md`.
-This is a plan only; no code has been written for it.
+The rest of this page is the plan as written that day; see Status for what has landed since.
+
+## Status, 2026-09-29
+
+Landed (all on the `systemcore` branch; `docs/DRIVE_TEAM.md` is the drive-team card for it):
+- **Library:** `2.0.0-rc.2-a6` cut locally from `systemcore-alpha6` with `fieldlab-a6` merged. Not
+  pushed. Numbers builds against it.
+- **A2.1a, A2.1b, A2.1c:** RobotManager's localization questions and the shot-steadiness gate
+  (10-loop Pigeon average under 0.35 g, tunable) are answered for real.
+- **A2.2 / B2:** the hub schedule reads the FMS game data, then the operator's A / B, then "unknown",
+  which leaves the hub gate open. `DefaultWonAuto` is simulation-only.
+- **A2.7 / B4.3:** Physics Core's speed scale is published and no longer reaches the sticks.
+- **A2.8, partly:** the driver has one shoot button (B3.1). The feed warm-up is **not** done.
+- **B1:** `LocalizationStatus`, hub-tag mode, vision standard deviations, `UseTagLimelights` as a real
+  pit switch, and the robot-side rejection of an unplaceable field-centre fix.
+- **B2, B3.1, B3.2, B3.4:** as above; `RobotManager/BlockedBy` is published. The driver-only rumble for
+  "moving too fast" and "near trench" is not built.
+- **B4.1 / B4.2:** `DriveOwner`, operator takeover and the driver governor. The `ASSIST` owner is not
+  built.
+- **B6:** rebound as in `NumbersControls` and `DRIVE_TEAM.md`. They differ from the B6 table below in
+  two places: we won / we lost auto are operator A / B (not the D-pad), and the force shot is operator
+  right bumper (not A). "Go shoot" (driver Y) does not exist.
+- **B7:** an auto starts from vision's pose when it is at least HEALTHY, otherwise from its start pose
+  (`ResetPoseForAuto`); `Numbers/Auto/PoseFrom` says which. "Shoot and leave" exists.
+
+Still open:
+- **A1.3, A1.4:** the library has neither the tag filter nor the unplaceable-pose reject; both were done
+  robot-side instead.
+- **B4.4** trench assist. **B4.5** bump gate: landed for teleop only (autos drive through driveToPose, which ignores the speed multiplier). **B5** go-shoot.
+- **B3.3** feed warm-up. **B3.5** shot counting.
+- Everything that needs the robot: the pad press test (A2.3), camera IPs, mounts and field maps, all
+  the placeholders (A2.5), the C1 taped-spot test and the C2 hand-push test.
+- Catalyst Console does not show the new NetworkTables keys yet.
 
 **The situation.** The new driver is inexperienced. Thomas wants the robot to do most of the work, and
 wants to be able to take the drivetrain himself. There is little robot time for testing. Reliability
@@ -161,7 +193,7 @@ above, that happens several times a match. Fix both ways, as X1 master (b71f0db)
 
 ### A2.8 Things that exist but are unbound
 - `prepareFeedRequest`, `prepareScoreOrFeedRequest`, `warmupFeedRequest` and
-  `warmupScoreOrFeedRequest` exist, and **no button calls them**. Today the robot cannot feed in teleop.
+  `warmupScoreOrFeedRequest` exist, and **no button calls them**. Feeding is still reachable in teleop without them: RobotManager's PREPARE_SCORE flips to PREPARE_FEED by itself outside the alliance zone. (The four requests are still unbound.)
 - `setTrenchOverrideRequest` (581's driver "I know I'm near the trench, shoot anyway") is unbound.
 - The **smart warm-up for scoring already works on its own**: `warmupScoreCondition` spins up when the
   hopper is full, the robot is in our zone, it is not intaking, and it faces within 90° of the hub.
