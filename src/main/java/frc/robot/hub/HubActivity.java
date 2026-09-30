@@ -1,6 +1,5 @@
 package frc.robot.hub;
 
-import org.wpilib.driverstation.DriverStation;
 import org.wpilib.driverstation.Alliance;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.system.Timer;
@@ -50,6 +49,24 @@ public class HubActivity {
   // (e-stop, field fault) must NOT rewind the clock; only a fresh boot / teleop-only practice does.
   private boolean hasStartedMatch = false;
 
+  /** Where the auto winner came from - see {@link #resolveWinner}. */
+  public enum WinnerSource {
+    /** The FMS game-specific message. */
+    FMS,
+    /** The operator's won/lost button, because the FMS said nothing. */
+    OPERATOR,
+    /** Simulation's DefaultWonAuto toggle: there is no FMS in simulation. */
+    SIM_DEFAULT,
+    /** Nobody knows. The hub gate stays open rather than guess (see resolveWinner). */
+    UNKNOWN
+  }
+
+  /** Who won auto, and who said so. */
+  public record Winner(Optional<Boolean> wonAuto, WinnerSource source) {}
+
+  private Optional<Boolean> operatorWonAuto = Optional.empty();
+  private Winner winner = new Winner(Optional.empty(), WinnerSource.UNKNOWN);
+
   /** Creates the manager and starts both match timers running. */
   public HubActivity() {
     autoTimer.start();
@@ -62,6 +79,8 @@ public class HubActivity {
    */
   public void autonomousInit() {
     autoTimer.restart();
+    // A new match: last match's won/lost button press says nothing about this one.
+    operatorWonAuto = Optional.empty();
     hasStartedMatch = true;
     timeSinceMatchStart = FmsUtil.MATCH_TIME_AT_AUTO_START;
   }
@@ -90,7 +109,12 @@ public class HubActivity {
       timeSinceMatchStart = teleopTimer.get() + FmsUtil.MATCH_TIME_AT_TELEOP_START;
     }
 
-    timeUntilNextShift = FmsUtil.timeUntilNextShiftChange(timeSinceMatchStart, wonAutoOrDefault());
+    winner = resolveWinner(
+        gameData(), isRedAlliance(), operatorWonAuto, RobotBase.isSimulation(),
+        DSOptions.DEFAULT_WON_AUTO.getAsBoolean());
+    // The next shift BOUNDARY is the same whoever won, so an unknown winner still counts down right.
+    timeUntilNextShift =
+        FmsUtil.timeUntilNextShiftChange(timeSinceMatchStart, winner.wonAuto().orElse(true));
     actualHubActive = calculateActualHubActive();
     currentShift = calculateCurrentShift();
     shouldBeastMode =
@@ -114,6 +138,27 @@ public class HubActivity {
     CatalystLog.log("HubActivity/TimeSinceTeleopEnable", teleopTimer.get());
     CatalystLog.log("HubActivity/ActualHubActive", actualHubActive);
     CatalystLog.log("HubActivity/ShouldBeastMode", shouldBeastMode);
+    CatalystLog.log("HubActivity/WinnerSource", winner.source().name());
+    CatalystLog.log("HubActivity/WonAuto", winner.wonAuto().map(w -> w ? "WON" : "LOST").orElse("?"));
+  }
+
+  /**
+   * The operator's answer to "who won auto?", pressed when the FMS message has not arrived. The drive
+   * coach can see which hub lit. Ignored while the FMS has answered; cleared when the next match's
+   * auto starts.
+   */
+  public void setOperatorWonAuto(boolean won) {
+    operatorWonAuto = Optional.of(won);
+  }
+
+  /** Who won auto and who said so, as of the last loop. */
+  public Winner winner() {
+    return winner;
+  }
+
+  /** Teleop is running and nobody has said who won auto - the operator should press won or lost. */
+  public boolean winnerUnknownInTeleop() {
+    return RobotState.isTeleop() && RobotState.isEnabled() && winner.source() == WinnerSource.UNKNOWN;
   }
 
   /**
@@ -163,8 +208,11 @@ public class HubActivity {
     if (!DSOptions.USE_HUB_STATE.getAsBoolean() || RobotState.isAutonomous()) {
       return true;
     }
-    return FmsUtil.isHubActiveWithTof(
-        timeSinceMatchStart, tofSeconds, fieldHubDelay.get(), wonAutoOrDefault());
+    Optional<Boolean> won = winner.wonAuto();
+    if (won.isEmpty()) {
+      return true;
+    }
+    return FmsUtil.isHubActiveWithTof(timeSinceMatchStart, tofSeconds, fieldHubDelay.get(), won.get());
   }
 
   /**
@@ -191,7 +239,8 @@ public class HubActivity {
     if (!DSOptions.USE_HUB_STATE.getAsBoolean() || RobotState.isAutonomous()) {
       return true;
     }
-    return FmsUtil.isHubActive(timeSinceMatchStart, wonAutoOrDefault());
+    Optional<Boolean> won = winner.wonAuto();
+    return won.isEmpty() || FmsUtil.isHubActive(timeSinceMatchStart, won.get());
   }
 
   // The DS-state guard 581 kept at the top of FmsUtil.currentShift, applied here so FmsUtil stays
@@ -200,41 +249,58 @@ public class HubActivity {
     if (RobotState.isDisabled() || !RobotState.isTeleop()) {
       return "";
     }
-    return FmsUtil.currentShift(timeSinceMatchStart, resolveAutoWinner());
+    return FmsUtil.currentShift(timeSinceMatchStart, winner.wonAuto());
   }
 
-  // Resolved winner for the activity/countdown ladders: FMS answer if any, else the DEFAULT_WON_AUTO
-  // DS toggle. In simulation the FMS answer is always empty, so DEFAULT_WON_AUTO is the ONLY thing
-  // driving hub behavior there.
-  private boolean wonAutoOrDefault() {
-    return resolveAutoWinner().orElse(DSOptions.DEFAULT_WON_AUTO.getAsBoolean());
+  /**
+   * Who won auto, in order of authority: the FMS game-specific message ('R' red won, 'B' blue won,
+   * as 581's FmsUtil.isAutoWinner reads it), then the operator's button, then - in simulation only,
+   * where there is no FMS - the DefaultWonAuto toggle. Otherwise unknown.
+   *
+   * <p>Unknown is deliberately not a guess. The old code fell back to DefaultWonAuto (true) on the
+   * robot too, and it could never read the message, so after a lost auto the gate refused shots in
+   * every shift our hub was active and allowed them in every shift it was not. With the winner
+   * unknown the hub gate stays open: a wasted ball in an inactive shift costs less than a full
+   * hopper held through an active one.
+   */
+  static Winner resolveWinner(
+      Optional<String> gameData,
+      boolean red,
+      Optional<Boolean> operatorWonAuto,
+      boolean simulation,
+      boolean simDefaultWonAuto) {
+    String data = gameData.orElse("").trim();
+    if (!data.isEmpty()) {
+      switch (Character.toUpperCase(data.charAt(0))) {
+        case 'R' -> {
+          return new Winner(Optional.of(red), WinnerSource.FMS);
+        }
+        case 'B' -> {
+          return new Winner(Optional.of(!red), WinnerSource.FMS);
+        }
+        default -> {}
+      }
+    }
+    if (operatorWonAuto.isPresent()) {
+      return new Winner(operatorWonAuto, WinnerSource.OPERATOR);
+    }
+    if (simulation) {
+      return new Winner(Optional.of(simDefaultWonAuto), WinnerSource.SIM_DEFAULT);
+    }
+    return new Winner(Optional.empty(), WinnerSource.UNKNOWN);
   }
 
-  // Port of 581 FmsUtil.isAutoWinner. Reads the FMS game-specific message: 'R' -> red won,
-  // 'B' -> blue won, resolved against our own alliance. Empty in simulation or with no/other message.
-  private Optional<Boolean> resolveAutoWinner() {
-    if (RobotBase.isSimulation()) {
+  /**
+   * The FMS game-specific message. WPILib 2027 alpha-6 has it as {@code MatchState.getGameData()}
+   * (backed by {@code DriverStationJNI.getGameData}); an earlier note here said alpha-6 had no
+   * accessor, which was wrong - it had moved from DriverStation to MatchState.
+   */
+  private static Optional<String> gameData() {
+    try {
+      return MatchState.getGameData();
+    } catch (RuntimeException e) {
       return Optional.empty();
     }
-    // The FMS game-specific message has no accessor in WPILib 2027 alpha-6. DriverStation is down
-    // to four datalog methods, and nothing in org.wpilib.driverstation - RobotState, MatchState,
-    // DriverStation - exposes it; searched every class in the installed alpha-6 jars.
-    //
-    // So this cannot be answered on 2027 yet, and says so by returning empty rather than guessing.
-    // Every caller already treats empty as "unknown", because that is what simulation returned, so
-    // the auto-winner rule simply does not fire instead of firing wrongly. Restore the block below
-    // when WPILib brings the accessor back.
-    //
-    //   String gameData = DriverStation.getGameSpecificMessage();
-    //   if (gameData.isEmpty()) {
-    //     return Optional.empty();
-    //   }
-    //   return switch (gameData.charAt(0)) {
-    //     case 'R' -> Optional.of(isRedAlliance());
-    //     case 'B' -> Optional.of(!isRedAlliance());
-    //     default -> Optional.empty();
-    //   };
-    return Optional.empty();
   }
 
   // Port of 581 FmsUtil.isRedAlliance: defaults to RED when the alliance is unknown.

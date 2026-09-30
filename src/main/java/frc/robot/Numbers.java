@@ -51,14 +51,19 @@ import frc.robot.aiming.ShotAim;
 import frc.robot.autos.AutoRoutines;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
+import frc.robot.drive.DriveOwner;
 import frc.robot.drive.Overdrive;
 import frc.robot.feeder.Feeder;
 import frc.robot.field.RebuiltFieldAnswers;
 import frc.robot.hood.Hood;
 import frc.robot.hub.HubActivity;
 import frc.robot.intake.Intake;
+import frc.robot.localization.HubTagMode;
+import frc.robot.localization.LocalizationStatus;
+import frc.robot.localization.ShotSteadiness;
 import frc.robot.managers.HopperManager;
 import frc.robot.managers.RobotManager;
+import frc.robot.managers.RobotManagerState;
 import frc.robot.power.PowerManager;
 import frc.robot.power.SupplyLimits;
 import frc.robot.shooter.Shooter;
@@ -83,6 +88,7 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.linalg.Matrix;
+import org.wpilib.math.filter.Debouncer;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N3;
@@ -171,6 +177,16 @@ public final class Numbers {
   /** Overdrive, the driver's right bumper held: the drivetrain's full speed and 581's turbo currents. */
   final Overdrive overdrive;
   private volatile boolean overdriveHeld;
+  /** Who drives: the driver, or the operator who has taken the drive; and the driver's governor. */
+  final DriveOwner driveOwner = new DriveOwner();
+  /** How far the pose can be trusted; answers RobotManager's two localization questions. */
+  public final LocalizationStatus localization = new LocalizationStatus(new LocalizationStatus.Config());
+  /** 581's hub-tag mode: while scoring, the cameras solve from our hub's tags only. */
+  private final HubTagMode hubTags;
+  /** 581's shot steadiness gate on the Pigeon's acceleration. */
+  private final ShotSteadiness steadiness = new ShotSteadiness();
+  private final DoubleEntry steadyThreshold = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.STEADY_THRESHOLD).getEntry(ShotSteadiness.DEFAULT_THRESHOLD_MPS2);
   public final NumbersAutos autos;
   public final AutoStartCheck startCheck;
   public final PhysicsCore physics;
@@ -358,6 +374,14 @@ public final class Numbers {
         .build();
 
     vision = new VisionSubsystem(visionConfig());
+    hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList());
+    // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
+    // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
+    robotManager.setLocalization(localization::healthy, localization::trustworthy);
+    steadyThreshold.set(ShotSteadiness.DEFAULT_THRESHOLD_MPS2);
+    aiming.setSteadiness(() -> steadiness.steady(NumbersTunables.knob(
+        steadyThreshold.get(ShotSteadiness.DEFAULT_THRESHOLD_MPS2), 0.5, 20.0,
+        ShotSteadiness.DEFAULT_THRESHOLD_MPS2)));
 
     autos = new NumbersAutos(drive,
         new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot));
@@ -429,6 +453,7 @@ public final class Numbers {
     if (!managersPaused) {
       hubActivity.periodic();
       deploy.periodic();
+      updateLocalization();
       // The aim first: RobotManager's shot gates ask it, and read their tables at its distances.
       updateAim();
       // RobotManager before the hopper, as its contract says: it issues the hopper's score, feed and
@@ -445,15 +470,21 @@ public final class Numbers {
         aiming.shotAim().active(), brownout.atRisk());
     power.setTurbo(overdriving);
     power.periodic();
-    // The one place the drivetrain's speed multiplier is written: Physics Core's scale (slip,
-    // localisation confidence, tipping), times the driver's cap - 581's normal 4.75 m/s, or the whole
-    // top speed in overdrive. Only ever below 1, and explained beside it.
+    // The one place the drivetrain's speed multiplier is written: the driver's cap - 581's normal
+    // 4.75 m/s, or the whole top speed in overdrive - times the operator's driver governor.
+    // Physics Core's scale is published beside it and never applied: on Catalyst X1 it stepped the
+    // driver's top speed 181 times in a session ("shifting gears"), and a driver steers by eye. Pose
+    // confidence decides what the robot may do by itself (LocalizationStatus), not how fast the
+    // driver goes.
     double scale = constraints.speedScale();
     double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
-    drive.setSpeedMultiplier(scale * capScale);
+    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor());
+    CatalystLog.log("Numbers/DriveOwner", driveOwner.owner(
+        RobotState.isAutonomous() && RobotState.isEnabled(), aiming.shotAim().active()).name());
+    CatalystLog.log("Numbers/Driver/Governor", driveOwner.speedFactor());
     // Console's speed readout: overdrive's stripes and the TOP badge.
     CatalystLog.log("Drive/Overdrive", overdriving);
-    CatalystLog.log("Drive/SpeedCapMps", drive.getMaxSpeedMPS() * scale * capScale);
+    CatalystLog.log("Drive/SpeedCapMps", drive.getMaxSpeedMPS() * drive.getSpeedMultiplier());
     applyDriverFeel();
     // Stepped after the scheduler has run, as RumbleEvents asks.
     rumble.update();
@@ -481,6 +512,7 @@ public final class Numbers {
   /** The Drive op mode has started: 581's teleop hooks, then the sticks - or a refusal. */
   void startTeleop() {
     armHomingOnFirstEnable();
+    driveOwner.driverHasDrive();
     hubActivity.teleopInit();
     robotManager.teleopInit();
     DriveGuard.Verdict v = guard(DriveGuard.Use.DRIVE);
@@ -544,10 +576,15 @@ public final class Numbers {
    */
   CatalystCommand teleopDrive() {
     return drive.advancedDrive(
-        () -> profile.apply(-driver.getLeftY()),
-        () -> profile.apply(-driver.getLeftX()),
-        () -> MathUtil.applyDeadband(-driver.getRightX(), profile.deadband()),
+        () -> profile.apply(-sticks().getLeftY()),
+        () -> profile.apply(-sticks().getLeftX()),
+        () -> MathUtil.applyDeadband(-sticks().getRightX(), profile.deadband()),
         0.0);
+  }
+
+  /** Whose sticks drive: the operator's once they have taken the drive, else the driver's. */
+  private CommandNiDsXboxController sticks() {
+    return driveOwner.operatorHasDrive() ? operator : driver;
   }
 
   /**
@@ -561,9 +598,9 @@ public final class Numbers {
           if (!aiming.drive(drivetrain)) {
             double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
             drive.driveFieldCentric(
-                profile.apply(-driver.getLeftY()) * speed,
-                profile.apply(-driver.getLeftX()) * speed,
-                MathUtil.applyDeadband(-driver.getRightX(), profile.deadband())
+                profile.apply(-sticks().getLeftY()) * speed,
+                profile.apply(-sticks().getLeftX()) * speed,
+                MathUtil.applyDeadband(-sticks().getRightX(), profile.deadband())
                     * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
           }
         })
@@ -589,6 +626,37 @@ public final class Numbers {
           return t >= maxSeconds || (t >= minSeconds && !hopperManager.isShooting());
         })
         .withName("Aimed shot");
+  }
+
+  /**
+   * Localization, the hub-tag mode and the shot steadiness, once a loop before the aim: everything
+   * RobotManager's gates ask about the pose and the robot's motion is current when it asks.
+   */
+  private void updateLocalization() {
+    double now = Timer.getTimestamp();
+    pigeon.getAcceleration().ifPresent(a -> steadiness.add(a.getX(), a.getY()));
+    Pose2d pose = drive.getPose();
+    boolean onField = pose.getX() >= -0.5 && pose.getX() <= Constants.FIELD_LENGTH_M + 0.5
+        && pose.getY() >= -0.5 && pose.getY() <= Constants.FIELD_WIDTH_M + 0.5;
+    // Simulation has no cameras and its pose is the truth: a perfect fix every loop, so simulation
+    // runs the pipelines the field does. UseTagLimelights off still reads LOST, which is how a test
+    // reaches the FALLBACK pipelines.
+    boolean groundTruth = RobotBase.isSimulation();
+    if (groundTruth) {
+      localization.recordFix(now, 0.0);
+    }
+    LocalizationStatus.Level level = localization.update(now,
+        frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), groundTruth || vision.isSeeded(), onField,
+        physics.analyze().isSlipping());
+    RobotManagerState state = robotManager.getState();
+    hubTags.update(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE,
+        frc.robot.config.DSOptions.USE_HUB_TAG_MODE.get(), red());
+
+    CatalystLog.log("Numbers/Localization/Level", level.name());
+    CatalystLog.log("Numbers/Localization/Why", localization.why());
+    CatalystLog.log("Numbers/Localization/SecondsSinceFix",
+        Math.min(localization.secondsSinceFix(now), 999.0));
+    CatalystLog.log("Numbers/Shot/AccelerationMps2", steadiness.magnitude());
   }
 
   /**
@@ -627,7 +695,7 @@ public final class Numbers {
     }
     double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
     return AimedDrive.toField(
-        profile.apply(-driver.getLeftY()) * speed, profile.apply(-driver.getLeftX()) * speed, red());
+        profile.apply(-sticks().getLeftY()) * speed, profile.apply(-sticks().getLeftX()) * speed, red());
   }
 
   /** The overdrive button: the driver's right bumper, and the simulation tests. */
@@ -739,7 +807,9 @@ public final class Numbers {
    *     commands the steer motors
    */
   void bindControls(boolean driving) {
-    driver.start().onTrue(drive.resetHeading());
+    // Reset heading is the operator's now: vision sets the heading from the tags before the match,
+    // and a new driver pressing it by accident on Red used to reverse the robot.
+    operator.povUp().onTrue(drive.resetHeading());
     if (driving) {
       // Catalyst 2.x's xBrake() holds for as long as it runs; 1.x's ended after one loop, which is
       // why this was drive.run(drive::setBrake) before.
@@ -751,6 +821,20 @@ public final class Numbers {
       driver.rightBumper()
           .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
           .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
+      // The operator takes the drive, or gives it back; the driver's mechanism buttons keep working.
+      operator.start().onTrue(runOnceIgnoringDisable(() -> {
+        driveOwner.toggleOperator();
+        buzz(Rumble.DRIVE_HANDOFF, RumbleEvents.Pattern.TRIPLE_TAP, RumbleEvents.Channel.BOTH);
+      }));
+      // The driver's governor: full, 70%, 45%, and round again - one, two, three buzzes.
+      operator.back().onTrue(runOnceIgnoringDisable(() -> {
+        driveOwner.cycleGovernor();
+        buzz(Rumble.GOVERNOR, switch (driveOwner.governorStep()) {
+          case 0 -> RumbleEvents.Pattern.SHORT;
+          case 1 -> RumbleEvents.Pattern.DOUBLE_TAP;
+          default -> RumbleEvents.Pattern.TRIPLE_TAP;
+        }, RumbleEvents.Channel.OPERATOR);
+      }));
     }
     // 581's operator left bumper: the intake gets the current while held (PRIORITIZE_INTAKE).
     operator.leftBumper()
@@ -766,9 +850,15 @@ public final class Numbers {
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
 
-    driver.leftTrigger(0.3).onTrue(runOnceIgnoringDisable(robotManager::prepareScoreRequest));
-    driver.a().onTrue(runOnceIgnoringDisable(robotManager::forceShootRequest));
+    // One shoot button: scores in our zone, feeds anywhere else, and RobotManager picks the FALLBACK
+    // pipeline itself when the pose cannot be trusted.
+    driver.leftTrigger(0.3).onTrue(runOnceIgnoringDisable(robotManager::prepareScoreOrFeedRequest));
     driver.b().onTrue(runOnceIgnoringDisable(robotManager::idleRequest));
+    // The force shot bypasses every interlock, so it is the operator's, not a new driver's.
+    operator.rightBumper().onTrue(runOnceIgnoringDisable(robotManager::forceShootRequest));
+    // Who won auto, when the FMS message has not arrived: the drive coach can see which hub lit.
+    operator.a().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(true)));
+    operator.b().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(false)));
 
     operator.y().onTrue(runOnceIgnoringDisable(robotManager::unjamRequest));
     operator.x().onTrue(runOnceIgnoringDisable(this::armHoming));
@@ -781,6 +871,10 @@ public final class Numbers {
     buzzOn(new Trigger(brownout::atRisk), Rumble.BROWNOUT, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.BOTH);
     buzzOn(constraints.tipRiskHigh(), Rumble.TIP_RISK, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
     buzzOn(RobotSafety.trippedTrigger(), Rumble.SAFETY_TRIP, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.BOTH);
+    // A second into teleop and nobody knows who won auto: the operator should press won or lost.
+    Debouncer winnerUnknown = new Debouncer(1.0, Debouncer.DebounceType.kRising);
+    buzzOn(new Trigger(() -> winnerUnknown.calculate(hubActivity.winnerUnknownInTeleop())),
+        Rumble.AUTO_WINNER_UNKNOWN, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.OPERATOR);
     if (!driving) {
       buzz(Rumble.DRIVE_REFUSED, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
     }
@@ -1059,9 +1153,23 @@ public final class Numbers {
 
           @Override
           public void addVisionMeasurement(Pose2d pose, double timestamp, Matrix<N3, N1> stdDevs) {
+            // The pit switch: vision off fuses nothing, and localization reads LOST.
+            if (!frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()) {
+              return;
+            }
+            // A tag seen but not placeable reads as the field's centre; never fuse it.
+            if (LocalizationStatus.isUnplaceable(pose.getX(), pose.getY())) {
+              CatalystLog.log("Numbers/Localization/RejectedUnplaceable", Timer.getTimestamp());
+              return;
+            }
+            // How far the fix lands from where the drivetrain thought it was when the frame was
+            // taken - not now, or a robot at speed reads its own motion as disagreement.
+            Pose2d then = drivetrain.samplePoseAt(timestamp).orElse(drive.getPose());
+            double disagreement = pose.getTranslation().getDistance(then.getTranslation());
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
             physics.observe(PoseObservation.of(pose, timestamp, "vision"));
+            localization.recordFix(Timer.getTimestamp(), disagreement);
           }
 
           // Seeding and re-anchoring replace the pose outright - heading included only while
@@ -1072,11 +1180,21 @@ public final class Numbers {
             Pose2d next = RobotState.isEnabled()
                 ? new Pose2d(pose.getTranslation(), drive.getPose().getRotation())
                 : pose;
+            if (!frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
+                || LocalizationStatus.isUnplaceable(pose.getX(), pose.getY())) {
+              return;
+            }
             drive.resetPose(next);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
+            localization.recordFix(Timer.getTimestamp(), 0.0);
           }
         })
         .fieldDimensions(Constants.FIELD_LENGTH_M, Constants.FIELD_WIDTH_M)
+        // Trust in a tag fix: Catalyst's base x (1 + d^2 x scaling), divided by the tags seen.
+        // Catalyst's own default (0.5, 1.0) trusts a 3 m tag about 200x less than 581 does
+        // (0.01 d^0.8), and a pose that barely listens to vision drifts off after every hit.
+        .baseXYStdDev(Constants.Vision.XY_STD_DEV_BASE)
+        .xyDistanceScaling(Constants.Vision.XY_STD_DEV_DISTANCE_SCALING)
         .maxAcceptableDistance(2.0)
         // 581 drops tag fixes while turning faster than 100 deg/s. Catalyst takes rad/s.
         .rejectDuringSpin(Math.toRadians(100.0))

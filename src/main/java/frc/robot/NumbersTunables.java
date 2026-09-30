@@ -42,7 +42,10 @@ final class NumbersTunables {
     DRIVE_REFUSED("DriveRefused", "Buzz the driver when the drive guard holds the drivetrain"),
     BROWNOUT("Brownout", "Buzz both pads when a brownout is predicted"),
     TIP_RISK("TipRisk", "Buzz the driver when the tipping risk is high"),
-    SAFETY_TRIP("SafetyTrip", "Buzz both pads when the safety watchdog trips");
+    SAFETY_TRIP("SafetyTrip", "Buzz both pads when the safety watchdog trips"),
+    DRIVE_HANDOFF("DriveHandoff", "Buzz both pads when the operator takes or gives back the drive"),
+    GOVERNOR("Governor", "Buzz the operator when the driver's speed limit changes"),
+    AUTO_WINNER_UNKNOWN("AutoWinnerUnknown", "Buzz the operator when teleop starts and nobody knows who won auto");
 
     private final String leaf;
     private final String label;
@@ -80,6 +83,9 @@ final class NumbersTunables {
   static final String AIM_EXIT_BEHIND = AIM + "ExitBehindM";
   /** Whether the aim turns the robot while it scores or feeds; off, the driver turns it. */
   static final String AIM_TURNS = AIM + "Turns";
+
+  /** 581's shot steadiness threshold: no shot while the averaged acceleration is above it, m/s². */
+  static final String STEADY_THRESHOLD = "/Catalyst/Numbers/Shot/SteadyThresholdMps2";
 
   /** The tunable manifest's entries, in the order the Console lists them. */
   static List<Tunable> all() {

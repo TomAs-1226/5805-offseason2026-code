@@ -39,6 +39,7 @@ public final class NumbersAiming implements AimingStatus {
     private final ShotAim aim;
     private final AimedDrive aimedDrive;
     private Field field;
+    private java.util.function.BooleanSupplier steady;
     private DoubleUnaryOperator scoreTof;
     private DoubleUnaryOperator feedTof;
     private double x = Double.NaN;
@@ -54,6 +55,11 @@ public final class NumbersAiming implements AimingStatus {
 
     public ShotAim shotAim() {
         return aim;
+    }
+
+    /** 581's Imu.accelerationLowEnoughToShoot(), answered by the robot's ShotSteadiness; the stub's answer until set. */
+    public void setSteadiness(java.util.function.BooleanSupplier steady) {
+        this.steady = steady;
     }
 
     /** Plug in 581's FieldUtil once it is on the robot. */
@@ -204,8 +210,7 @@ public final class NumbersAiming implements AimingStatus {
 
     @Override
     public boolean imuAccelerationLowEnoughToShoot() {
-        // 581's Localization.imu threshold is not ported yet; RobotManager's old answer until it is.
-        return STUBS.imuAccelerationLowEnoughToShoot();
+        return steady == null ? STUBS.imuAccelerationLowEnoughToShoot() : steady.getAsBoolean();
     }
 
     @Override

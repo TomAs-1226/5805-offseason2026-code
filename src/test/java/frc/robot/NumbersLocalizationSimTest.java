@@ -1,0 +1,88 @@
+package frc.robot;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import frc.robot.aiming.NumbersAiming;
+import frc.robot.localization.LocalizationStatus.Level;
+import frc.robot.managers.RobotManagerState;
+import org.junit.jupiter.api.Test;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.simulation.DriverStationSim;
+
+/**
+ * The whole robot in simulation, through what localization now decides: with vision switched off
+ * the pose reads LOST and the one shoot button takes 581's FALLBACK pipeline; with it on the pose is
+ * TRUSTED and the same button scores normally. And the operator can take the drive.
+ */
+class NumbersLocalizationSimTest {
+
+  private static void run(Numbers robot, int loops) throws InterruptedException {
+    for (int i = 0; i < loops; i++) {
+      robot.periodic();
+      Thread.sleep(20);
+    }
+  }
+
+  private static String nt(String key) {
+    return NetworkTableInstance.getDefault().getEntry(key).getString("");
+  }
+
+  @Test
+  void lostLocalizationTakesTheFallbackAndTheOperatorCanTakeTheDrive() throws Exception {
+    assert HAL.initialize(500, 0);
+    DriverStationSim.setDsAttached(true);
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
+    DriverStationSim.notifyNewData();
+    Thread.sleep(100);
+
+    Numbers robot = new Numbers();
+    // Blue, in the blue alliance zone 2.5 m west of the hub.
+    robot.drive.resetPose(new Pose2d(NumbersAiming.BLUE_HUB[0] - 2.5, NumbersAiming.BLUE_HUB[1],
+        Rotation2d.fromDegrees(90)));
+    robot.startTeleop();
+    run(robot, 5);
+    assertEquals(Level.TRUSTED, robot.localization.level(), "simulation's pose is the truth");
+    assertEquals("TRUSTED", nt("/Catalyst/Numbers/Localization/Level"));
+
+    // Vision switched off in the pit: nothing is fused, the pose is LOST, and the shoot button takes
+    // the FALLBACK pipeline - which the port's stubs made unreachable.
+    var useTags = NetworkTableInstance.getDefault().getEntry("/DSOptions/UseTagLimelights");
+    useTags.setBoolean(false);
+    run(robot, 3);
+    assertEquals(Level.LOST, robot.localization.level());
+    robot.robotManager.prepareScoreOrFeedRequest();
+    run(robot, 2);
+    RobotManagerState state = robot.robotManager.getState();
+    assertTrue(state == RobotManagerState.PREPARE_FALLBACK_SCORE || state == RobotManagerState.FALLBACK_SCORE,
+        "blind, the robot scores from the fallback pipeline: " + state);
+
+    // Vision back: TRUSTED again, and the same button scores normally.
+    useTags.setBoolean(true);
+    robot.robotManager.idleRequest();
+    run(robot, 3);
+    assertEquals(Level.TRUSTED, robot.localization.level());
+    robot.robotManager.prepareScoreOrFeedRequest();
+    run(robot, 2);
+    state = robot.robotManager.getState();
+    assertTrue(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE,
+        "with a trusted pose the robot scores normally: " + state);
+
+    // The operator takes the drive: the aim still holds the heading, from the operator's sticks.
+    robot.driveOwner.toggleOperator();
+    run(robot, 2);
+    assertEquals("OPERATOR_AIMED", nt("/Catalyst/Numbers/DriveOwner"));
+    // Idle (in simulation the hopper reads full, so the robot may warm up and aim again on its own:
+    // either way the operator still has it).
+    robot.robotManager.idleRequest();
+    run(robot, 2);
+    assertTrue(nt("/Catalyst/Numbers/DriveOwner").startsWith("OPERATOR"));
+    robot.driveOwner.toggleOperator();
+    run(robot, 2);
+    assertTrue(nt("/Catalyst/Numbers/DriveOwner").startsWith("DRIVER"), "given back");
+  }
+}

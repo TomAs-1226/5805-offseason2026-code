@@ -15,6 +15,7 @@ import frc.robot.power.PowerState;
 import frc.robot.shooter.Shooter;
 import frc.robot.shooter.ShooterConfig;
 import org.wpilib.driverstation.RobotState;
+import java.util.function.BooleanSupplier;
 
 /**
  * The robot's brain: the top-level coordinator, ported from team581's {@code
@@ -404,16 +405,59 @@ public class RobotManager {
    * stubbed shoot-permissive until those subsystems are injected (see the stub methods below).
    */
   private boolean scoreGate() {
-    return swerveAtGoal() // TODO(aiming): swerve.atGoal(FEEDER_TO_SHOOTER_TRAVEL_TIME lookahead)
-        && !swerveMovingBeyondSafeSpeed() // TODO(aiming): swerve.isMovingBeyondSafeSpeed()
-        && !swerveDriverStillDecidingSotm() // TODO(aiming): swerve.driverStillDecidingSotm()
-        && imuAccelerationLowEnoughToShoot() // TODO(localization): localization.imu.accelerationLowEnoughToShoot()
-        && shooterAtSpeedDebounced // REAL
-        && hood.atGoal() // REAL
-        && localizationTrustworthy() // TODO(localization): localization.isTrustworthy()
-        && hubActive() // REAL
-        && !nearTrench() // TODO(field): FieldUtil.inTrench + SwerveAssist.ableToTrenchAssist
-        && !hopperManager.deploy.isFullyStowed(); // REAL — task-added: never shoot with the deploy stowed.
+    return scoreBlocker() == null;
+  }
+
+  /**
+   * The first of the score gate's terms that fails, named the way the driver's screen shows it, or
+   * null when the gate is open. The order is 581's, so the first failing term is the one their gate
+   * would have stopped on.
+   */
+  private String scoreBlocker() {
+    if (!swerveAtGoal()) return "HEADING";
+    if (swerveMovingBeyondSafeSpeed()) return "MOVING TOO FAST";
+    if (swerveDriverStillDecidingSotm()) return "STEADY THE STICK";
+    if (!imuAccelerationLowEnoughToShoot()) return "ROBOT BUMPED";
+    if (!shooterAtSpeedDebounced) return "SPIN-UP";
+    if (!hood.atGoal()) return "HOOD";
+    if (!localizationTrustworthy()) return "POSE NOT TRUSTED";
+    if (!hubActive()) return "HUB OFF";
+    if (nearTrench()) return "NEAR TRENCH";
+    // Task-added, not 581's: never shoot with the deploy stowed.
+    if (hopperManager.deploy.isFullyStowed()) return "DEPLOY STOWED";
+    return null;
+  }
+
+  /** The first of the feed gate's terms that fails, or null when it is open. */
+  private String feedBlocker() {
+    if (!swerveAtGoal()) return "HEADING";
+    if (swerveMovingBeyondSafeSpeed()) return "MOVING TOO FAST";
+    if (!shooterAtSpeedDebounced) return "SPIN-UP";
+    if (!isInSafeFeedingLocation()) return "FEED PATH BLOCKED";
+    if (!hood.atGoal(Hood.FEEDING_TOLERANCE_DEG)) return "HOOD";
+    if (!localizationHealthy()) return "POSE LOST";
+    return null;
+  }
+
+  /** What is holding the current state back from shooting, for the driver's screen; "" when nothing is. */
+  String blockedBy() {
+    String blocker = switch (state) {
+      case PREPARE_SCORE -> isInAllianceZone() ? scoreBlocker() : "OUT OF ZONE";
+      case PREPARE_FEED -> feedBlocker();
+      case PREPARE_FALLBACK_SCORE -> {
+        if (isMoving()) yield "STOP TO SHOOT (NO POSE)";
+        if (!swerveAtGoal()) yield "HEADING";
+        if (!shooterAtSpeedDebounced) yield "SPIN-UP";
+        yield hood.atGoal() ? null : "HOOD";
+      }
+      case PREPARE_FALLBACK_FEED -> {
+        if (!swerveAtGoal()) yield "HEADING";
+        if (!shooterAtSpeedDebounced) yield "SPIN-UP";
+        yield hood.atGoal(Hood.FEEDING_TOLERANCE_DEG) ? null : "HOOD";
+      }
+      default -> null;
+    };
+    return blocker == null ? "" : blocker;
   }
 
   /**
@@ -438,12 +482,7 @@ public class RobotManager {
    * check IMU acceleration, SOTM, hub activity, or the trench (581).
    */
   private boolean feedGate() {
-    return swerveAtGoal()
-        && !swerveMovingBeyondSafeSpeed()
-        && shooterAtSpeedDebounced
-        && isInSafeFeedingLocation()
-        && hood.atGoal(Hood.FEEDING_TOLERANCE_DEG)
-        && localizationHealthy();
+    return feedBlocker() == null;
   }
 
   /** The FEED-stay re-check (581). */
@@ -654,18 +693,31 @@ public class RobotManager {
   }
 
   // ==========================================================================================
-  // Stubbed inputs — replaced when Swerve / Localization / Vision / HealthManager land.
-  // Each returns the shoot-PERMISSIVE value so the machine is exercisable in sim now.
+  // Localization: 581's HealthManager.isLocalizationHealthy() and Localization.isTrustworthy(),
+  // answered by the robot's LocalizationStatus (setLocalization). Until one is given - the unit
+  // tests that exercise the machine alone - both answer true, the old stubbed value.
   // ==========================================================================================
 
-  /** TODO(localization): HealthManager.isLocalizationHealthy(). Stub true -> never picks the FALLBACK pipeline. */
-  private boolean localizationHealthy() {
-    return true;
+  private BooleanSupplier localizationHealthy = () -> true;
+  private BooleanSupplier localizationTrustworthy = () -> true;
+
+  /**
+   * Where the two localization questions are answered.
+   *
+   * @param healthy good enough to aim and feed from (false picks the FALLBACK pipelines)
+   * @param trustworthy good enough to score from
+   */
+  public void setLocalization(BooleanSupplier healthy, BooleanSupplier trustworthy) {
+    this.localizationHealthy = healthy;
+    this.localizationTrustworthy = trustworthy;
   }
 
-  /** TODO(localization): Localization.isTrustworthy(). */
+  private boolean localizationHealthy() {
+    return localizationHealthy.getAsBoolean();
+  }
+
   private boolean localizationTrustworthy() {
-    return true;
+    return localizationTrustworthy.getAsBoolean();
   }
 
   // ---- The aim and the field, through AimingStatus (the questions 581's RobotManager asks its Swerve, Localization
@@ -737,8 +789,7 @@ public class RobotManager {
 
   /**
    * Begins scoring. The health check picks the normal vs FALLBACK pipeline; the guard prevents
-   * interrupting an in-progress shot. (Health is stubbed healthy, so this currently always picks the
-   * normal PREPARE_SCORE pipeline.)
+   * interrupting an in-progress shot.
    */
   public void prepareScoreRequest() {
     if (state != RobotManagerState.FALLBACK_SCORE && state != RobotManagerState.SCORE) {
@@ -957,5 +1008,6 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ShooterAtSpeedDebounced", shooterAtSpeedDebounced);
     CatalystLog.log("RobotManager/ScoringDistanceMeters", scoringDistanceMeters);
     CatalystLog.log("RobotManager/HoodHoming", hoodHoming);
+    CatalystLog.log("RobotManager/BlockedBy", blockedBy());
   }
 }

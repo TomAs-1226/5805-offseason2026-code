@@ -352,6 +352,17 @@ public final class Constants {
     public static final double CAMERA_HOT_CELSIUS = 80.0;
 
     /**
+     * A tag fix's XY standard deviation is {@code BASE x (1 + d^2 x SCALING) / tags}, d the distance
+     * to the tags in metres (Catalyst's VisionSubsystem). 581 uses {@code 0.01 x d^0.8}: at 1 / 2 /
+     * 3 / 4 m that is 0.010 / 0.017 / 0.024 / 0.030 m. These give 0.058 / 0.080 / 0.118 / 0.170 m,
+     * about five times less trust than 581, on purpose: our camera mounts are not yet measured as
+     * well as theirs. Tighten toward 581 once the taped-spot and hand-push tests pass.
+     */
+    public static final double XY_STD_DEV_BASE = 0.05;
+
+    public static final double XY_STD_DEV_DISTANCE_SCALING = 0.15;
+
+    /**
      * 581's camera numbers to the NWU transform Catalyst's LimelightSource takes (and uploads as
      * {@code camerapose_robotspace_set}).
      *

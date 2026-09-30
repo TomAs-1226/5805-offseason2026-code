@@ -1,0 +1,54 @@
+package frc.robot.localization;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+class HubTagModeAndSteadinessTest {
+
+  @Test
+  void hubTagsOnlyOnceAHubTagIsInView() {
+    assertEquals(HubTagMode.Mode.ALL_TAGS, HubTagMode.next(false, true));
+    assertEquals(HubTagMode.Mode.WAITING_FOR_HUB_TAGS, HubTagMode.next(true, false));
+    assertEquals(HubTagMode.Mode.HUB_TAGS, HubTagMode.next(true, true));
+  }
+
+  @Test
+  void rawFiducialsAreReadSevenNumbersATag() {
+    // Two tags: 14 (not a hub tag) then 25 (blue hub).
+    double[] raw = {14, 0.1, 0.2, 0.3, 2.5, 2.6, 0.01, 25, 0.1, 0.2, 0.3, 2.5, 2.6, 0.01};
+    assertTrue(HubTagMode.seesAny(raw, HubTagMode.BLUE_HUB_TAGS));
+    assertFalse(HubTagMode.seesAny(raw, HubTagMode.RED_HUB_TAGS));
+    assertFalse(HubTagMode.seesAny(new double[] {25, 0.1}, HubTagMode.BLUE_HUB_TAGS), "a torn array");
+    assertFalse(HubTagMode.seesAny(new double[0], HubTagMode.BLUE_HUB_TAGS));
+  }
+
+  @Test
+  void theHubSetsAre581sAndSorted() {
+    assertArrayEquals(new double[] {2, 3, 4, 5, 8, 9, 10, 11}, HubTagMode.toArray(HubTagMode.RED_HUB_TAGS));
+    assertArrayEquals(new double[] {18, 19, 20, 21, 24, 25, 26, 27}, HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS));
+    assertEquals(32, HubTagMode.ALL_TAGS.length);
+  }
+
+  @Test
+  void steadinessIs581sTenLoopAverageUnderAThirdOfAG() {
+    ShotSteadiness s = new ShotSteadiness();
+    assertTrue(s.steady(ShotSteadiness.DEFAULT_THRESHOLD_MPS2), "no reading: never blocks a shot");
+    for (int i = 0; i < 10; i++) {
+      s.add(1.2, 0.0); // a Pigeon at rest reads about this much (Catalyst X1)
+    }
+    assertTrue(s.steady(ShotSteadiness.DEFAULT_THRESHOLD_MPS2));
+    // One hard hit is averaged over ten loops: 1.2 x 9/10 + 25/10 = 3.58 m/s^2 > 3.43.
+    s.add(25.0, 0.0);
+    assertFalse(s.steady(ShotSteadiness.DEFAULT_THRESHOLD_MPS2));
+    for (int i = 0; i < 10; i++) {
+      s.add(0.5, 0.5);
+    }
+    assertTrue(s.steady(ShotSteadiness.DEFAULT_THRESHOLD_MPS2), "the hit has left the window");
+    s.add(Double.NaN, 0.0);
+    assertEquals(Math.hypot(0.5, 0.5), s.magnitude(), 1e-9, "a missing reading changes nothing");
+  }
+}

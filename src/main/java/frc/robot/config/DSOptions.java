@@ -10,7 +10,11 @@ import org.wpilib.networktables.BooleanSubscriber;
  * table shape is stable from the start.
  */
 public final class DSOptions {
+  /** Off: no tag fix is fused, localization reads LOST and RobotManager runs its FALLBACK pipelines. */
   public static final BooleanSubscriber USE_TAG_LIMELIGHTS = DSOption.of("UseTagLimelights", true);
+
+  /** 581's hub-tag mode: while scoring, the cameras solve from our hub's tags only (HubTagMode). */
+  public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", true);
   public static final BooleanSubscriber USE_HUB_STATE = DSOption.of("UseHubState", true);
   public static final BooleanSubscriber USE_BUMP_ASSIST = DSOption.of("UseBumpAssist", false);
   public static final BooleanSubscriber USE_CANRANGE = DSOption.of("UseCANRange", true);
@@ -18,8 +22,9 @@ public final class DSOptions {
       DSOption.of("UseTowerSensor", RobotKind.IS_COMP_BOT);
 
   /**
-   * Drives hub behavior when there is no FMS game-specific message — i.e. it is the only thing
-   * driving hub activity in simulation. Not optional polish.
+   * Who won auto, in SIMULATION only, where there is no FMS. On the robot an absent FMS message
+   * falls to the operator's won/lost buttons and then to "unknown" (hub gate open), never to this -
+   * see HubActivity.resolveWinner.
    */
   public static final BooleanSubscriber DEFAULT_WON_AUTO = DSOption.of("DefaultWonAuto", true);
 
