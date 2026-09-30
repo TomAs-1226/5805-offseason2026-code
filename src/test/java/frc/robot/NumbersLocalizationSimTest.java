@@ -84,5 +84,25 @@ class NumbersLocalizationSimTest {
     robot.driveOwner.toggleOperator();
     run(robot, 2);
     assertTrue(nt("/Catalyst/Numbers/DriveOwner").startsWith("DRIVER"), "given back");
+
+    // An auto started blind puts the pose at the routine's start; one started with a healthy pose
+    // keeps vision's, which catches a robot set down off its mark.
+    Pose2d elsewhere = new Pose2d(1.0, 1.0, Rotation2d.kZero);
+    robot.drive.resetPose(elsewhere);
+    useTags.setBoolean(false);
+    run(robot, 3);
+    robot.autonomous("Left normal", true,
+        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
+    Pose2d start = robot.autos.startPoseFor("Left normal").orElseThrow();
+    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);
+    assertEquals("START POSE", nt("/Catalyst/Numbers/Auto/PoseFrom"));
+
+    useTags.setBoolean(true);
+    robot.drive.resetPose(elsewhere);
+    run(robot, 3);
+    robot.autonomous("Left normal", true,
+        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
+    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(elsewhere.getTranslation()), 0.05);
+    assertEquals("VISION", nt("/Catalyst/Numbers/Auto/PoseFrom"));
   }
 }

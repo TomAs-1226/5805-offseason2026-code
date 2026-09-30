@@ -545,7 +545,28 @@ public final class Numbers {
   Command autonomous(String name, boolean drives, Supplier<? extends Command> routine) {
     armHomingOnFirstEnable();
     hubActivity.autonomousInit();
+    seedAutoStart(name);
     return drives ? guarded(name, DriveGuard.Use.DRIVE, routine) : routine.get();
+  }
+
+  /**
+   * Where an auto starts from. With the pose at least HEALTHY, vision's pose stands - it catches a
+   * robot set down 20 cm off its mark. Otherwise, for a routine that names a start (581's four), the
+   * pose is reset to it: the routines drive to field coordinates, and a pose vision never placed is
+   * wherever the robot last was, or the origin. ResetPoseForAuto off leaves the pose alone.
+   */
+  private void seedAutoStart(String name) {
+    String from = "VISION";
+    if (!localization.healthy()) {
+      var start = autos.startPoseFor(name);
+      if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
+        drive.resetPose(start.get());
+        from = "START POSE";
+      } else {
+        from = start.isPresent() ? "NOTHING (ResetPoseForAuto off)" : "NOTHING (routine needs none)";
+      }
+    }
+    CatalystLog.log("Numbers/Auto/PoseFrom", from);
   }
 
   /** Arms the hood and deploy homing sequences the first time the robot is enabled for a match. */

@@ -49,6 +49,7 @@ public final class NumbersAutos {
     this.context = context;
     selector.addCustom("Do nothing", this::doNothing);
     selector.addCustom("Leave", this::leave);
+    selector.addCustom("Shoot and leave", this::shootAndLeave);
     for (AutoRoutines.Routine r : FROM_581) {
       selector.addCustom(r.label, () -> routine(r));
       starts.put(r.label, r.startBlue);
@@ -80,6 +81,16 @@ public final class NumbersAutos {
         .map(p -> context.red().getAsBoolean() ? AllianceFlipUtil.flip(p) : p));
   }
 
+  /**
+   * Where the routine an op mode runs expects the robot set down, on our alliance; empty for one that
+   * does not care. "Selected on dashboard" means the chooser's routine.
+   */
+  Optional<Pose2d> startPoseFor(String opModeName) {
+    String name = starts.containsKey(opModeName) ? opModeName : selector.getSelectedName();
+    return Optional.ofNullable(starts.get(name))
+        .map(p -> context.red().getAsBoolean() ? AllianceFlipUtil.flip(p) : p);
+  }
+
   private String currentAutoName() {
     try {
       String fromDs = org.wpilib.driverstation.RobotState.getOpMode();
@@ -103,6 +114,22 @@ public final class NumbersAutos {
    * Straight out 1.5 m along the way the robot faces, then X-brake. Relative to wherever it is set
    * down, so it needs no field position.
    */
+  /**
+   * The auto to run when anything is in doubt: shoot the preload from where the robot is set down,
+   * aimed, for 581's shot window (2 s, then until the hopper stops shooting, 3.25 s at most), then
+   * Leave. Nothing but the aim and one straight leg.
+   */
+  CatalystCommand shootAndLeave() {
+    return Commands.sequence(
+            Commands.runOnce(context.robotManager()::prepareScoreRequest),
+            context.aimedShot() != null
+                ? context.aimedShot().shoot(2.0, 3.25)
+                : Commands.waitSeconds(3.25),
+            Commands.runOnce(context.robotManager()::idleRequest),
+            leave())
+        .withName("Shoot and leave");
+  }
+
   CatalystCommand leave() {
     Pose2d[] target = new Pose2d[1];
     return Commands.sequence(

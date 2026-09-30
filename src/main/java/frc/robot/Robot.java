@@ -95,6 +95,14 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Shoot and leave", group = "Numbers",
+              description = "Shoots the preload, aimed, where it is set down, then leaves")
+  public static class ShootAndLeave extends CommandOpMode {
+    public ShootAndLeave() {
+      super(() -> ROBOT.autonomous("Shoot and leave", true, ROBOT.autos::shootAndLeave));
+    }
+  }
+
   // 581's comp-bot autos (frc.robot.autos.AutoRoutines). The names match the chooser's, which is how
   // the auto start check knows where each expects the robot set down.
 
