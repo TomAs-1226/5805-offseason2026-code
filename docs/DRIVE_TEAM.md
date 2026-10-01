@@ -1,6 +1,7 @@
 # Numbers: the drive-team card
 
-One page, for printing. Written 2026-09-29 from the code on the `systemcore` branch. The pad map is
+One page, for printing. Written 2026-09-29 and brought up to date on 2026-09-30 for the shared
+control (`PROMETHEUS.md`), from the code on the `systemcore` branch. The pad map is
 `NumbersControls.java`; the rumble is in `Numbers.bindControls`. Nothing here has been tried on the
 robot yet.
 
@@ -20,12 +21,11 @@ robot yet.
 | Input | Does |
 |---|---|
 | Left stick | Drive, field-centric |
-| Right stick | Turn. The aim takes over the turning while the robot shoots; the bump assist squares it to a bump |
+| Right stick | Turn. At rest, the robot holds its heading while you drive. Push it and the turn is yours at once. The aim takes over the turning while the robot shoots; at assist level FULL the bump assist squares it to a bump |
 | L1 | Shoot: scores in our zone, feeds anywhere else |
 | R1 (hold) | Intake |
 | Circle (hold) | Eject |
 | Cross | Stop shooting or feeding |
-| Triangle (hold) | Go shoot: drives to the nearer shooting spot, shoots, stops. Let go, or push a stick hard, to cancel |
 | Square (hold) | X-brake |
 | R2 (hold) | Overdrive, only if the Driver Station delivers R2. Not while shooting |
 
@@ -41,13 +41,59 @@ and 4.0 m/s feeding.
 | Cross | We won auto |
 | Circle | We lost auto |
 | D-pad up | Forward is where the robot faces now (reset heading) |
+| D-pad left | Less help: assist level down (FULL, LIGHT, OFF). One, two or three buzzes for OFF, LIGHT, FULL |
+| D-pad right | More help: assist level up (OFF, LIGHT, FULL). Same buzzes |
+| Right stick | Nudge the heading while the driver drives. Once the operator has taken the drive, it is the turn stick |
 | R1 | Force a shot. Skips every safety check |
 | Triangle | Unjam |
 | Square | Home the hood and the deploy |
 | L1 (hold) | The intake gets the current |
 
 Cross and Circle count only when the field has not said who won auto. Once the field has said, they are ignored.
-The speed limit never slows the operator.
+The speed limit never slows the operator, and it goes back to 100% each time teleop starts.
+
+## How much the robot helps
+
+The operator sets the **assist level** on the D-pad. It starts on LIGHT (see the profiles below).
+
+| Level | What the robot does |
+|---|---|
+| OFF | The sticks are untouched: no heading hold, no smoothing. The aim still turns the robot while it shoots; that is the shot, not an assist |
+| LIGHT | Heading hold while you drive, and smoothing of launch and stop (a slammed stick ramps the robot instead of jerking it). Needs only the gyro, not the pose |
+| FULL | LIGHT, plus the bump snap and the trench centring. **Neither has been driven on the robot yet.** Try FULL in shadow mode first (see the pit switches) |
+
+The rule everyone should know: **the driver's turn stick always wins, immediately.** Push it past its
+deadband and every heading help lets go that same loop. The hold comes back only after the stick has
+rested and the robot has stopped rotating. An assist never makes the robot go faster than the driver
+asked.
+
+The launch limit is the profile's, lowered to what Physics Core says the carpet and the robot's
+stability allow, but never under 4 m/s^2.
+
+## Driver profiles
+
+A profile is a set of numbers for one kind of driver. NEUTRAL runs when nobody chooses.
+
+| Profile | Speed cap | Launch limit | Stop limit | Hold gain | Starts on |
+|---|---|---|---|---|---|
+| NEUTRAL | 100% | 10 m/s^2 | 12 m/s^2 | 5.0 | LIGHT |
+| NEW_DRIVER | 70% | 6 m/s^2 | 9 m/s^2 | 6.0 | LIGHT |
+| VETERAN | 100% | 12 m/s^2 | 14 m/s^2 | 4.0 | LIGHT |
+
+**Every profile starts on LIGHT**, because FULL's two assists have not run on the robot. The operator
+raises it from the pad.
+
+To choose one, write its name (any case) to the NetworkTables string `/Catalyst/Numbers/Driver/Profile`.
+A name it does not know changes nothing. Choosing a profile writes its numbers into the live knobs, and
+sets the assist level to the profile's. The knobs can then be tuned in a session with that driver:
+
+- `/Catalyst/Numbers/Driver/SpeedCap`
+- `/Catalyst/Numbers/Driver/AccelLimitMps2`
+- `/Catalyst/Numbers/Driver/DecelLimitMps2`
+- `/Catalyst/Numbers/Driver/HoldKp`
+
+The topic reads NEUTRAL each time the robot boots. The operator's speed limit (Create) is not part of a
+profile: it goes back to 100% each time teleop starts.
 
 ## Rumble
 
@@ -58,11 +104,11 @@ of them (0 to 1).
 |---|---|---|
 | Triple tap | Both | The drive was handed over or handed back (operator Options) |
 | 1, 2 or 3 buzzes | Operator | Driver speed limit is now 100%, 70% or 45% |
+| 1, 2 or 3 buzzes | Operator | Assist level is now OFF, LIGHT or FULL (D-pad left / right) |
 | Long, about a second into teleop | Operator | Nobody knows who won auto. Press Cross (won) or Circle (lost) |
 | Double tap | Driver | The robot is shooting |
 | Short | Operator | The hopper reads full |
 | Long | Driver | Tip risk is high; or the drive guard is holding the drivetrain (heard once, at the start) |
-| Double tap, on pressing Triangle | Driver | Go shoot refused: the pose is not TRUSTED. Drive there yourself |
 | Long | Both | A brownout is predicted; or the safety watchdog tripped |
 
 Nothing buzzes for "moving too fast" or "near trench": read the screen for those.
@@ -105,7 +151,19 @@ DEPLOY STOWED, FEED PATH BLOCKED, POSE LOST.
 - **`HubActivity/WinnerSource`**: who told the robot the auto result. FMS, OPERATOR (Cross or Circle pressed),
   or UNKNOWN. When UNKNOWN the hub gate stays open. `SIM_DEFAULT` appears only in simulation.
 - **`HubActivity/WonAuto`**: WON, LOST or `?`.
-- **`Numbers/Assist`**: which assist steers: NONE, TRENCH, BUMP or GO_SHOOT.
+- **`Numbers/Assist`**: which field assist steers: NONE, TRENCH or BUMP. Only more than NONE at assist
+  level FULL.
+- **`Numbers/Shared/*`**: what the shared control decided this loop, and why.
+  - `HeadingOwner`: who turns the robot. DRIVER (your turn stick), OPERATOR (the operator's nudge),
+    AIM (the shot), BUMP (squaring to a bump), HOLD (keeping the heading), or NONE.
+  - `Authority`: how much of the turn that owner has, 0 to 1. An assist ramps in over about a quarter
+    of a second; the driver has 1.
+  - `Reason`: a few words on why, for example "holding the heading".
+  - `TranslationOwner`: who sets the direction of travel: DRIVER, or TRENCH while it centres the robot.
+  - `Profile`, `AssistLevel`: the live profile and level.
+  - `AccelLimitMps2`: the launch limit in use (-1 when nothing limits, at level OFF).
+  - `PhysicsAccelMps2`: the limit Physics Core says the carpet and the robot allow.
+  - `Shadow`: whether shadow mode is on.
 - **`Numbers/Shots/ThisMatch`**: roughly how many balls were fired this match (counted at the tower
   sensor; two balls pressed together count as one, so it reads low). Resets when auto starts.
 - **`Numbers/Auto/PoseFrom`**: where an auto took its starting pose. VISION (vision's pose stood),
@@ -125,8 +183,9 @@ each time the robot boots**, so a change made on a dashboard does not survive a 
 | `PitFunctionality` | off | **Must be OFF on the field.** On, the hub gate is always open and the fallback shot ignores the pose and the robot's motion; it is for bench testing |
 | `UseBumpAssist` | on | 581's bump assist is off. On: driving at a bump (faster than 0.5 m/s, within 22.5 degrees), the heading snaps square to it and the driver keeps the speed. It does not slow down; 581 crosses fast on purpose |
 | `UseTrenchAssist` | on | Driving at a trench (faster than 0.75 m/s, within 30 degrees), the robot is no longer steered onto its centre line. The driver keeps the speed and the turn either way |
-| `UseGoShoot` | on | Triangle does nothing |
+| `AssistShadow` | off | On is shadow mode: the shared control works out its decision and logs it under `Numbers/Shared/`, but the sticks alone drive. For the first minutes of a new assist on the real robot: drive, then read the log to see what it would have done. The aim still turns the robot while it shoots. Turn it off to let the assists act |
 
+The bump and trench switches only matter at assist level FULL; at LIGHT and OFF neither assist runs.
 Both assists need the pose at least HEALTHY, act only in teleop, and give way to the aim while it shoots.
 
 There are other switches (`UseCANRange`, `UseTowerSensor`, `DefaultWonAuto`, `UseTeleopTimer`); leave them

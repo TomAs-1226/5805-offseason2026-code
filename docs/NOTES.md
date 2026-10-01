@@ -113,7 +113,7 @@ they can be restored.
 ## Catalyst library fixes found here
 
 Both shipped in FrcCatalyst 2.0.0-alpha.4 (tag `v2.0.0-alpha.4`, 2026-09-19, a source build like
-every release of the alpha-6 line), which Numbers built against until 2026-09-29 (it now builds against 2.0.0-rc.2-a6, see below):
+every release of the alpha-6 line), which Numbers built against until 2026-09-29 (it moved to 2.0.0-rc.2-a6 that day and to 2.0.0-rc.3-a6 on 2026-09-30, see below):
 
 - **6911f3c**: `CatalystMotor.setSupplyCurrentLimit` (and the stator/both variants) wrote the leader
   only, so a follower kept its boot limit through every power state. On alpha.3 Numbers'
@@ -180,3 +180,19 @@ drive-team card for the result. What changed in the code:
 - **Physics Core's speed scale no longer reaches the sticks.** It is published only.
 - **Autos** start from vision's pose when it is at least HEALTHY, otherwise from their start pose;
   "Shoot and leave" was added.
+
+## 2026-09-30: shared control
+
+Teleop is one drive command under shared control ("Autonomy 2.1", planned in `PROMETHEUS.md`; the
+drive-team side is `DRIVE_TEAM.md`). Numbers now builds against FrcCatalyst 2.0.0-rc.3-a6, cut locally
+(not pushed).
+
+- **`driveToPose` was wrong on Red.** It sent a field-frame velocity through the operator-perspective
+  request, which Phoenix turns 180 degrees on Red. Proven in simulation: on Red, a 1 m move ended
+  3.9 m the wrong way. Every Red auto leg, "Leave" and "Shoot and leave" would have driven away from
+  its target until the timeout. Fixed in rc.3-a6.
+- **Why nothing caught it:** no simulation test set an alliance. **Lesson: every simulation test that
+  drives runs on both alliances.** `SharedControlScenario` does, on Blue and on Red.
+- **Go shoot is gone,** with its button, pit switch and constants. No pre-programmed drives in teleop.
+- **What replaced the four teleop commands:** `Numbers.updateSharedControl` decides once a loop and
+  `teleopDrive` sends it on the field through `driveFieldAbsolute`. See `PROMETHEUS.md` for the rules.

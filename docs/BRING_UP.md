@@ -244,7 +244,9 @@ blue when a ball fed now would land).
 
 4. **Drive** mode, enabled. **Read:** `/Catalyst/Numbers/DriveGuard/DriveAllowed` true. Physics Core may
    no longer scales the sticks (its recommendation is published as `/Catalyst/Numbers/SpeedScale`
-   only); `/Catalyst/Numbers/Localization/Level` shows whether a camera has placed the robot.
+   only; it does lower the launch limit, see `/Catalyst/Numbers/Shared/PhysicsAccelMps2`);
+   `/Catalyst/Numbers/Localization/Level` shows whether a camera has placed the robot. The operator's
+   D-pad left / right sets the assist level (starts on LIGHT); `docs/DRIVE_TEAM.md` has the rest.
 
 ## Vision, when the cameras are on
 

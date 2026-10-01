@@ -3,8 +3,47 @@
 **Internal name. In FrcCatalyst and anything public this is "Autonomy 2.1: shared control".** This
 repository is private; the library's is public, so the name PROMETHEUS stays here.
 
-Written 2026-09-30, about nine days before Numbers' first competition. This is a plan; none of it is
-built yet. It follows `COMPETITION_PLAN.md`, which covers what landed on 2026-09-29.
+Written 2026-09-30, about nine days before Numbers' first competition. The plan below is as written
+that morning; the status section says what has landed since. It follows `COMPETITION_PLAN.md`, which
+covers what landed on 2026-09-29. The drive team's side of it is `DRIVE_TEAM.md`.
+
+## Status, 2026-09-30
+
+Landed in commit 4b14e6e on the `systemcore` branch, on FrcCatalyst `2.0.0-rc.3-a6` (cut locally, not
+pushed). 239 tests, 0 failures. Item numbers are the plan's own.
+
+**Landed**
+- **F1, F2:** `driveToPose` is fixed on Red, and `SharedControlScenario` runs the drive legs and teleop
+  on Blue and on Red.
+- **F3, F4:** the heading reset clears the hold, and the hold is taken only once the robot has stopped
+  rotating. Both are in the library, `2.0.0-rc.3-a6`, which exists only on this laptop (see F11 below).
+- **F5, F6:** the driver's turn stick wins over the bump snap, and the assists have hysteresis.
+- **F7:** teleop is one command, so nothing is interrupted and nothing has to come back.
+- **F8:** go shoot is removed (decision D1), with its button, its pit switch and its constants.
+- **F9:** the velocity limiter (T1) and Physics Core's limit on it.
+- **F10:** the operator's speed limit goes back to 100% when teleop starts.
+- **F12:** a NaN feeder current no longer reaches the shooter feedforward.
+- **F13, partly:** `Status/BatteryVolts` is published and the stale comment is fixed. The risk that a
+  second flywheel mechanism would overwrite the Console's tunables manifest is not addressed.
+- **H1** (heading hold), **H3** (bump snap), **H4** (operator heading nudge).
+- **T1** (acceleration limit), **T3** (trench centring).
+- **O1** (assist level on the D-pad, with the buzz), **O2** (the nudge).
+- **P1** (driver profiles), **P3** (shadow mode, the `AssistShadow` switch).
+- **Section 6, items 1 to 3:** the pure cores are unit-tested, the simulation tests run on both
+  alliances, and the replay is done. The recorded session of a real driver (8.2 minutes, 50 Hz) was
+  replayed through the cores: the stick asks for up to 389 m/s^2 and the limiter sends at most 12; the
+  heading that wandered 5.2 degrees on a typical stretch stays within 0.33 with the hold.
+- **D2:** the cores are in the library.
+- **D3:** every preset starts on LIGHT. This is stricter than the plan's table, which had NEW DRIVER on
+  FULL; see section 5.
+
+**Not done**
+- **H5**, the auto X-brake while shooting at rest.
+- **P2**, the Console line. In progress separately.
+- **F11 and D4:** nothing is pushed. The library tag and the branches are on this laptop, so only this
+  laptop can build the robot.
+- **Sessions A and B on the robot.** Nothing here has driven on the real robot. In particular the bump
+  snap and the trench centring (FULL) have not run on it.
 
 ## What it is
 
@@ -23,7 +62,7 @@ that cannot be tested on a laptop first.
 
 ## What it is not
 
-- Not paths. No "go here" buttons. (Yesterday's go-shoot on Triangle is one; see decision D1.)
+- Not paths. No "go here" buttons. (Go-shoot on Triangle was one; it was removed, see decision D1.)
 - Not perception. There is no forward camera and no accelerator, so the robot cannot see balls or other
   robots. Nothing here pretends to.
 - Not the Autonomy 2.0 cycle or task cores (`CycleCore`, `TaskArbiter`, `ChaseCore`). They stay unused
@@ -35,6 +74,7 @@ that cannot be tested on a laptop first.
 
 An audit of the library release (`2.0.0-rc.2-a6`) and of yesterday's robot code found these. They are
 ranked by what they would cost in a match. **F1 has to be fixed before the robot drives any auto.**
+The evidence column describes the code as it was that morning, before the fixes in the status above.
 
 | # | Problem | Evidence | Fix | Where |
 |---|---|---|---|---|
@@ -87,8 +127,8 @@ sticks ──> DriverProfile ──> driver command (vx, vy, turn; field frame, 
 - **Numbers**: the field-specific proposals (bump, trench, aim), the operator's controls, the profiles,
   and the one Phoenix request.
 
-**One teleop drive command.** Today teleop is four commands that swap in and out (plain drive, aimed
-drive, assisted drive, go-shoot), which is where F6 and F7 come from. In 2.1 teleop is a single command
+**One teleop drive command.** Teleop used to be four commands that swapped in and out (plain drive,
+aimed drive, assisted drive, go-shoot), which is where F6 and F7 came from. In 2.1 teleop is a single command
 that runs the blender every loop. Nothing is interrupted, so nothing can fail to come back.
 
 ### The seven rules of non-intrusion
@@ -181,18 +221,28 @@ Console shows which one is live.
 | Setting | NEUTRAL (default) | NEW DRIVER | VETERAN |
 |---|---|---|---|
 | Top speed cap | 100% | 70% | 100% |
-| Acceleration limit | traction limit | lower, gentler | traction limit |
-| Heading hold | on, light | on, firm | on, light |
-| Default assist level | LIGHT | FULL | OFF or LIGHT |
-| Stick deadband, turn deadband, curve | today's values | today's values | the driver's own |
+| Launch limit | 10 m/s^2 | 6 m/s^2 | 12 m/s^2 |
+| Stop limit | 12 m/s^2 | 9 m/s^2 | 14 m/s^2 |
+| Heading hold gain | 5.0 | 6.0 | 4.0 |
+| Default assist level | LIGHT | LIGHT | LIGHT |
 
-- **NEUTRAL** drives like Numbers does today, plus the fixes. It is what runs if nobody chooses.
+These are the numbers in `drive/DriverPreset.java`. Physics Core can lower the launch limit further,
+never under 4 m/s^2. The plan first had stick deadband, turn deadband and curve in the profile; they are
+not (they stay their own live knobs).
+
+- **NEUTRAL** drives like Numbers did before, plus the smoothing and the hold. It is what runs if nobody
+  chooses.
 - **NEW DRIVER** comes from the recording: this driver lives at full stick, so the cap sets their speed,
-  not the stick.
+  not the stick. The plan started this profile on FULL. It starts on LIGHT: FULL's bump snap and trench
+  centring have not run on the robot, and a new driver is the last person to find out what they do.
+  The operator raises the level when it has been tried.
 - **VETERAN** is for the old driver if they return: tune it with them in one session.
 
 The numbers in a profile are live-tunable, so a session with a driver adjusts their profile without a
-redeploy. The operator's assist level overrides the profile's default during a match.
+redeploy. Choosing a profile writes its numbers into the live knobs (`Driver/SpeedCap`,
+`Driver/AccelLimitMps2`, `Driver/DecelLimitMps2`, `Driver/HoldKp`); it is chosen on the string topic
+`/Catalyst/Numbers/Driver/Profile`. The operator's assist level overrides the profile's default during a
+match.
 
 ---
 
@@ -233,14 +283,15 @@ If time runs short, steps 1–3 and session A are the core. H5 and trench centri
 
 ## 8. Decisions for Thomas
 
-- **D1. Go-shoot (Triangle).** It is a pre-programmed drive, which is what this plan avoids, and it is
-  broken on Red until F1 lands. Recommendation: switch it off by default now and remove the binding;
-  keep the code for after the event.
+- **D1. Go-shoot (Triangle).** It is a pre-programmed drive, which is what this plan avoids, and it was
+  broken on Red until F1 landed. Recommendation was to switch it off and remove the binding.
+  **Decided and done 2026-09-30:** it is removed, with its button, its option and its constants. The code
+  is not kept; it is in the git history.
 - **D2. Where the cores live.** Recommendation: in the library as Autonomy 2.1, because a library
   release is needed for F1 anyway and pure cores carry little risk. The alternative is to keep them in
-  Numbers until after the event and release nothing but the fixes.
-- **D3. Bump and trench defaults.** Both default on today and neither has run on the robot. With the
-  assist level, they would be on only at FULL. Recommendation: NEUTRAL starts at LIGHT, so they are off
-  until someone asks for them.
+  Numbers until after the event and release nothing but the fixes. **Done: the cores are in the library.**
+- **D3. Bump and trench defaults.** Both defaulted on and neither has run on the robot. With the
+  assist level, they are on only at FULL. Recommendation: NEUTRAL starts at LIGHT, so they are off
+  until someone asks for them. **Done, and stricter: every preset starts on LIGHT** (section 5).
 - **D4. Pushing.** The library tag and both branches are unpushed. Until they are pushed, only this
   laptop can build the robot (F11).
