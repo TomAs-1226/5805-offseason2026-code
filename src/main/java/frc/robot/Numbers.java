@@ -119,8 +119,8 @@ import org.wpilib.system.Timer;
  *
  * <p>Everything Catalyst 2.x offers that applies to Numbers is wired the way Catalyst X1 wires it:
  * the spec sheet and device roster (Console's Park view), the CAN plan in CANRegistry and its bus
- * health, the Pigeon and the Systemcore's own IMU as a pair, Physics Core with its constraints on the
- * driver's speed, three Limelights through VisionSubsystem, alerts, the auto chooser and its start
+ * health, the Pigeon and the Systemcore's own IMU as a pair, Physics Core with its limit on how hard
+ * the robot may launch, three Limelights through VisionSubsystem, alerts, the auto chooser and its start
  * check, brownout prediction, driver feel and rumble, health checks, the loop monitor, the safety
  * watchdog, the pre-drive system check, Systemcore status, and the Console's tunables and controls
  * manifests.
@@ -196,6 +196,8 @@ public final class Numbers {
   /** This loop's decision and the velocity to send; null outside teleop. */
   private volatile SharedControl.Decision sharedDecision;
   private volatile double[] sharedVelocity = {0.0, 0.0};
+  /** When the decision was made: one too old to be this loop's is never sent. */
+  private volatile double sharedDecisionTime = Double.NaN;
   /** What the sticks alone ask, for shadow mode and the log. */
   private volatile double[] rawVelocity = {0.0, 0.0};
   private volatile double rawOmega;
@@ -262,7 +264,7 @@ public final class Numbers {
   /**
    * Driver feel, through Catalyst's DriverProfile: the translation sticks' deadband, response curve
    * and speed cap, live from /Catalyst/Numbers/Driver/. LINEAR at 581's 0.07 drives exactly as 581's
-   * advancedDrive deadband did, so a fresh robot drives like theirs. Rebuilt when a setting changes -
+   * drive deadband did, so a fresh robot drives like theirs. Rebuilt when a setting changes -
    * a DriverProfile is immutable.
    */
   private volatile DriverProfile profile =
@@ -652,7 +654,9 @@ public final class Numbers {
   CatalystCommand teleopDrive() {
     return drive.run(() -> {
           SharedControl.Decision d = sharedDecision;
-          if (d == null) {
+          // No decision, or one the loop has stopped renewing (the managers paused, a loop overrun):
+          // stand still rather than keep sending what the sticks said a while ago.
+          if (d == null || !(Timer.getTimestamp() - sharedDecisionTime <= Constants.Driving.STALE_DECISION_S)) {
             drive.driveFieldAbsolute(0.0, 0.0, 0.0);
             return;
           }
@@ -761,7 +765,9 @@ public final class Numbers {
     double turn = turnStick(pad);
     boolean nudge = false;
     if (turn == 0.0 && !driveOwner.operatorHasDrive()) {
-      turn = turnStick(operator);
+      // A nudge has to be meant: a pad that is only resting must never take the heading from the aim
+      // or the hold, so it starts further out than a stick that is driving.
+      turn = MathUtil.applyDeadband(-operator.getRightX(), Constants.Driving.NUDGE_DEADBAND);
       nudge = turn != 0.0;
     }
     double omega = turn * drive.getMaxAngularRate() * drive.getSpeedMultiplier();
@@ -809,7 +815,13 @@ public final class Numbers {
 
     // The acceleration limit: the preset's, lowered to what Physics Core says the carpet and the
     // robot's stability allow - but never under a floor, so a bad model cannot make the robot crawl.
-    double physics = constraints.maxAccelerationMpsSq();
+    // Asked along the way the velocity is about to change: a robot is steadier one way than another.
+    double[] sending = limiter.velocity();
+    double changeX = d.vx() - sending[0];
+    double changeY = d.vy() - sending[1];
+    double physics = Math.hypot(changeX, changeY) > 1e-6
+        ? constraints.maxAccelerationMpsSq(new Translation2d(changeX, changeY))
+        : constraints.maxAccelerationMpsSq();
     double accel = Double.POSITIVE_INFINITY;
     double decel = Double.POSITIVE_INFINITY;
     if (level.smooths()) {
@@ -821,6 +833,7 @@ public final class Numbers {
     }
     sharedVelocity = limiter.limit(dt, d.vx(), d.vy(), accel, decel);
     sharedDecision = d;
+    sharedDecisionTime = now;
 
     CatalystLog.log("Numbers/Assist", mode.name());
     CatalystLog.log("Numbers/Shared/HeadingOwner", nudge && d.headingOwner().equals(SharedControl.DRIVER)
