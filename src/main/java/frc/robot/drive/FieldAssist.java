@@ -20,7 +20,10 @@ import org.wpilib.math.geometry.Translation2d;
  * </ul>
  *
  * <p>Both engage only when the robot is moving at the obstacle: faster than 581's threshold, and
- * travelling within 581's angle of one of the obstacle's two aim points. Everything is on the field
+ * travelling within 581's angle of one of the obstacle's two aim points. Once engaged an assist stays
+ * until the robot is well clear of those thresholds ({@link #STAY_SPEED_FRACTION}, {@link
+ * #STAY_EXTRA_ANGLE_RAD}): 581's are hard edges, and a stick held at the edge switched the assist
+ * on and off every loop. Everything is on the field
  * in the Blue Alliance's frame, metres and radians. Pure, so it is unit-tested.
  */
 public final class FieldAssist {
@@ -50,6 +53,12 @@ public final class FieldAssist {
 
   static final double TRENCH_MAX_BEND = 0.75;
 
+  /** An engaged assist stays down to this fraction of its engaging speed. */
+  static final double STAY_SPEED_FRACTION = 0.6;
+
+  /** An engaged assist stays out to this much more than its engaging angle. */
+  static final double STAY_EXTRA_ANGLE_RAD = Math.toRadians(10.0);
+
   /** 581: BUMP_SNAP_ROUND_ANGLE. */
   static final double BUMP_SNAP_RAD = Math.PI / 2.0;
 
@@ -59,29 +68,40 @@ public final class FieldAssist {
    * @param vx the requested velocity on the field, m/s
    */
   public static Mode choose(double x, double y, double vx, double vy, boolean trenchOn, boolean bumpOn) {
-    if (trenchOn && ableToTrenchAssist(x, y, vx, vy)) {
+    return choose(x, y, vx, vy, trenchOn, bumpOn, Mode.NONE);
+  }
+
+  /**
+   * As above, knowing which assist steered last loop: that one stays engaged until the robot is well
+   * clear of its thresholds.
+   */
+  public static Mode choose(double x, double y, double vx, double vy, boolean trenchOn, boolean bumpOn,
+      Mode current) {
+    if (trenchOn && ableToTrenchAssist(x, y, vx, vy, current == Mode.TRENCH)) {
       return Mode.TRENCH;
     }
-    if (bumpOn && ableToBumpAssist(x, y, vx, vy)) {
+    if (bumpOn && ableToBumpAssist(x, y, vx, vy, current == Mode.BUMP)) {
       return Mode.BUMP;
     }
     return Mode.NONE;
   }
 
   /** 581: SwerveAssist.ableToTrenchAssist. */
-  static boolean ableToTrenchAssist(double x, double y, double vx, double vy) {
+  static boolean ableToTrenchAssist(double x, double y, double vx, double vy, boolean engaged) {
     Translation2d robot = new Translation2d(x, y);
     return RebuiltField.inTrenchAssistZone(robot)
-        && movingAt(robot, vx, vy, TRENCH_MIN_SPEED_MPS, TRENCH_ANGLE_TOLERANCE_RAD,
+        && movingAt(robot, vx, vy, TRENCH_MIN_SPEED_MPS * (engaged ? STAY_SPEED_FRACTION : 1.0),
+            TRENCH_ANGLE_TOLERANCE_RAD + (engaged ? STAY_EXTRA_ANGLE_RAD : 0.0),
             RebuiltField.closestAllianceZoneTrenchMidpoint(robot),
             RebuiltField.closestNeutralZoneTrenchMidpoint(robot));
   }
 
   /** 581: SwerveAssist.ableToBumpAssist. */
-  static boolean ableToBumpAssist(double x, double y, double vx, double vy) {
+  static boolean ableToBumpAssist(double x, double y, double vx, double vy, boolean engaged) {
     Translation2d robot = new Translation2d(x, y);
     return RebuiltField.inBumpAssistZone(robot)
-        && movingAt(robot, vx, vy, BUMP_MIN_SPEED_MPS, BUMP_ANGLE_TOLERANCE_RAD,
+        && movingAt(robot, vx, vy, BUMP_MIN_SPEED_MPS * (engaged ? STAY_SPEED_FRACTION : 1.0),
+            BUMP_ANGLE_TOLERANCE_RAD + (engaged ? STAY_EXTRA_ANGLE_RAD : 0.0),
             RebuiltField.closestHubSideBumpPoint(robot),
             RebuiltField.closestTrenchSideBumpPoint(robot));
   }

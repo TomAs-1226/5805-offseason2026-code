@@ -7,8 +7,6 @@ import frc.robot.aiming.NumbersAiming;
 import frc.robot.localization.LocalizationStatus.Level;
 import frc.robot.managers.RobotManagerState;
 import org.junit.jupiter.api.Test;
-import org.wpilib.command3.Command;
-import org.wpilib.command3.Scheduler;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
@@ -106,31 +104,5 @@ class NumbersLocalizationSimTest {
         () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(elsewhere.getTranslation()), 0.05);
     assertEquals("VISION", nt("/Catalyst/Numbers/Auto/PoseFrom"));
-
-    // Go shoot: from 0.8 m off 581's left shooting spot, the robot drives there, the shot pipeline
-    // runs, and it ends idle.
-    Scheduler.getDefault().cancelAll();
-    robot.robotManager.idleRequest();
-    Pose2d spot = frc.robot.autos.AutoRoutines.shootingSpotsBlue().get(0);
-    robot.drive.resetPose(new Pose2d(spot.getX() + 0.6, spot.getY() - 0.5, Rotation2d.fromDegrees(180)));
-    run(robot, 3);
-    Command go = robot.goShoot();
-    Scheduler.getDefault().schedule(go);
-    boolean sawGoShoot = false;
-    boolean sawScoring = false;
-    for (int i = 0; i < 400 && Scheduler.getDefault().isScheduledOrRunning(go); i++) {
-      run(robot, 1);
-      sawGoShoot |= "GO_SHOOT".equals(nt("/Catalyst/Numbers/Assist"));
-      RobotManagerState s = robot.robotManager.getState();
-      sawScoring |= s == RobotManagerState.PREPARE_SCORE || s == RobotManagerState.SCORE;
-    }
-    assertTrue(sawGoShoot, "Console was told go shoot had the drivetrain");
-    assertTrue(sawScoring, "go shoot asked RobotManager to score");
-    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(spot.getTranslation()), 0.25,
-        "it drove to the spot");
-    // It ends idle - and in simulation the hopper reads full, so smart warm-up may already have taken over.
-    RobotManagerState after = robot.robotManager.getState();
-    assertTrue(after == RobotManagerState.IDLE || after == RobotManagerState.WARMUP_SCORE, "ended: " + after);
-    Scheduler.getDefault().cancelAll();
   }
 }

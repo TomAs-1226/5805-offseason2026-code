@@ -10,6 +10,8 @@ import com.ctre.phoenix6.hardware.CANrange;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.swerve.SwerveDrivetrain;
 import com.ctre.phoenix6.swerve.SwerveRequest;
+import frc.lib.catalyst.autonomy.SharedControl;
+import frc.lib.catalyst.autonomy.VelocityLimiter;
 import frc.lib.catalyst.command.CatalystCommand;
 import frc.lib.catalyst.command.Commands;
 import frc.lib.catalyst.hardware.CANRegistry;
@@ -51,8 +53,9 @@ import frc.robot.aiming.ShotAim;
 import frc.robot.autos.AutoRoutines;
 import frc.robot.conveyor.Conveyor;
 import frc.robot.deploy.Deploy;
-import frc.robot.drive.AssistDrive;
+import frc.robot.drive.AssistLevel;
 import frc.robot.drive.DriveOwner;
+import frc.robot.drive.DriverPreset;
 import frc.robot.drive.FieldAssist;
 import frc.robot.drive.Overdrive;
 import frc.robot.feeder.Feeder;
@@ -75,6 +78,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
@@ -182,12 +186,32 @@ public final class Numbers {
   private volatile boolean overdriveHeld;
   /** Who drives: the driver, or the operator who has taken the drive; and the driver's governor. */
   final DriveOwner driveOwner = new DriveOwner();
-  /** The trench and bump assists' requests to Phoenix, and which one steers this loop. */
-  private final AssistDrive assistDrive = new AssistDrive();
+  /**
+   * Autonomy 2.1, shared control: the driver's command and the assists' proposals, blended under its
+   * rules into the one velocity teleop sends (updateSharedControl, teleopDrive).
+   */
+  private final SharedControl shared = new SharedControl(new SharedControl.Config());
+  /** The acceleration limit on the blended velocity. */
+  private final VelocityLimiter limiter = new VelocityLimiter();
+  /** This loop's decision and the velocity to send; null outside teleop. */
+  private volatile SharedControl.Decision sharedDecision;
+  private volatile double[] sharedVelocity = {0.0, 0.0};
+  /** What the sticks alone ask, for shadow mode and the log. */
+  private volatile double[] rawVelocity = {0.0, 0.0};
+  private volatile double rawOmega;
+  private double lastSharedTime = Double.NaN;
   private volatile FieldAssist.Mode assistMode = FieldAssist.Mode.NONE;
-  /** Go shoot: armed while the button is held with a trusted pose, running while it drives or shoots. */
-  private volatile boolean goShootArmed;
-  private volatile boolean goShootRunning;
+  /** How much the shared control helps: the operator's D-pad, starting from the driver's preset. */
+  private volatile AssistLevel assistLevel = DriverPreset.NEUTRAL.assistLevel;
+  private DriverPreset preset = DriverPreset.NEUTRAL;
+  private final StringEntry presetEntry = NetworkTableInstance.getDefault()
+      .getStringTopic(NumbersTunables.PROFILE).getEntry(DriverPreset.NEUTRAL.name());
+  private final DoubleEntry accelLimit = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.ACCEL_LIMIT).getEntry(DriverPreset.NEUTRAL.accelMpsSq);
+  private final DoubleEntry decelLimit = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.DECEL_LIMIT).getEntry(DriverPreset.NEUTRAL.decelMpsSq);
+  private final DoubleEntry holdKp = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.HOLD_KP).getEntry(DriverPreset.NEUTRAL.holdKp);
   /** Roughly how many balls have gone into the shooter this match. */
   private final ShotCounter shots = new ShotCounter();
   private final DoubleEntry turnDeadband = NetworkTableInstance.getDefault()
@@ -285,6 +309,10 @@ public final class Numbers {
     aimExit.set(ShotAim.EXIT_BEHIND_M);
     aimTurns.set(true);
     turnDeadband.set(Constants.Driving.TURN_DEADBAND);
+    presetEntry.set(DriverPreset.NEUTRAL.name());
+    accelLimit.set(DriverPreset.NEUTRAL.accelMpsSq);
+    decelLimit.set(DriverPreset.NEUTRAL.decelMpsSq);
+    holdKp.set(DriverPreset.NEUTRAL.holdKp);
 
     // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
     // Catalyst motor - adds itself to it (Console's Park view reads it).
@@ -468,7 +496,8 @@ public final class Numbers {
       hubActivity.periodic();
       deploy.periodic();
       updateLocalization();
-      updateAssist();
+      applyDriverPreset();
+      updateSharedControl();
       countShots();
       // The aim first: RobotManager's shot gates ask it, and read their tables at its distances.
       updateAim();
@@ -520,6 +549,8 @@ public final class Numbers {
     // From the controller, not the PDH: the same number, and a PDH that is not on the bus reports a
     // CAN error every call.
     CatalystLog.log("Numbers/BatteryVolts", RobotController.getBatteryVoltage());
+    // The key both dashboards read first for the battery; no library class publishes it unasked.
+    CatalystLog.log("Status/BatteryVolts", RobotController.getBatteryVoltage());
     loop.end();
   }
 
@@ -528,7 +559,10 @@ public final class Numbers {
   /** The Drive op mode has started: 581's teleop hooks, then the sticks - or a refusal. */
   void startTeleop() {
     armHomingOnFirstEnable();
+    // The driver has the drive and the whole of their profile's speed: a takeover or a speed limit left
+    // on from the last match must not carry into this one.
     driveOwner.driverHasDrive();
+    driveOwner.resetGovernor();
     hubActivity.teleopInit();
     robotManager.teleopInit();
     DriveGuard.Verdict v = guard(DriveGuard.Use.DRIVE);
@@ -607,33 +641,37 @@ public final class Numbers {
   // ---------------------------------------------------------------- driving
 
   /**
-   * 581's teleop drive: field-centric, left stick translates, right stick turns, through
-   * advancedDrive - the only Catalyst drive command honouring slew, snap and the speed multiplier.
-   * The translation sticks go through the DriverProfile, which owns their deadband, so advancedDrive
-   * applies none of its own; the turn stick keeps the same deadband, linear, as 581's did.
+   * Teleop, as one command for the whole mode: it sends what updateSharedControl decided this loop.
+   * One command, so nothing interrupts it and nothing has to come back - the aim, the assists and the
+   * operator's takeover all change what is decided, never who holds the drivetrain.
+   *
+   * <p>Everything it sends is on the field (Blue Alliance origin), through driveFieldAbsolute: the
+   * sticks are turned into that frame before the blend, and a field velocity sent through the
+   * operator-perspective request is what ran the robot away on Red.
    */
   CatalystCommand teleopDrive() {
-    return drive.advancedDrive(
-        () -> profile.apply(-sticks().getLeftY()),
-        () -> profile.apply(-sticks().getLeftX()),
-        this::turnStick,
-        0.0);
-  }
-
-  /**
-   * The turn stick, deadbanded on its own: a DualSense's right stick rests at 0.1-0.2 (Catalyst X1,
-   * measured), above the translation deadband, and would turn the robot slowly with nobody touching it.
-   */
-  private double turnStick() {
-    double deadband = NumbersTunables.knob(turnDeadband.get(Constants.Driving.TURN_DEADBAND), 0.0, 0.4,
-        Constants.Driving.TURN_DEADBAND);
-    return MathUtil.applyDeadband(-sticks().getRightX(), deadband);
-  }
-
-  /** A stick pushed hard enough to mean it: above any pad's rest drift. It cancels an assist. */
-  private boolean stickPushed() {
-    return Math.hypot(sticks().getLeftX(), sticks().getLeftY()) > Constants.Driving.TAKEOVER_STICK
-        || Math.abs(sticks().getRightX()) > Constants.Driving.TAKEOVER_STICK;
+    return drive.run(() -> {
+          SharedControl.Decision d = sharedDecision;
+          if (d == null) {
+            drive.driveFieldAbsolute(0.0, 0.0, 0.0);
+            return;
+          }
+          // The aim owns the heading with its own controller and feedforward (aiming.drive). A loop
+          // it has nothing usable for, the driver's velocity goes out with no turn.
+          if (d.external() && aiming.drive(drivetrain)) {
+            return;
+          }
+          if (frc.robot.config.DSOptions.ASSIST_SHADOW.get()) {
+            // Shadow mode: the decision is computed and logged; the sticks alone drive.
+            double[] raw = rawVelocity;
+            drive.driveFieldAbsolute(raw[0], raw[1], rawOmega);
+            return;
+          }
+          double[] v = sharedVelocity;
+          drive.driveFieldAbsolute(v[0], v[1], d.omega());
+        })
+        .beforeStarting(this::resetSharedControl)
+        .withName("Teleop drive");
   }
 
   /** Whose sticks drive: the operator's once they have taken the drive, else the driver's. */
@@ -642,92 +680,157 @@ public final class Numbers {
   }
 
   /**
-   * While RobotManager scores or feeds (WARMUP, PREPARE and the shot itself), the aim has the heading
-   * and the driver keeps the translation, as 581's swerve does: V8 on Phoenix's facing request, the
-   * driver's speed held to the shot's cap. A loop the aim has nothing usable for, the sticks drive as
-   * they always do, so the driver is never left without the robot.
+   * A pad's turn stick, deadbanded on its own: a DualSense's right stick rests at 0.1-0.2 (Catalyst X1,
+   * measured), above the translation deadband, and would turn the robot slowly with nobody touching it.
    */
-  CatalystCommand aimedTeleopDrive() {
-    return drive.run(() -> {
-          if (!aiming.drive(drivetrain)) {
-            double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
-            drive.driveFieldCentric(
-                profile.apply(-sticks().getLeftY()) * speed,
-                profile.apply(-sticks().getLeftX()) * speed,
-                turnStick() * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
-          }
-        })
-        .withName("Aimed drive");
+  private double turnStick(CommandGamepad pad) {
+    double deadband = NumbersTunables.knob(turnDeadband.get(Constants.Driving.TURN_DEADBAND), 0.0, 0.4,
+        Constants.Driving.TURN_DEADBAND);
+    return MathUtil.applyDeadband(-pad.getRightX(), deadband);
+  }
+
+  /** The shared control forgets what it held: when teleop's command starts, and when the heading is reset. */
+  void resetSharedControl() {
+    shared.reset();
+    var speeds = drive.getChassisSpeeds();
+    double heading = drive.getPose().getRotation().getRadians();
+    // The limiter starts from the robot's own field velocity, so taking over a moving robot is not a step.
+    limiter.reset(speeds.vx * Math.cos(heading) - speeds.vy * Math.sin(heading),
+        speeds.vx * Math.sin(heading) + speeds.vy * Math.cos(heading));
+    lastSharedTime = Double.NaN;
   }
 
   /**
-   * The trench and bump assists (FieldAssist), while one applies: the driver's velocity bent onto the
-   * trench's centre line, or the heading held square to the bump. A loop neither applies, the sticks
-   * drive as they always do.
+   * The driver's preset, when the one chosen on Driver/Profile changes: its numbers go into the live
+   * knobs, so a session with that driver can tune them from there.
    */
-  CatalystCommand assistedTeleopDrive() {
-    return drive.run(() -> {
-          Pose2d pose = drive.getPose();
-          double[] v = driverFieldVelocity();
-          switch (assistMode) {
-            case TRENCH -> {
-              double[] bent = FieldAssist.trenchVelocity(pose.getX(), pose.getY(), v[0], v[1]);
-              assistDrive.trench(drivetrain, bent[0], bent[1],
-                  turnStick() * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
-            }
-            case BUMP -> assistDrive.bump(drivetrain, v[0], v[1],
-                FieldAssist.bumpHeading(pose.getRotation().getRadians()), aimKpValue(), aimMaxRateValue());
-            default -> {
-              double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
-              drive.driveFieldCentric(
-                  profile.apply(-sticks().getLeftY()) * speed,
-                  profile.apply(-sticks().getLeftX()) * speed,
-                  turnStick() * drive.getMaxAngularRate() * drive.getSpeedMultiplier());
-            }
-          }
-        })
-        .withName("Assisted drive");
+  private void applyDriverPreset() {
+    DriverPreset chosen = DriverPreset.parse(presetEntry.get(), preset);
+    if (chosen != preset) {
+      preset = chosen;
+      speedCap.set(chosen.speedCap);
+      accelLimit.set(chosen.accelMpsSq);
+      decelLimit.set(chosen.decelMpsSq);
+      holdKp.set(chosen.holdKp);
+      assistLevel = chosen.assistLevel;
+    }
+    CatalystLog.log("Numbers/Shared/Profile", preset.name());
+    CatalystLog.log("Numbers/Shared/AssistLevel", assistLevel.name());
+  }
+
+  /** The operator's D-pad: one assist level up or down. */
+  void stepAssistLevel(boolean up) {
+    assistLevel = up ? assistLevel.up() : assistLevel.down();
+  }
+
+  AssistLevel assistLevel() {
+    return assistLevel;
   }
 
   /**
-   * Go shoot: to the nearer of 581's two auto shooting spots with driveToPose, then an aimed shot for
-   * 581's window, then idle. It ends early on a stick pushed hard, the button let go, or the pose
-   * dropping below HEALTHY; a shot already started keeps going under the driver's sticks, as the shoot
-   * button's does, until B-on-the-pad (Cross) stops it.
+   * Shared control, once a loop in teleop: the sticks, the assists' proposals, and SharedControl's
+   * decision under its rules - the driver's turn stick wins the same loop, an assist never speeds the
+   * robot up or sends it against the driver, a new heading owner ramps in, and one owns the heading at
+   * a time. Then the acceleration limit. teleopDrive sends the result; the aim reads the same velocity.
+   *
+   * <p>The heading's owners, in order: whoever turns a stick (the driver, or the operator's nudge),
+   * the aim while RobotManager shoots, the bump snap, the hold.
    */
-  CatalystCommand goShoot() {
-    Pose2d[] target = new Pose2d[1];
-    return Commands.sequence(
-            drive.driveToPose(() -> target[0], Constants.Driving.GO_SHOOT_KP, Constants.Driving.GO_SHOOT_TOLERANCE_M)
-                .withTimeout(Constants.Driving.GO_SHOOT_TIMEOUT_S),
-            Commands.runOnce(robotManager::prepareScoreRequest),
-            aimedShot(2.0, 3.25),
-            Commands.runOnce(robotManager::idleRequest))
-        .beforeStarting(() -> {
-          target[0] = nearestShootingSpot();
-          goShootRunning = true;
-          CatalystLog.log("Numbers/GoShoot/Target", new double[] {target[0].getX(), target[0].getY(), target[0].getRotation().getDegrees()});
-        })
-        .untilTrue(() -> stickPushed() || !localization.healthy())
-        .finallyDo(() -> {
-          goShootRunning = false;
-          goShootArmed = false;
-        })
-        .withName("Go shoot");
-  }
+  private void updateSharedControl() {
+    if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
+      sharedDecision = null;
+      sharedVelocity = new double[] {0.0, 0.0};
+      rawVelocity = new double[] {0.0, 0.0};
+      rawOmega = 0.0;
+      assistMode = FieldAssist.Mode.NONE;
+      lastSharedTime = Double.NaN;
+      CatalystLog.log("Numbers/Assist", FieldAssist.Mode.NONE.name());
+      CatalystLog.log("Numbers/Shared/HeadingOwner", SharedControl.NONE);
+      return;
+    }
+    double now = Timer.getTimestamp();
+    double dt = Double.isNaN(lastSharedTime) ? 0.02 : Math.clamp(now - lastSharedTime, 0.0, 0.1);
+    lastSharedTime = now;
 
-  /** The nearer of 581's two auto shooting spots, on our alliance. */
-  private Pose2d nearestShootingSpot() {
-    Pose2d here = drive.getPose();
-    Pose2d best = null;
-    for (Pose2d blue : AutoRoutines.shootingSpotsBlue()) {
-      Pose2d spot = red() ? AllianceFlipUtil.flip(blue) : blue;
-      if (best == null || here.getTranslation().getDistance(spot.getTranslation())
-          < here.getTranslation().getDistance(best.getTranslation())) {
-        best = spot;
+    // The sticks, on the field.
+    CommandGamepad pad = sticks();
+    double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
+    double[] asked = AimedDrive.toField(
+        profile.apply(-pad.getLeftY()) * speed, profile.apply(-pad.getLeftX()) * speed, red());
+    // The turn: the stick of whoever drives, else - while the driver drives - the operator's nudge.
+    double turn = turnStick(pad);
+    boolean nudge = false;
+    if (turn == 0.0 && !driveOwner.operatorHasDrive()) {
+      turn = turnStick(operator);
+      nudge = turn != 0.0;
+    }
+    double omega = turn * drive.getMaxAngularRate() * drive.getSpeedMultiplier();
+    rawVelocity = asked;
+    rawOmega = omega;
+
+    Pose2d pose = drive.getPose();
+    double heading = pose.getRotation().getRadians();
+    AssistLevel level = assistLevel;
+    boolean aimActive = aiming.shotAim().active() && aimTurns.get(true);
+
+    // The field assists: FULL only, with the pose at least HEALTHY, and never across the aim.
+    FieldAssist.Mode mode = FieldAssist.Mode.NONE;
+    if (level.usesField() && localization.healthy() && !aimActive) {
+      mode = FieldAssist.choose(pose.getX(), pose.getY(), asked[0], asked[1],
+          frc.robot.config.DSOptions.USE_TRENCH_ASSIST.get(), frc.robot.config.DSOptions.USE_BUMP_ASSIST.get(),
+          assistMode);
+    }
+    assistMode = mode;
+
+    List<SharedControl.HeadingProposal> headings = new ArrayList<>(3);
+    if (aimActive) {
+      headings.add(SharedControl.HeadingProposal.external("AIM", "the shot"));
+    }
+    if (mode == FieldAssist.Mode.BUMP) {
+      headings.add(SharedControl.HeadingProposal.to("BUMP", FieldAssist.bumpHeading(heading), aimKpValue(),
+          aimMaxRateValue(), "squaring to the bump"));
+    }
+    if (level.smooths() && Math.hypot(asked[0], asked[1]) > 0.0) {
+      // Only while translating: a parked robot has no heading to keep, and one on blocks cannot turn.
+      headings.add(SharedControl.HeadingProposal.hold("HOLD",
+          NumbersTunables.knob(holdKp.get(preset.holdKp), 0.0, 15.0, preset.holdKp),
+          Constants.Driving.HOLD_MAX_RATE_RADPS, "holding the heading"));
+    }
+    Optional<SharedControl.TranslationProposal> translation = Optional.empty();
+    if (mode == FieldAssist.Mode.TRENCH) {
+      double[] bent = FieldAssist.trenchVelocity(pose.getX(), pose.getY(), asked[0], asked[1]);
+      translation = Optional.of(new SharedControl.TranslationProposal("TRENCH", bent[0], bent[1],
+          "centring on the trench"));
+    }
+
+    SharedControl.Decision d = shared.decide(now,
+        new SharedControl.Driver(asked[0], asked[1], omega, turn != 0.0), heading,
+        Math.toRadians(pigeon.getYawRate()), headings, translation);
+
+    // The acceleration limit: the preset's, lowered to what Physics Core says the carpet and the
+    // robot's stability allow - but never under a floor, so a bad model cannot make the robot crawl.
+    double physics = constraints.maxAccelerationMpsSq();
+    double accel = Double.POSITIVE_INFINITY;
+    double decel = Double.POSITIVE_INFINITY;
+    if (level.smooths()) {
+      accel = NumbersTunables.knob(accelLimit.get(preset.accelMpsSq), 1.0, 30.0, preset.accelMpsSq);
+      decel = NumbersTunables.knob(decelLimit.get(preset.decelMpsSq), 1.0, 30.0, preset.decelMpsSq);
+      if (Double.isFinite(physics) && physics > 0.0) {
+        accel = Math.min(accel, Math.max(physics, Constants.Driving.MIN_ACCEL_LIMIT_MPS2));
       }
     }
-    return best;
+    sharedVelocity = limiter.limit(dt, d.vx(), d.vy(), accel, decel);
+    sharedDecision = d;
+
+    CatalystLog.log("Numbers/Assist", mode.name());
+    CatalystLog.log("Numbers/Shared/HeadingOwner", nudge && d.headingOwner().equals(SharedControl.DRIVER)
+        ? "OPERATOR" : d.headingOwner());
+    CatalystLog.log("Numbers/Shared/Authority", d.authority());
+    CatalystLog.log("Numbers/Shared/Reason", d.reason());
+    CatalystLog.log("Numbers/Shared/TranslationOwner", d.translationOwner());
+    CatalystLog.log("Numbers/Shared/AccelLimitMps2", Double.isFinite(accel) ? accel : -1.0);
+    CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", physics);
+    CatalystLog.log("Numbers/Shared/Shadow", frc.robot.config.DSOptions.ASSIST_SHADOW.get());
   }
 
   private double aimKpValue() {
@@ -737,23 +840,6 @@ public final class Numbers {
   private double aimMaxRateValue() {
     return NumbersTunables.knob(aimMaxRate.get(NumbersTunables.AIM_MAX_RATE_DEFAULT), 0.5, 10.0,
         NumbersTunables.AIM_MAX_RATE_DEFAULT);
-  }
-
-  /**
-   * Which field assist steers this loop: in teleop, with the pose at least HEALTHY (581 asks the same),
-   * while neither the aim nor go shoot has the drivetrain.
-   */
-  private void updateAssist() {
-    FieldAssist.Mode mode = FieldAssist.Mode.NONE;
-    if (RobotState.isTeleop() && RobotState.isEnabled() && !aiming.shotAim().active() && !goShootRunning
-        && localization.healthy()) {
-      Pose2d pose = drive.getPose();
-      double[] v = driverFieldVelocity();
-      mode = FieldAssist.choose(pose.getX(), pose.getY(), v[0], v[1],
-          frc.robot.config.DSOptions.USE_TRENCH_ASSIST.get(), frc.robot.config.DSOptions.USE_BUMP_ASSIST.get());
-    }
-    assistMode = mode;
-    CatalystLog.log("Numbers/Assist", goShootRunning ? "GO_SHOOT" : mode.name());
   }
 
   /** The shot counter, from the tower sensor, while RobotManager shoots. */
@@ -848,14 +934,15 @@ public final class Numbers {
     }
   }
 
-  /** What the driver's translation stick asks, on the field in the Blue Alliance's frame, m/s; nothing outside teleop. */
+  /**
+   * The velocity teleop is sending, on the field in the Blue Alliance's frame, m/s - the sticks after
+   * the shared control and the acceleration limit; nothing outside teleop. The aim leads its shot by it.
+   */
   private double[] driverFieldVelocity() {
     if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
       return new double[] {0.0, 0.0};
     }
-    double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
-    return AimedDrive.toField(
-        profile.apply(-sticks().getLeftY()) * speed, profile.apply(-sticks().getLeftX()) * speed, red());
+    return sharedVelocity;
   }
 
   /** The overdrive button: the driver's right bumper, and the simulation tests. */
@@ -975,35 +1062,25 @@ public final class Numbers {
     //
     // Reset heading is the operator's: vision sets the heading from the tags before the match, and a
     // new driver pressing it by accident on Red used to reverse the robot.
-    operator.dpadUp().onTrue(drive.resetHeading());
+    // The heading reset also clears what the shared control holds: a held heading is a number in the
+    // old frame.
+    operator.dpadUp().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(this::resetSharedControl)));
+    // Operator D-pad left / right: the assist level down / up - OFF, LIGHT, FULL; one, two, three buzzes.
+    operator.dpadLeft().onTrue(runOnceIgnoringDisable(() -> buzzAssistLevel(false)));
+    operator.dpadRight().onTrue(runOnceIgnoringDisable(() -> buzzAssistLevel(true)));
     if (driving) {
-      // Square: X-brake while held.
+      // Square: X-brake while held. Teleop's one drive command is the drivetrain's default, so it is
+      // back the moment this ends.
       driver.westFace().whileTrue(drive.xBrake());
-      // While RobotManager scores or feeds, the aim turns the robot. Aim/Turns off gives the turn back
-      // to the driver; the shot still waits for the heading. Go shoot aims through its own shot.
-      new Trigger(() -> aiming.shotAim().active() && aimTurns.get(true) && !goShootRunning)
-          .whileTrue(aimedTeleopDrive());
-      // The trench and bump assists, while one applies (updateAssist).
-      new Trigger(() -> assistMode != FieldAssist.Mode.NONE).whileTrue(assistedTeleopDrive());
-      // Triangle, held: go shoot - only with a pose good enough to score from; otherwise a "no" buzz.
-      driver.northFace()
-          .onTrue(runOnceIgnoringDisable(() -> {
-            goShootArmed = frc.robot.config.DSOptions.USE_GO_SHOOT.get() && localization.trustworthy();
-            if (!goShootArmed) {
-              buzz(Rumble.GO_SHOOT_REFUSED, RumbleEvents.Pattern.DOUBLE_TAP, RumbleEvents.Channel.DRIVER);
-            }
-          }))
-          .onFalse(runOnceIgnoringDisable(() -> goShootArmed = false));
-      new Trigger(() -> goShootArmed).whileTrue(goShoot());
       // Overdrive, held on R2 (see Overdrive) - if the Driver Station delivers R2 at all; nothing
       // else depends on it.
       driver.rightTrigger(0.3)
           .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
           .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
-      // The operator takes the drive, or gives it back; the driver's mechanism buttons keep working.
       // Options: the operator takes the drive, or gives it back.
       operator.start().onTrue(runOnceIgnoringDisable(() -> {
         driveOwner.toggleOperator();
+        resetSharedControl();
         buzz(Rumble.DRIVE_HANDOFF, RumbleEvents.Pattern.TRIPLE_TAP, RumbleEvents.Channel.BOTH);
       }));
       // Create: the driver's governor - full, 70%, 45%, and round again; one, two, three buzzes.
@@ -1060,6 +1137,16 @@ public final class Numbers {
     if (!driving) {
       buzz(Rumble.DRIVE_REFUSED, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
     }
+  }
+
+  /** One assist level up or down, and a buzz for where it landed: OFF one, LIGHT two, FULL three. */
+  private void buzzAssistLevel(boolean up) {
+    stepAssistLevel(up);
+    buzz(Rumble.ASSIST_LEVEL, switch (assistLevel) {
+      case OFF -> RumbleEvents.Pattern.SHORT;
+      case LIGHT -> RumbleEvents.Pattern.DOUBLE_TAP;
+      case FULL -> RumbleEvents.Pattern.TRIPLE_TAP;
+    }, RumbleEvents.Channel.OPERATOR);
   }
 
   private static Command runOnceIgnoringDisable(Runnable action) {
@@ -1356,7 +1443,7 @@ public final class Numbers {
 
           // Seeding and re-anchoring replace the pose outright - heading included only while
           // disabled. A heading that jumped under a driving robot would swing field-centric forward
-          // under the driver's thumbs; the driver's Start button still resets it.
+          // under the driver's thumbs; the operator's D-pad up still resets it.
           @Override
           public void resetPose(Pose2d pose, double timestamp) {
             Pose2d next = RobotState.isEnabled()

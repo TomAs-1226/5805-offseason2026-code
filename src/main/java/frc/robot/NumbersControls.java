@@ -20,12 +20,11 @@ final class NumbersControls {
   static List<Control> bindings() {
     List<Control> c = new ArrayList<>();
     c.add(Control.driver("Left stick", "Drive, field-centric"));
-    c.add(Control.driver("Right stick", "Turn (the aim, and the bump assist, turn the robot for you)"));
+    c.add(Control.driver("Right stick", "Turn. At rest, the robot holds its heading; the aim turns it while it shoots"));
     c.add(Control.driver("L1", "Shoot: score in our zone, feed anywhere else"));
     c.add(Control.driver("R1", "Intake while held"));
     c.add(Control.driver("Circle", "Eject while held"));
     c.add(Control.driver("Cross", "Stop shooting or feeding"));
-    c.add(Control.driver("Triangle", "Go shoot, held: drive to a shooting spot and shoot"));
     c.add(Control.driver("Square", "X-brake while held"));
     c.add(Control.driver("R2", "Overdrive while held, if the Driver Station delivers R2"));
     c.add(Control.operator("Options", "Take the drive / give it back (both pads buzz)"));
@@ -33,6 +32,9 @@ final class NumbersControls {
     c.add(Control.operator("Cross", "We won auto (when the field has not said)"));
     c.add(Control.operator("Circle", "We lost auto (when the field has not said)"));
     c.add(Control.operator("D-pad up", "Forward is where the robot faces now (reset heading)"));
+    c.add(Control.operator("D-pad left", "Less help: assist level down (FULL, LIGHT, OFF)"));
+    c.add(Control.operator("D-pad right", "More help: assist level up (OFF, LIGHT, FULL)"));
+    c.add(Control.operator("Right stick", "Nudge the heading while the driver drives"));
     c.add(Control.operator("R1", "Force a shot, bypassing every interlock"));
     c.add(Control.operator("Triangle", "Unjam"));
     c.add(Control.operator("Square", "Home the hood and the deploy"));

@@ -398,12 +398,14 @@ public final class Constants {
      * Driver/TurnDeadband; lower it if this pad rests closer to zero.
      */
     public static final double TURN_DEADBAND = 0.20;
-    /** A stick pushed past this, above any pad's rest drift, cancels an assist or go shoot. */
-    public static final double TAKEOVER_STICK = 0.35;
-    /** Go shoot's driveToPose: gain, arrival tolerance and a give-up time. */
-    public static final double GO_SHOOT_KP = 3.0;
-    public static final double GO_SHOOT_TOLERANCE_M = 0.10;
-    public static final double GO_SHOOT_TIMEOUT_S = 4.0;
+    /** The fastest the heading hold may turn the robot, rad/s: a hold corrects, it does not swing. */
+    public static final double HOLD_MAX_RATE_RADPS = 2.5;
+    /**
+     * Physics Core may lower the launch limit to what the carpet and the robot's stability allow, but
+     * never under this: its model stands on mass and centre-of-mass placeholders until they are
+     * measured, and a wrong one must not make the robot crawl.
+     */
+    public static final double MIN_ACCEL_LIMIT_MPS2 = 4.0;
   }
 
   // ------------------------------------------------------------------ the registry

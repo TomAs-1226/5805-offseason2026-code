@@ -18,15 +18,21 @@ public final class DSOptions {
   public static final BooleanSubscriber USE_HUB_STATE = DSOption.of("UseHubState", true);
   /**
    * 581's bump assist (FieldAssist): driving at a bump, the heading snaps square to it and the driver
-   * keeps the speed. 581 ships it off by default; Numbers has it on, for a new driver.
+   * keeps the speed. It acts only at assist level FULL; this switch takes it out of FULL.
    */
   public static final BooleanSubscriber USE_BUMP_ASSIST = DSOption.of("UseBumpAssist", true);
 
-  /** The trench assist (FieldAssist): driving at a trench, the robot is steered onto its centre line. */
+  /**
+   * The trench assist (FieldAssist): driving at a trench, the robot is steered onto its centre line. It
+   * acts only at assist level FULL; this switch takes it out of FULL.
+   */
   public static final BooleanSubscriber USE_TRENCH_ASSIST = DSOption.of("UseTrenchAssist", true);
 
-  /** The driver's go-shoot button (Triangle, held). */
-  public static final BooleanSubscriber USE_GO_SHOOT = DSOption.of("UseGoShoot", true);
+  /**
+   * Shadow mode: the shared control computes and logs its decision (Numbers/Shared/...) while the
+   * sticks alone drive the robot. For the first minutes of a new assist on the real robot.
+   */
+  public static final BooleanSubscriber ASSIST_SHADOW = DSOption.of("AssistShadow", false);
   public static final BooleanSubscriber USE_CANRANGE = DSOption.of("UseCANRange", true);
   public static final BooleanSubscriber USE_TOWER_SENSOR =
       DSOption.of("UseTowerSensor", RobotKind.IS_COMP_BOT);

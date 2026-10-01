@@ -23,6 +23,9 @@ class NumbersTunablesTest {
     Map<String, Double> d = new HashMap<>();
     d.put(NumbersTunables.DEADBAND, Constants.Driving.DEADBAND);
     d.put(NumbersTunables.TURN_DEADBAND, Constants.Driving.TURN_DEADBAND);
+    d.put(NumbersTunables.ACCEL_LIMIT, frc.robot.drive.DriverPreset.NEUTRAL.accelMpsSq);
+    d.put(NumbersTunables.DECEL_LIMIT, frc.robot.drive.DriverPreset.NEUTRAL.decelMpsSq);
+    d.put(NumbersTunables.HOLD_KP, frc.robot.drive.DriverPreset.NEUTRAL.holdKp);
     d.put(NumbersTunables.SPEED_CAP, Constants.Driving.MAX_SPEED);
     d.put(NumbersTunables.RUMBLE_STRENGTH, 1.0);
     d.put(NumbersTunables.FIND_MOTOR_ID, (double) Numbers.FIND_MOTOR_ID_DEFAULT);
@@ -106,7 +109,8 @@ class NumbersTunablesTest {
     }
     assertTrue(seen.contains("Driver/L1"), "shoot");
     assertTrue(seen.contains("Driver/R1"), "intake");
-    assertTrue(seen.contains("Driver/Triangle"), "go shoot");
+    assertFalse(seen.contains("Driver/Triangle"), "go shoot is gone: no pre-programmed drives");
+    assertTrue(seen.contains("Operator/D-pad left"), "assist level down");
     assertTrue(seen.contains("Operator/Options"), "take the drive");
     assertTrue(seen.contains("Operator/Triangle"), "unjam");
     assertTrue(seen.contains("Operator/L1"), "581's intake priority");

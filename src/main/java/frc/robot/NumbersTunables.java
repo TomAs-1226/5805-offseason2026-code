@@ -30,6 +30,13 @@ final class NumbersTunables {
   static final String SPEED_CAP = DRIVER + "SpeedCap";
   /** The turn stick's own deadband: a DualSense's right stick rests above the translation one. */
   static final String TURN_DEADBAND = DRIVER + "TurnDeadband";
+  /** The driver preset: NEUTRAL, NEW_DRIVER or VETERAN (frc.robot.drive.DriverPreset). */
+  static final String PROFILE = DRIVER + "Profile";
+  /** The hardest launch and stop the shared control lets the sticks ask, m/s^2. */
+  static final String ACCEL_LIMIT = DRIVER + "AccelLimitMps2";
+  static final String DECEL_LIMIT = DRIVER + "DecelLimitMps2";
+  /** The heading hold's gain, rad/s per radian. */
+  static final String HOLD_KP = DRIVER + "HoldKp";
   /** Not declared - a string. See the class comment. */
   static final String CURVE = DRIVER + "Curve";
 
@@ -48,7 +55,7 @@ final class NumbersTunables {
     DRIVE_HANDOFF("DriveHandoff", "Buzz both pads when the operator takes or gives back the drive"),
     GOVERNOR("Governor", "Buzz the operator when the driver's speed limit changes"),
     AUTO_WINNER_UNKNOWN("AutoWinnerUnknown", "Buzz the operator when teleop starts and nobody knows who won auto"),
-    GO_SHOOT_REFUSED("GoShootRefused", "Buzz the driver when go shoot is refused: the pose is not trusted");
+    ASSIST_LEVEL("AssistLevel", "Buzz the operator when the assist level changes: OFF one, LIGHT two, FULL three");
 
     private final String leaf;
     private final String label;
@@ -97,6 +104,9 @@ final class NumbersTunables {
     String feel = "Driver feel";
     t.add(Tunable.number(DEADBAND, "Stick deadband", feel, 0.0, 0.3, 0.005, null));
     t.add(Tunable.number(TURN_DEADBAND, "Turn stick deadband", feel, 0.0, 0.4, 0.005, null));
+    t.add(Tunable.number(ACCEL_LIMIT, "Launch limit", feel, 1.0, 30.0, 0.5, "m/s²"));
+    t.add(Tunable.number(DECEL_LIMIT, "Stop limit", feel, 1.0, 30.0, 0.5, "m/s²"));
+    t.add(Tunable.number(HOLD_KP, "Heading hold gain", feel, 0.0, 15.0, 0.25, null));
     t.add(Tunable.number(SPEED_CAP, "Speed cap (driving sticks)", feel, 0.2, 1.0, 0.05, null));
 
     String rumble = "Rumble";

@@ -543,8 +543,11 @@ public class RobotManager {
    * the raw table.
    */
   private void applyShootingFeedforward() {
-    double base =
-        ShooterConfig.FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD.get(hopperManager.feeder.getAverageCurrentAmps());
+    // A feeder current that is not a number would come back from the table as NaN (InterpolatingTable
+    // answers NaN for NaN since Catalyst 2.0.0-alpha.5) and reach the shooter as a feedforward; read as 0.
+    double feederAmps = hopperManager.feeder.getAverageCurrentAmps();
+    double base = ShooterConfig.FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD.get(
+        Double.isFinite(feederAmps) ? feederAmps : 0.0);
     double sec = timeInState();
     double ff;
     if (sec <= ShooterConfig.FULL_HOPPER_FF_WINDOW_SECONDS && hopperManager.isFull()) {

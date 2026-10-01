@@ -39,6 +39,11 @@ public final class DriveOwner {
     operatorHasDrive = false;
   }
 
+  /** Full speed again, when teleop starts: a limit left on from the last match must not carry over. */
+  public void resetGovernor() {
+    governor = 0;
+  }
+
   /** The operator's governor button: the next step down, and from the slowest back to full. */
   public void cycleGovernor() {
     governor = (governor + 1) % GOVERNOR_STEPS.length;
