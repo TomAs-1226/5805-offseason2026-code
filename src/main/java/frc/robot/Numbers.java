@@ -720,6 +720,8 @@ public final class Numbers {
     }
     CatalystLog.log("Numbers/Shared/Profile", preset.name());
     CatalystLog.log("Numbers/Shared/AssistLevel", assistLevel.name());
+    // Published enabled or not: the drive team must see shadow mode before the match starts.
+    CatalystLog.log("Numbers/Shared/Shadow", frc.robot.config.DSOptions.ASSIST_SHADOW.get());
   }
 
   /** The operator's D-pad: one assist level up or down. */
@@ -843,7 +845,6 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/TranslationOwner", d.translationOwner());
     CatalystLog.log("Numbers/Shared/AccelLimitMps2", Double.isFinite(accel) ? accel : -1.0);
     CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", physics);
-    CatalystLog.log("Numbers/Shared/Shadow", frc.robot.config.DSOptions.ASSIST_SHADOW.get());
   }
 
   private double aimKpValue() {
