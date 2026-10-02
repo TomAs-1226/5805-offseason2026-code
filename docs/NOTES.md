@@ -196,3 +196,34 @@ drive-team side is `DRIVE_TEAM.md`). Numbers now builds against FrcCatalyst 2.0.
 - **Go shoot is gone,** with its button, pit switch and constants. No pre-programmed drives in teleop.
 - **What replaced the four teleop commands:** `Numbers.updateSharedControl` decides once a loop and
   `teleopDrive` sends it on the field through `driveFieldAbsolute`. See `PROMETHEUS.md` for the rules.
+
+## 2026-10-01: speed and Physics Core, before the first drive
+
+A pass over everything that sets the robot's speed, and over Physics Core. Five faults, each with a test.
+
+- **Vision never reached the pose in simulation, and possibly not on the robot.** Cameras stamp frames
+  on WPILib's clock; Phoenix's pose estimator needs its own. On the development laptop the two were 20
+  minutes apart, and fifty fixes handed over unconverted moved the pose by nothing. Library
+  2.0.0-rc.4-a6 converts (`VisionClockSimTest`). **Unmeasured:** what the offset is on Systemcore -
+  `/Catalyst/Swerve/PhoenixClockOffsetMs`. Catalyst X1 ran the same path; its "fixes pull the pose
+  back 0.1 s of travel" note (shop, 2026-09-18) may be this.
+- **Physics Core read every hard launch as wheel slip.** It compared the wheels' smoothed acceleration
+  with the IMU's raw one. A perfect robot read "wheel slip 67%" at the end of a 7 m/s^2 launch. Fixed in
+  the library; this is the cause of X1's 151 confidence dips, which rc.2 had only kept away from the
+  sticks.
+- **The speed cap was a cap per axis.** A stick in a corner asked for 1.41 times the cap, so the
+  operator's 70% governor was 99% on a diagonal. The cap is now on the speed.
+- **Reversing the stick braked softer than letting go** (the launch limit, not the braking limit), and
+  the braking limit ignored Physics Core. Braking is now any change against the motion, and is held to
+  what the model says the carpet gives (10.8 m/s^2 at mu 1.1), floor 8.
+- **The aim's speed cap ended in a step.** While the aim drives it holds 1.5 m/s scoring; the limiter
+  kept following the stick, so when the shot ended the robot was sent from 1.5 to the stick's speed in
+  one loop. Teleop now picks up from what the aim was sending and climbs at the launch limit.
+
+Also: Physics Core and the speed multiplier are now computed before the shared control reads them, not
+after (it was using the previous loop's).
+
+Not changed, and why: the Pigeon's acceleration includes gravity, so on the bump Physics Core will see
+a "push" of g times the tilt. It is only read for diagnostics and the shot's steadiness gate, the sign
+convention of Phoenix's gravity vector cannot be checked without the robot, and a wrong sign would
+double the error.

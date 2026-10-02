@@ -136,7 +136,11 @@ final class SharedControlScenario {
     robot.drive.resetPose(new Pose2d(now.getTranslation(), fresh));
     robot.resetSharedControl();
     run(robot, 50);
-    assertEquals(0.0, apart(headingDeg(robot), fresh.getDegrees()), 5.0,
+    System.out.printf("[shared] after a 120 degree heading reset at speed the heading moved %.1f deg%n", apart(headingDeg(robot), fresh.getDegrees()));
+    // The reset turns "forward" 120 degrees under a robot at full speed, so the robot changes direction
+    // hard, and for the 0.3 s before the hold takes a fresh heading nothing steers it: a few degrees of
+    // that manoeuvre remain (2 to 9 over repeated runs). Turning back would be the whole 120.
+    assertEquals(0.0, apart(headingDeg(robot), fresh.getDegrees()), 15.0,
         "the robot kept its new heading instead of turning back 120 degrees");
 
     // ---- level OFF: nothing holds the heading
@@ -145,6 +149,27 @@ final class SharedControlScenario {
     run(robot, 30);
     assertEquals("NONE", nt("Shared/HeadingOwner"));
     robot.stepAssistLevel(true);
+
+    // ---- the governor's cap is a cap on the speed: a stick in the corner does not get 1.41 of it
+    robot.driveOwner.cycleGovernor();
+    double capMps = robot.drive.getMaxSpeedMPS() * 0.7;
+    sticks(Constants.Controllers.DRIVER, 1.0, -1.0, 0);
+    double fastest = 0.0;
+    for (int i = 0; i < 90; i++) {
+      run(robot, 1);
+      if (i >= 50) {
+        // Once it has come down from the full speed it was driving at.
+        fastest = Math.max(fastest, robot.drive.getCurrentSpeed());
+      }
+      double asked = NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shared/AskedSpeedMps").getDouble(-1);
+      assertTrue(asked <= capMps + 1e-6, "asked " + asked + " m/s under a " + capMps + " m/s cap");
+    }
+    System.out.printf("[shared] governor 70%%: cap %.2f m/s, a corner stick reached %.2f%n", capMps, fastest);
+    assertTrue(fastest > capMps * 0.9 && fastest < capMps * 1.05, "the corner drives at the cap: " + fastest);
+    double braking = NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shared/DecelLimitMps2").getDouble(-1);
+    assertTrue(braking >= Constants.Driving.MIN_DECEL_LIMIT_MPS2 && braking <= 12.0 + 1e-9,
+        "the braking limit is the preset's, lowered to what the carpet gives, never under the floor: " + braking);
+    robot.driveOwner.resetGovernor();
 
     // ---- the operator takes the drive: the driver's stick no longer moves the robot
     sticks(Constants.Controllers.DRIVER, 0, 0, 0);

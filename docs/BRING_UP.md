@@ -242,13 +242,26 @@ driver; the shot still waits for the heading. The heading gain (`Aim/Kp`, X1's 6
 tune, on the Console's Tunables page. Catalyst Console shows the aim on its field tile (chevrons turn
 blue when a ball fed now would land).
 
-4. **Drive** mode, enabled. **Read:** `/Catalyst/Numbers/DriveGuard/DriveAllowed` true. Physics Core may
+4. **Drive** mode, enabled. **Read:** `/Catalyst/Numbers/DriveGuard/DriveAllowed` true. Physics Core
    no longer scales the sticks (its recommendation is published as `/Catalyst/Numbers/SpeedScale`
-   only; it does lower the launch limit, see `/Catalyst/Numbers/Shared/PhysicsAccelMps2`);
-   `/Catalyst/Numbers/Localization/Level` shows whether a camera has placed the robot. The operator's
-   D-pad left / right sets the assist level (starts on LIGHT); `docs/DRIVE_TEAM.md` has the rest.
+   only). It does bound the acceleration: `/Catalyst/Numbers/Shared/AccelLimitMps2` and
+   `DecelLimitMps2` are the launch and braking limits in use, the driver preset's lowered to what the
+   model allows. `/Catalyst/Numbers/Localization/Level` shows whether a camera has placed the robot. The
+   operator's D-pad left / right sets the assist level (starts on LIGHT); `docs/DRIVE_TEAM.md` has the
+   rest.
+5. **The first hard launch, read once.** Push the stick fully forward from rest, then let go.
+   `/Catalyst/Physics/Quality/Reason` must stay `nominal` (or name vision, with the cameras off) and
+   `/Catalyst/Physics/Disturbance/Fraction` must stay small. If it reads `wheel slip` on every launch
+   with the wheels plainly gripping, the Pigeon's X and Y are not the robot's: check
+   `Chassis.PIGEON_MOUNT_YAW_DEG` against how the Pigeon is really mounted. If the wheels really do
+   spin, that is step 9 (slip current), not this.
 
 ## Vision, when the cameras are on
+
+Read `/Catalyst/Swerve/PhoenixClockOffsetMs` once and write it in `docs/NOTES.md`. It is how far
+Phoenix's clock is from the robot's. The library converts camera timestamps by it since 2.0.0-rc.4-a6,
+so vision fuses whatever it reads; the number only says whether vision on the earlier library was being
+fused at all (near 0: yes; seconds or more: no).
 
 The three Limelights carry 581's names, placeholder addresses (10.58.5.11-13) and 581's measured mounts,
 converted to the NWU transform Catalyst takes (Y left; a camera tilted up has a negative pitch). Compare

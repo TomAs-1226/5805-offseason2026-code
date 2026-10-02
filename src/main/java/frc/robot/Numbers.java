@@ -202,6 +202,8 @@ public final class Numbers {
   private volatile double[] rawVelocity = {0.0, 0.0};
   private volatile double rawOmega;
   private double lastSharedTime = Double.NaN;
+  /** The field velocity the aim sent last loop, while it drives; null once teleop has taken it back. */
+  private double[] aimSent;
   private volatile FieldAssist.Mode assistMode = FieldAssist.Mode.NONE;
   /** How much the shared control helps: the operator's D-pad, starting from the driver's preset. */
   private volatile AssistLevel assistLevel = DriverPreset.NEUTRAL.assistLevel;
@@ -494,6 +496,22 @@ public final class Numbers {
 
     // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
     // tick, whether or not the robot is enabled (disabled, the outputs are neutral anyway).
+    // First, what the rest of the loop reads: Physics Core on this loop's drivetrain state, and the
+    // drivetrain's speed multiplier - the one place it is written. It is the driver's cap - 581's
+    // normal 4.75 m/s, or the whole top speed in overdrive - times the operator's driver governor.
+    // Physics Core's scale is published beside it and never applied: on Catalyst X1 it stepped the
+    // driver's top speed 181 times in a session ("shifting gears"), and a driver steers by eye. Pose
+    // confidence decides what the robot may do by itself (LocalizationStatus), not how fast the
+    // driver goes.
+    physics.update();
+    brownout.update();
+    // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
+    boolean overdriving = overdrive.update(overdriveHeld, RobotState.isTeleop() && RobotState.isEnabled(),
+        aiming.shotAim().active(), brownout.atRisk());
+    double scale = constraints.speedScale();
+    double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
+    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor());
+
     if (!managersPaused) {
       hubActivity.periodic();
       deploy.periodic();
@@ -510,22 +528,8 @@ public final class Numbers {
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
 
-    physics.update();
-    brownout.update();
-    // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
-    boolean overdriving = overdrive.update(overdriveHeld, RobotState.isTeleop() && RobotState.isEnabled(),
-        aiming.shotAim().active(), brownout.atRisk());
     power.setTurbo(overdriving);
     power.periodic();
-    // The one place the drivetrain's speed multiplier is written: the driver's cap - 581's normal
-    // 4.75 m/s, or the whole top speed in overdrive - times the operator's driver governor.
-    // Physics Core's scale is published beside it and never applied: on Catalyst X1 it stepped the
-    // driver's top speed 181 times in a session ("shifting gears"), and a driver steers by eye. Pose
-    // confidence decides what the robot may do by itself (LocalizationStatus), not how fast the
-    // driver goes.
-    double scale = constraints.speedScale();
-    double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
-    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor());
     CatalystLog.log("Numbers/DriveOwner", driveOwner.owner(
         RobotState.isAutonomous() && RobotState.isEnabled(), aiming.shotAim().active()).name());
     CatalystLog.log("Numbers/Driver/Governor", driveOwner.speedFactor());
@@ -663,7 +667,17 @@ public final class Numbers {
           // The aim owns the heading with its own controller and feedforward (aiming.drive). A loop
           // it has nothing usable for, the driver's velocity goes out with no turn.
           if (d.external() && aiming.drive(drivetrain)) {
+            aimSent = aiming.shotAim().velocity();
             return;
+          }
+          if (aimSent != null) {
+            // The aim has just let go. While it drove it held the speed under its own cap, and the
+            // limiter kept following the stick; sending the limiter's velocity now would step the
+            // robot from the aim's speed to the stick's in one loop. It picks up from what the aim
+            // was sending instead, and climbs from there at the launch limit.
+            limiter.reset(aimSent[0], aimSent[1]);
+            sharedVelocity = limiter.velocity();
+            aimSent = null;
           }
           if (frc.robot.config.DSOptions.ASSIST_SHADOW.get()) {
             // Shadow mode: the decision is computed and logged; the sticks alone drive.
@@ -702,6 +716,7 @@ public final class Numbers {
     limiter.reset(speeds.vx * Math.cos(heading) - speeds.vy * Math.sin(heading),
         speeds.vx * Math.sin(heading) + speeds.vy * Math.cos(heading));
     lastSharedTime = Double.NaN;
+    aimSent = null;
   }
 
   /**
@@ -763,6 +778,15 @@ public final class Numbers {
     double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
     double[] asked = AimedDrive.toField(
         profile.apply(-pad.getLeftY()) * speed, profile.apply(-pad.getLeftX()) * speed, red());
+    // Each axis is shaped on its own, and a stick pushed into a corner reads near 1 on both: 1.41
+    // times the cap. At full speed the wheels saturate and hide it; under a cap they do not - the
+    // governor's 70% was 99% on a diagonal. The cap is on the speed, whichever way the stick points.
+    double cap = speed * profile.maxSpeed();
+    double askedSpeed = Math.hypot(asked[0], asked[1]);
+    if (askedSpeed > cap && askedSpeed > 0.0) {
+      asked[0] *= cap / askedSpeed;
+      asked[1] *= cap / askedSpeed;
+    }
     // The turn: the stick of whoever drives, else - while the driver drives - the operator's nudge.
     double turn = turnStick(pad);
     boolean nudge = false;
@@ -815,22 +839,29 @@ public final class Numbers {
         new SharedControl.Driver(asked[0], asked[1], omega, turn != 0.0), heading,
         Math.toRadians(pigeon.getYawRate()), headings, translation);
 
-    // The acceleration limit: the preset's, lowered to what Physics Core says the carpet and the
-    // robot's stability allow - but never under a floor, so a bad model cannot make the robot crawl.
-    // Asked along the way the velocity is about to change: a robot is steadier one way than another.
+    // The acceleration limits: the preset's, lowered to what Physics Core says the carpet and the
+    // robot's stability allow - but never under a floor, so a bad model cannot make the robot crawl
+    // or refuse to stop. Asked along the way the velocity is about to change: a robot is steadier
+    // one way than another. The launch keeps Physics Core's margin; braking gets the whole of what
+    // the model allows, because past that the wheels only skid - the robot stops no sooner and the
+    // odometry loses the distance.
     double[] sending = limiter.velocity();
     double changeX = d.vx() - sending[0];
     double changeY = d.vy() - sending[1];
-    double physics = Math.hypot(changeX, changeY) > 1e-6
+    double launchLimit = Math.hypot(changeX, changeY) > 1e-6
         ? constraints.maxAccelerationMpsSq(new Translation2d(changeX, changeY))
         : constraints.maxAccelerationMpsSq();
+    double brakingLimit = physics.drivetrainModel().maxSafeAccelerationMpsSq();
     double accel = Double.POSITIVE_INFINITY;
     double decel = Double.POSITIVE_INFINITY;
     if (level.smooths()) {
       accel = NumbersTunables.knob(accelLimit.get(preset.accelMpsSq), 1.0, 30.0, preset.accelMpsSq);
       decel = NumbersTunables.knob(decelLimit.get(preset.decelMpsSq), 1.0, 30.0, preset.decelMpsSq);
-      if (Double.isFinite(physics) && physics > 0.0) {
-        accel = Math.min(accel, Math.max(physics, Constants.Driving.MIN_ACCEL_LIMIT_MPS2));
+      if (Double.isFinite(launchLimit) && launchLimit > 0.0) {
+        accel = Math.min(accel, Math.max(launchLimit, Constants.Driving.MIN_ACCEL_LIMIT_MPS2));
+      }
+      if (Double.isFinite(brakingLimit) && brakingLimit > 0.0) {
+        decel = Math.min(decel, Math.max(brakingLimit, Constants.Driving.MIN_DECEL_LIMIT_MPS2));
       }
     }
     sharedVelocity = limiter.limit(dt, d.vx(), d.vy(), accel, decel);
@@ -844,7 +875,9 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/Reason", d.reason());
     CatalystLog.log("Numbers/Shared/TranslationOwner", d.translationOwner());
     CatalystLog.log("Numbers/Shared/AccelLimitMps2", Double.isFinite(accel) ? accel : -1.0);
-    CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", physics);
+    CatalystLog.log("Numbers/Shared/DecelLimitMps2", Double.isFinite(decel) ? decel : -1.0);
+    CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", launchLimit);
+    CatalystLog.log("Numbers/Shared/AskedSpeedMps", Math.hypot(asked[0], asked[1]));
   }
 
   private double aimKpValue() {
@@ -1447,7 +1480,7 @@ public final class Numbers {
             }
             // How far the fix lands from where the drivetrain thought it was when the frame was
             // taken - not now, or a robot at speed reads its own motion as disagreement.
-            Pose2d then = drivetrain.samplePoseAt(timestamp).orElse(drive.getPose());
+            Pose2d then = drive.samplePoseAt(timestamp).orElse(drive.getPose());
             double disagreement = pose.getTranslation().getDistance(then.getTranslation());
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));

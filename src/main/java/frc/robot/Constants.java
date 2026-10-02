@@ -410,6 +410,11 @@ public final class Constants {
      * measured, and a wrong one must not make the robot crawl.
      */
     public static final double MIN_ACCEL_LIMIT_MPS2 = 4.0;
+    /**
+     * The same floor for braking, and higher: a wrong model may cost a gentle launch, never the
+     * driver's stop. From 4 m/s this is half a second and a metre.
+     */
+    public static final double MIN_DECEL_LIMIT_MPS2 = 8.0;
   }
 
   // ------------------------------------------------------------------ the registry
