@@ -182,8 +182,8 @@ public final class Constants {
   public static final class Controllers {
     private Controllers() {}
 
+    /** The one pad: Numbers has a single driver and no operator. */
     public static final int DRIVER = 0;
-    public static final int OPERATOR = 1;
   }
 
   /**
@@ -398,8 +398,6 @@ public final class Constants {
      * Driver/TurnDeadband; lower it if this pad rests closer to zero.
      */
     public static final double TURN_DEADBAND = 0.20;
-    /** How far the operator's right stick must go to nudge the heading: past any pad's rest drift. */
-    public static final double NUDGE_DEADBAND = 0.35;
     /** A shared-control decision older than this is not this loop's, and is not sent, s. */
     public static final double STALE_DECISION_S = 0.1;
     /** The fastest the heading hold may turn the robot, rad/s: a hold corrects, it does not swing. */
@@ -415,6 +413,8 @@ public final class Constants {
      * driver's stop. From 4 m/s this is half a second and a metre.
      */
     public static final double MIN_DECEL_LIMIT_MPS2 = 8.0;
+    /** How far a trigger must be pulled to count as held, 0 to 1. Shoot and intake are on them. */
+    public static final double TRIGGER_PRESSED = 0.3;
     /**
      * Intake and face: the heading gain and the fastest it may swing the robot, rad/s. Faster than the
      * hold (it follows a stick, it does not only correct), slower than a spin: half a turn takes about

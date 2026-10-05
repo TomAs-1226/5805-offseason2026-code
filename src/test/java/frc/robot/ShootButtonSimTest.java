@@ -1,6 +1,7 @@
 package frc.robot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.aiming.NumbersAiming;
@@ -17,17 +18,21 @@ import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.GamepadSim;
 
 /**
- * The drive team's rule (2026-10-04), through the buttons themselves: the whole robot in simulation,
- * the Drive mode's bindings, and two simulated pads. The robot shoots only while the driver's L1 is
- * down - one press must not leave it shooting - and the operator's force shot (R1) and unjam
- * (Triangle) last as long as their buttons too. Cross stops a shot with L1 still down.
+ * The driver's own map (2026-10-04), through the buttons themselves: the whole robot in simulation,
+ * the Drive mode's bindings, and one simulated pad - there is no operator. The robot shoots only
+ * while RT is down (one press must not leave it shooting), shuttles only while Y is down, and the
+ * force shot (D-pad right) and the unjam (B) last as long as their buttons too. Shoot never turns
+ * into a shuttle by itself, nor a shuttle into a shot: the driver chose the two buttons.
  *
- * <p>{@code ShootOnlyWhileHeldSimTest} checks the rule in RobotManager; this one checks that
- * {@link Numbers#bindControls} reports both edges of each button to it.
+ * <p>{@code ShootOnlyWhileHeldSimTest} checks the hold rule in RobotManager; this one checks that
+ * {@link Numbers#bindControls} reports both edges of each button to it, on the buttons the driver
+ * asked for.
  */
 class ShootButtonSimTest {
   private static final Set<RobotManagerState> SCORING =
       EnumSet.of(RobotManagerState.PREPARE_SCORE, RobotManagerState.SCORE);
+  private static final Set<RobotManagerState> SHUTTLING =
+      EnumSet.of(RobotManagerState.PREPARE_FEED, RobotManagerState.FEED);
   private static final Set<RobotManagerState> FORCE =
       EnumSet.of(RobotManagerState.PREPARE_FORCE_SCORE, RobotManagerState.FORCE_SCORE);
   private static final Set<RobotManagerState> IDLE = EnumSet.of(RobotManagerState.IDLE);
@@ -51,34 +56,57 @@ class ShootButtonSimTest {
     }
   }
 
-  /** A DualSense as the 2027 Driver Station reports it: four axes at rest and the gamepad's buttons. */
+  private static String nt(String key) {
+    return NetworkTableInstance.getDefault().getEntry("/Catalyst/" + key).getString("");
+  }
+
+  private static boolean flag(String key) {
+    return NetworkTableInstance.getDefault().getEntry("/Catalyst/" + key).getBoolean(false);
+  }
+
+  /**
+   * An Xbox-style pad as the 2027 Driver Station's gamepad layout reports it: six axes - the sticks,
+   * then the two triggers at rest on 0 - and the gamepad's buttons.
+   */
   private static GamepadSim pad(int port) {
     GamepadSim pad = new GamepadSim(port);
-    pad.setAxesMaximumIndex(3);
-    pad.setAxesAvailable(0b1111);
+    pad.setAxesMaximumIndex(5);
+    pad.setAxesAvailable(0b111111);
     pad.setButtonsMaximumIndex(25);
     pad.setButtonsAvailable((1L << 26) - 1);
-    for (int axis = 0; axis < 4; axis++) {
+    for (int axis = 0; axis < 6; axis++) {
       pad.setRawAxis(axis, 0.0);
     }
     pad.notifyNewData();
     return pad;
   }
 
+  private static void pull(GamepadSim pad, boolean right, double amount) {
+    if (right) {
+      pad.setRightTriggerAxis(amount);
+    } else {
+      pad.setLeftTriggerAxis(amount);
+    }
+    pad.notifyNewData();
+  }
+
   @Test
-  void theRobotShootsOnlyWhileTheButtonIsDown() throws Exception {
+  void theRobotShootsAndShuttlesOnlyWhileTheirButtonsAreDown() throws Exception {
     assert HAL.initialize(500, 0);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
     GamepadSim driver = pad(Constants.Controllers.DRIVER);
-    GamepadSim operator = pad(Constants.Controllers.OPERATOR);
     Thread.sleep(100);
 
     Numbers robot = new Numbers();
     // Blue, in the blue alliance zone 2.5 m west of the hub: the shoot button scores here.
-    robot.drive.resetPose(new Pose2d(NumbersAiming.BLUE_HUB[0] - 2.5, NumbersAiming.BLUE_HUB[1],
-        Rotation2d.fromDegrees(180)));
+    Pose2d inZone = new Pose2d(NumbersAiming.BLUE_HUB[0] - 2.5, NumbersAiming.BLUE_HUB[1],
+        Rotation2d.fromDegrees(180));
+    // The neutral zone, 3 m the other side of the hub: nothing scores from here.
+    Pose2d outOfZone = new Pose2d(NumbersAiming.BLUE_HUB[0] + 3.0, NumbersAiming.BLUE_HUB[1],
+        Rotation2d.fromDegrees(180));
+    robot.drive.resetPose(inZone);
     robot.startTeleop();
     for (int i = 0; i < 10; i++) {
       robot.periodic();
@@ -90,85 +118,118 @@ class ShootButtonSimTest {
     NetworkTableInstance.getDefault().getTable("DSOptions").getEntry("UseCANRange").setBoolean(false);
     settle(robot);
     runIn(robot, IDLE, 10, "nothing pressed");
+    assertTrue(flag("Numbers/Driver/TriggersSeen"), "this pad sends its triggers, and the robot says so");
 
-    // ---- L1 down: a shot, for as long as it is down.
-    driver.setLeftBumperButton(true);
-    driver.notifyNewData();
+    // ---- RT down: a shot, for as long as it is down.
+    pull(driver, true, 1.0);
     settle(robot);
-    runIn(robot, SCORING, 60, "L1 held");
+    runIn(robot, SCORING, 60, "RT held");
 
-    // ---- L1 up: over, and it stays over. This is what one press used to get wrong.
-    driver.setLeftBumperButton(false);
-    driver.notifyNewData();
+    // ---- RT up: over, and it stays over. This is what one press used to get wrong.
+    pull(driver, true, 0.0);
     settle(robot);
-    runIn(robot, IDLE, 100, "L1 let go");
+    runIn(robot, IDLE, 100, "RT let go");
 
-    // ---- A tap is a tap.
-    driver.setLeftBumperButton(true);
-    driver.notifyNewData();
+    // ---- A tap is a tap, and a trigger only brushed is not a press at all.
+    pull(driver, true, 1.0);
     settle(robot);
     assertTrue(SCORING.contains(robot.robotManager.getState()), "tapped: " + robot.robotManager.getState());
-    driver.setLeftBumperButton(false);
-    driver.notifyNewData();
+    pull(driver, true, 0.0);
     settle(robot);
     runIn(robot, IDLE, 50, "after a tap");
+    pull(driver, true, 0.15);
+    settle(robot);
+    runIn(robot, IDLE, 20, "RT brushed, under the threshold");
+    pull(driver, true, 0.0);
+    settle(robot);
 
-    // ---- Cross stops the shot with L1 still down, and L1 still down does not start it again.
+    // ---- Y in our zone: a shuttle, and it stays a shuttle - it does not turn into a shot.
+    driver.setNorthFaceButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, SHUTTLING, 40, "Y held in our zone");
+    driver.setNorthFaceButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, IDLE, 40, "Y let go");
+
+    // ---- Outside our zone. RT is still the hub and only the hub: it waits, says why, and never
+    // shuttles on its own; Y shuttles.
+    robot.drive.resetPose(outOfZone);
+    settle(robot);
+    pull(driver, true, 1.0);
+    settle(robot);
+    runIn(robot, EnumSet.of(RobotManagerState.PREPARE_SCORE), 40, "RT held outside our zone");
+    assertEquals("OUT OF ZONE", nt("RobotManager/BlockedBy"));
+    pull(driver, true, 0.0);
+    settle(robot);
+    runIn(robot, IDLE, 20, "RT let go outside our zone");
+    driver.setNorthFaceButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, SHUTTLING, 40, "Y held outside our zone");
+    driver.setNorthFaceButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, IDLE, 20, "Y let go outside our zone");
+    robot.drive.resetPose(inZone);
+    settle(robot);
+
+    // ---- The force shot, D-pad right (the pad's small right bumper).
+    driver.setDpadRightButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, FORCE, 40, "D-pad right held");
+    driver.setDpadRightButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, IDLE, 50, "D-pad right let go");
+
+    // ---- The unjam, B (the back-right paddle).
+    driver.setEastFaceButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, EnumSet.of(RobotManagerState.UNJAM), 20, "B held");
+    driver.setEastFaceButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, IDLE, 50, "B let go");
+
+    // ---- The intake's three buttons: LT, LB (intake and face) and D-pad left (intake overdrive, which
+    // also gives the intake the current). The intake runs while any is down.
+    pull(driver, false, 1.0);
+    settle(robot);
+    assertTrue(flag("HopperManager/DriverWantsIntake"), "LT runs the intake");
+    pull(driver, false, 0.0);
+    settle(robot);
+    assertFalse(flag("HopperManager/DriverWantsIntake"), "LT let go");
     driver.setLeftBumperButton(true);
     driver.notifyNewData();
     settle(robot);
-    runIn(robot, SCORING, 10, "L1 held again");
-    driver.setSouthFaceButton(true);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 10, "Cross, with L1 down");
-    driver.setSouthFaceButton(false);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 30, "Cross let go, L1 still down");
+    assertTrue(flag("HopperManager/DriverWantsIntake"), "LB runs the intake");
+    assertTrue(flag("Numbers/Shared/FaceTravel"), "and faces the left stick");
     driver.setLeftBumperButton(false);
+    driver.setDpadLeftButton(true);
     driver.notifyNewData();
     settle(robot);
-    driver.setLeftBumperButton(true);
+    assertTrue(flag("HopperManager/DriverWantsIntake"), "D-pad left runs the intake");
+    assertFalse(flag("Numbers/Shared/FaceTravel"), "LB is up");
+    assertTrue(robot.power.prioritizeIntake(), "and the intake has the current");
+    driver.setDpadLeftButton(false);
     driver.notifyNewData();
     settle(robot);
-    runIn(robot, SCORING, 10, "L1 pressed again after Cross");
-    driver.setLeftBumperButton(false);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 10, "L1 let go");
+    assertFalse(flag("HopperManager/DriverWantsIntake"), "all three up: the intake stops");
+    assertFalse(robot.power.prioritizeIntake(), "and the current goes back");
 
-    // ---- The operator's force shot, R1.
-    operator.setRightBumperButton(true);
-    operator.notifyNewData();
+    // ---- The mode ends with RT down: the shot ends with it, and nothing is left pressed.
+    pull(driver, true, 1.0);
     settle(robot);
-    runIn(robot, FORCE, 40, "operator R1 held");
-    operator.setRightBumperButton(false);
-    operator.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 50, "operator R1 let go");
-
-    // ---- The operator's unjam, Triangle.
-    operator.setNorthFaceButton(true);
-    operator.notifyNewData();
-    settle(robot);
-    runIn(robot, EnumSet.of(RobotManagerState.UNJAM), 20, "operator Triangle held");
-    operator.setNorthFaceButton(false);
-    operator.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 50, "operator Triangle let go");
-
-    // ---- The mode ends with L1 down: the shot ends with it, and nothing is left pressed.
-    driver.setLeftBumperButton(true);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, SCORING, 5, "L1 held as the mode ends");
+    runIn(robot, SCORING, 5, "RT held as the mode ends");
     robot.endTeleop();
     assertEquals(RobotManagerState.IDLE, robot.robotManager.getState(), "the Drive mode ended");
     runIn(robot, IDLE, 20, "after the Drive mode");
 
-    driver.setLeftBumperButton(false);
-    driver.notifyNewData();
+    pull(driver, true, 0.0);
     Scheduler.getDefault().cancelAll();
     HAL.shutdown();
   }

@@ -86,10 +86,15 @@ public final class PowerManager {
         schedule();
     }
 
-    /** The operator's intake priority (581: operator left bumper), while held. */
+    /** The intake's priority on the current (581: operator left bumper), while the intake overdrive is held. */
     public void setPrioritizeIntake(boolean on) {
         prioritizeIntake = on;
         schedule();
+    }
+
+    /** Whether the intake has been given the current ({@link #setPrioritizeIntake}). */
+    public boolean prioritizeIntake() {
+        return prioritizeIntake;
     }
 
     public PowerState requested() {

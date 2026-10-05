@@ -103,25 +103,35 @@ class NumbersTunablesTest {
   }
 
   @Test
-  void theControlsAreTwoDualSensesListedOnce() {
+  void theControlsAreOnePadListedOnce() {
     List<Control> bindings = NumbersControls.bindings();
     Set<String> seen = new HashSet<>();
     for (Control c : bindings) {
       assertTrue(seen.add(c.controller() + "/" + c.control()), "listed twice: " + c.control());
       assertFalse(c.combo(), "no chords");
     }
-    assertTrue(seen.contains("Driver/L1"), "shoot");
-    assertTrue(seen.contains("Driver/R1"), "intake");
-    assertFalse(seen.contains("Driver/Triangle"), "go shoot is gone: no pre-programmed drives");
-    assertTrue(seen.contains("Operator/D-pad left"), "assist level down");
-    assertTrue(seen.contains("Operator/Options"), "take the drive");
-    assertTrue(seen.contains("Operator/Triangle"), "unjam");
-    assertTrue(seen.contains("Operator/L1"), "581's intake priority");
+    // The driver's own sheet, 2026-10-04: one driver, an Xbox-style pad, no operator.
     for (Control c : bindings) {
-      // L2/R2 never reached the robot on the alpha-6 Driver Station: only overdrive may sit there.
-      if (c.control().equals("L2") || c.control().equals("R2")) {
-        assertTrue(c.action().startsWith("Overdrive"), "a match needs nothing on L2/R2: " + c.action());
-      }
+      assertEquals("Driver", c.controller(), "there is no operator: " + c.control());
+    }
+    assertTrue(seen.contains("Driver/RT"), "shoot");
+    assertTrue(seen.contains("Driver/LT"), "intake");
+    assertTrue(seen.contains("Driver/LB"), "intake and face");
+    assertTrue(seen.contains("Driver/RB"), "overdrive");
+    assertTrue(seen.contains("Driver/Y"), "shuttle");
+    assertTrue(seen.contains("Driver/A"), "eject");
+    assertTrue(seen.contains("Driver/B"), "unjam");
+    assertTrue(seen.contains("Driver/X"), "X-brake");
+    assertTrue(seen.contains("Driver/View"), "reset heading");
+    assertTrue(seen.contains("Driver/D-pad right"), "force shot");
+    assertTrue(seen.contains("Driver/D-pad left"), "intake overdrive");
+    assertEquals(13, bindings.size(), "two sticks and the eleven the driver mapped");
+    for (Control c : bindings) {
+      String action = c.action().toLowerCase();
+      // Not buttons any more: letting go is the stop, and the limit and the help level are set in code.
+      assertFalse(action.startsWith("stop") || action.contains("speed limit") || action.contains("assist level")
+          || action.contains("home the hood") || action.contains("won auto") || action.contains("lost auto"),
+          "not a button: " + c.action());
     }
     Object parsed = MiniJson.read(NumbersControls.manifest());
     assertEquals(bindings.size(), ((List<?>) parsed).size());

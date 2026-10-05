@@ -96,7 +96,6 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.linalg.Matrix;
-import org.wpilib.math.filter.Debouncer;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N3;
@@ -185,8 +184,6 @@ public final class Numbers {
   /** Overdrive, the driver's right bumper held: the drivetrain's full speed and 581's turbo currents. */
   final Overdrive overdrive;
   private volatile boolean overdriveHeld;
-  /** Who drives: the driver, or the operator who has taken the drive; and the driver's governor. */
-  final DriveOwner driveOwner = new DriveOwner();
   /**
    * Autonomy 2.1, shared control: the driver's command and the assists' proposals, blended under its
    * rules into the one velocity teleop sends (updateSharedControl, teleopDrive).
@@ -206,7 +203,7 @@ public final class Numbers {
   /** The field velocity the aim sent last loop, while it drives; null once teleop has taken it back. */
   private double[] aimSent;
   private volatile FieldAssist.Mode assistMode = FieldAssist.Mode.NONE;
-  /** How much the shared control helps: the operator's D-pad, starting from the driver's preset. */
+  /** How much the shared control helps: the driver preset's level (DriverPreset), not a button. */
   private volatile AssistLevel assistLevel = DriverPreset.NEUTRAL.assistLevel;
   private DriverPreset preset = DriverPreset.NEUTRAL;
   private final StringEntry presetEntry = NetworkTableInstance.getDefault()
@@ -225,6 +222,7 @@ public final class Numbers {
       .getDoubleTopic(NumbersTunables.FACE_PIVOT_FORWARD).getEntry(Constants.Driving.FACE_PIVOT_FORWARD_M);
   /** The plain intake button, and the intake-and-face button: the intake runs while either is held. */
   private boolean intakeHeld;
+  private boolean intakeOverdriveHeld;
   private volatile boolean faceTravelHeld;
   /** Where intake-and-face last pointed the robot, field radians; NaN until the stick has said. */
   private double faceTravelTarget = Double.NaN;
@@ -273,7 +271,6 @@ public final class Numbers {
    * binding on the Driver Station's USB page before driving - docs/BRING_UP.md.
    */
   final CommandGamepad driver = new CommandGamepad(Constants.Controllers.DRIVER);
-  final CommandGamepad operator = new CommandGamepad(Constants.Controllers.OPERATOR);
 
   /**
    * Driver feel, through Catalyst's DriverProfile: the translation sticks' deadband, response curve
@@ -301,10 +298,9 @@ public final class Numbers {
       .getBooleanTopic(NumbersTunables.AIM_TURNS).getEntry(true);
   /** One switch per event Numbers buzzes for, all on by default - see buzz. */
   private final Map<Rumble, BooleanEntry> rumbleOn = rumbleSwitches();
-  /** Both pads' rumble, through Catalyst's RumbleEvents and the live strength. */
+  /** The pad's rumble, through Catalyst's RumbleEvents and the live strength. There is no second pad. */
   private final RumbleEvents rumble = new RumbleEvents(
-      new ScaledRumble(Constants.Controllers.DRIVER, this::buzzStrength),
-      new ScaledRumble(Constants.Controllers.OPERATOR, this::buzzStrength));
+      new ScaledRumble(Constants.Controllers.DRIVER, this::buzzStrength), null);
 
   // ------------------------------------------------------------------ state
   private boolean hasArmedHoming = false;
@@ -513,7 +509,8 @@ public final class Numbers {
     // tick, whether or not the robot is enabled (disabled, the outputs are neutral anyway).
     // First, what the rest of the loop reads: Physics Core on this loop's drivetrain state, and the
     // drivetrain's speed multiplier - the one place it is written. It is the driver's cap - 581's
-    // normal 4.75 m/s, or the whole top speed in overdrive - times the operator's driver governor.
+    // normal 4.75 m/s, or the whole top speed in overdrive. A slower driver is the profile's speed
+    // cap (Driver/SpeedCap, DriverPreset), set from the laptop, not a button.
     // Physics Core's scale is published beside it and never applied: on Catalyst X1 it stepped the
     // driver's top speed 181 times in a session ("shifting gears"), and a driver steers by eye. Pose
     // confidence decides what the robot may do by itself (LocalizationStatus), not how fast the
@@ -525,7 +522,7 @@ public final class Numbers {
         aiming.shotAim().active(), brownout.atRisk());
     double scale = constraints.speedScale();
     double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
-    drive.setSpeedMultiplier(capScale * driveOwner.speedFactor());
+    drive.setSpeedMultiplier(capScale);
 
     if (!managersPaused) {
       hubActivity.periodic();
@@ -545,9 +542,9 @@ public final class Numbers {
 
     power.setTurbo(overdriving);
     power.periodic();
-    CatalystLog.log("Numbers/DriveOwner", driveOwner.owner(
+    CatalystLog.log("Numbers/DriveOwner", DriveOwner.of(
         RobotState.isAutonomous() && RobotState.isEnabled(), aiming.shotAim().active()).name());
-    CatalystLog.log("Numbers/Driver/Governor", driveOwner.speedFactor());
+    publishPad();
     // Console's speed readout: overdrive's stripes and the TOP badge.
     CatalystLog.log("Drive/Overdrive", overdriving);
     CatalystLog.log("Drive/SpeedCapMps", drive.getMaxSpeedMPS() * drive.getSpeedMultiplier());
@@ -580,10 +577,6 @@ public final class Numbers {
   /** The Drive op mode has started: 581's teleop hooks, then the sticks - or a refusal. */
   void startTeleop() {
     armHomingOnFirstEnable();
-    // The driver has the drive and the whole of their profile's speed: a takeover or a speed limit left
-    // on from the last match must not carry into this one.
-    driveOwner.driverHasDrive();
-    driveOwner.resetGovernor();
     hubActivity.teleopInit();
     robotManager.teleopInit();
     DriveGuard.Verdict v = guard(DriveGuard.Use.DRIVE);
@@ -605,10 +598,13 @@ public final class Numbers {
     overdriveHeld = false;
     power.setPrioritizeIntake(false);
     intakeHeld = false;
+    intakeOverdriveHeld = false;
     faceTravelHeld = false;
     faceTravelTarget = Double.NaN;
     hopperManager.setDriverWantsIntake(false);
     robotManager.holdShoot(false);
+    robotManager.holdScore(false);
+    robotManager.holdShuttle(false);
     robotManager.holdForceShoot(false);
     robotManager.holdUnjam(false);
   }
@@ -670,8 +666,8 @@ public final class Numbers {
 
   /**
    * Teleop, as one command for the whole mode: it sends what updateSharedControl decided this loop.
-   * One command, so nothing interrupts it and nothing has to come back - the aim, the assists and the
-   * operator's takeover all change what is decided, never who holds the drivetrain.
+   * One command, so nothing interrupts it and nothing has to come back - the aim and the assists
+   * change what is decided, never who holds the drivetrain.
    *
    * <p>Everything it sends is on the field (Blue Alliance origin), through driveFieldAbsolute: the
    * sticks are turned into that frame before the blend, and a field velocity sent through the
@@ -712,11 +708,6 @@ public final class Numbers {
         })
         .beforeStarting(this::resetSharedControl)
         .withName("Teleop drive");
-  }
-
-  /** Whose sticks drive: the operator's once they have taken the drive, else the driver's. */
-  private CommandGamepad sticks() {
-    return driveOwner.operatorHasDrive() ? operator : driver;
   }
 
   /**
@@ -761,7 +752,10 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/Shadow", frc.robot.config.DSOptions.ASSIST_SHADOW.get());
   }
 
-  /** The operator's D-pad: one assist level up or down. */
+  /**
+   * One assist level up or down. On no button: the level is the driver preset's (DriverPreset), set
+   * in code. The simulation tests step it to drive each level.
+   */
   void stepAssistLevel(boolean up) {
     assistLevel = up ? assistLevel.up() : assistLevel.down();
   }
@@ -776,8 +770,8 @@ public final class Numbers {
    * robot up or sends it against the driver, a new heading owner ramps in, and one owns the heading at
    * a time. Then the acceleration limit. teleopDrive sends the result; the aim reads the same velocity.
    *
-   * <p>The heading's owners, in order: whoever turns a stick (the driver, or the operator's nudge),
-   * the aim while RobotManager shoots, the bump snap, the hold.
+   * <p>The heading's owners, in order: the driver's turn stick, the aim while RobotManager shoots, the
+   * bump snap, intake and face, the hold.
    */
   private void updateSharedControl() {
     if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
@@ -796,28 +790,20 @@ public final class Numbers {
     lastSharedTime = now;
 
     // The sticks, on the field.
-    CommandGamepad pad = sticks();
+    CommandGamepad pad = driver;
     double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
     double[] asked = AimedDrive.toField(
         profile.apply(-pad.getLeftY()) * speed, profile.apply(-pad.getLeftX()) * speed, red());
     // Each axis is shaped on its own, and a stick pushed into a corner reads near 1 on both: 1.41
-    // times the cap. At full speed the wheels saturate and hide it; under a cap they do not - the
-    // governor's 70% was 99% on a diagonal. The cap is on the speed, whichever way the stick points.
+    // times the cap. At full speed the wheels saturate and hide it; under a cap they do not - a
+    // 70% cap was 99% on a diagonal. The cap is on the speed, whichever way the stick points.
     double cap = speed * profile.maxSpeed();
     double askedSpeed = Math.hypot(asked[0], asked[1]);
     if (askedSpeed > cap && askedSpeed > 0.0) {
       asked[0] *= cap / askedSpeed;
       asked[1] *= cap / askedSpeed;
     }
-    // The turn: the stick of whoever drives, else - while the driver drives - the operator's nudge.
     double turn = turnStick(pad);
-    boolean nudge = false;
-    if (turn == 0.0 && !driveOwner.operatorHasDrive()) {
-      // A nudge has to be meant: a pad that is only resting must never take the heading from the aim
-      // or the hold, so it starts further out than a stick that is driving.
-      turn = MathUtil.applyDeadband(-operator.getRightX(), Constants.Driving.NUDGE_DEADBAND);
-      nudge = turn != 0.0;
-    }
     double omega = turn * drive.getMaxAngularRate() * drive.getSpeedMultiplier();
     rawVelocity = asked;
     rawOmega = omega;
@@ -926,8 +912,7 @@ public final class Numbers {
     sharedDecisionTime = now;
 
     CatalystLog.log("Numbers/Assist", mode.name());
-    CatalystLog.log("Numbers/Shared/HeadingOwner", nudge && d.headingOwner().equals(SharedControl.DRIVER)
-        ? "OPERATOR" : d.headingOwner());
+    CatalystLog.log("Numbers/Shared/HeadingOwner", d.headingOwner());
     CatalystLog.log("Numbers/Shared/Authority", d.authority());
     CatalystLog.log("Numbers/Shared/Reason", d.reason());
     CatalystLog.log("Numbers/Shared/TranslationOwner", d.translationOwner());
@@ -1054,22 +1039,50 @@ public final class Numbers {
   /** The plain intake button, held: the intake runs. */
   void holdIntake(boolean held) {
     intakeHeld = held;
-    hopperManager.setDriverWantsIntake(intakeHeld || faceTravelHeld);
+    hopperManager.setDriverWantsIntake(intakeWanted());
+  }
+
+  /** The intake runs while any of its three buttons is down. */
+  private boolean intakeWanted() {
+    return intakeHeld || faceTravelHeld || intakeOverdriveHeld;
+  }
+
+  /**
+   * Intake overdrive, held: the intake runs and the power manager gives it the current the other
+   * mechanisms give up (581's PRIORITIZE_INTAKE), for a pile that stalls the rollers.
+   */
+  void holdIntakeOverdrive(boolean held) {
+    intakeOverdriveHeld = held;
+    power.setPrioritizeIntake(held);
+    hopperManager.setDriverWantsIntake(intakeWanted());
+  }
+
+  /**
+   * What the pad delivers, for the pit check: whether the Driver Station sends this pad's trigger axes
+   * at all, and what they read. Shoot and intake are on them.
+   */
+  private void publishPad() {
+    var hid = driver.getHID();
+    int axes = hid.getAxesAvailable();
+    boolean triggers = hid.isConnected() && (axes & 0b110000) == 0b110000;
+    CatalystLog.log("Numbers/Driver/PadConnected", hid.isConnected());
+    CatalystLog.log("Numbers/Driver/TriggersSeen", triggers);
+    CatalystLog.log("Numbers/Driver/LeftTrigger", triggers ? hid.getLeftTriggerAxis() : -1.0);
+    CatalystLog.log("Numbers/Driver/RightTrigger", triggers ? hid.getRightTriggerAxis() : -1.0);
   }
 
   /**
    * Intake and face, held: the intake runs and the robot's intake end turns to wherever the left stick
-   * points (updateSharedControl's FACE proposal). On no button yet - the driver chooses one; bind it as
-   * {@code .onTrue(holdIntakeFacing(true)).onFalse(holdIntakeFacing(false))}, like the intake.
+   * points (updateSharedControl's FACE proposal). The driver's LB.
    */
   void holdIntakeFacing(boolean held) {
     faceTravelHeld = held;
     // Each press starts from the stick, not from where the last press left off.
     faceTravelTarget = Double.NaN;
-    hopperManager.setDriverWantsIntake(intakeHeld || faceTravelHeld);
+    hopperManager.setDriverWantsIntake(intakeWanted());
   }
 
-  /** The overdrive button: the driver's right bumper, and the simulation tests. */
+  /** The overdrive button: the driver's RB, and the simulation tests. */
   void holdOverdrive(boolean held) {
     overdriveHeld = held;
   }
@@ -1178,108 +1191,80 @@ public final class Numbers {
    *     commands the steer motors
    */
   void bindControls(boolean driving) {
-    // Both pads are PS5 DualSenses. On the 2027 Driver Station they report the SDL gamepad layout
-    // CommandGamepad names (Cross = south face, Circle = east, Square = west, Triangle = north, Create =
-    // back, Options = start, L1/R1 = bumpers, the D-pad as buttons 11-14), measured on Catalyst X1.
-    // L2 and R2 never reached the robot on the alpha-6 Driver Station, so nothing a match needs is on
-    // them. docs/DRIVE_TEAM.md is the card.
+    // One driver, one pad, no operator (2026-10-04). The pad is an Xbox-style one with two back
+    // paddles and two small extra bumpers; the paddles send B and X and the small bumpers send D-pad
+    // right and left, so the robot cannot tell them from those buttons. On the 2027 Driver Station a
+    // pad reports the SDL gamepad layout CommandGamepad names: A = south face, B = east, X = west,
+    // Y = north, View = back, Menu = start, LB / RB = bumpers, the D-pad as buttons, LT / RT as axes
+    // 4 and 5. The map is the driver's own sheet; docs/DRIVE_TEAM.md is the card.
     //
-    // Reset heading is the operator's: vision sets the heading from the tags before the match, and a
-    // new driver pressing it by accident on Red used to reverse the robot.
-    // The heading reset also clears what the shared control holds: a held heading is a number in the
-    // old frame.
-    operator.dpadUp().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(this::resetSharedControl)));
-    // Operator D-pad left / right: the assist level down / up - OFF, LIGHT, FULL; one, two, three buzzes.
-    operator.dpadLeft().onTrue(runOnceIgnoringDisable(() -> buzzAssistLevel(false)));
-    operator.dpadRight().onTrue(runOnceIgnoringDisable(() -> buzzAssistLevel(true)));
+    // Shoot and intake are on the triggers because the driver asked for them there. A DualSense's
+    // triggers never reached the robot on the alpha-6 Driver Station (Catalyst X1, 2026-09-14), and
+    // this pad's are unmeasured: /Catalyst/Numbers/Driver/TriggersSeen says whether they arrive.
+    // Press both on the Driver Station before the robot drives.
+
+    // View: reset heading - forward becomes where the robot faces now. It also clears what the shared
+    // control holds: a held heading is a number in the old frame.
+    driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(this::resetSharedControl)));
     if (driving) {
-      // Square: X-brake while held. Teleop's one drive command is the drivetrain's default, so it is
-      // back the moment this ends.
+      // X (the back-left paddle): X-brake while held. Teleop's one drive command is the drivetrain's
+      // default, so it is back the moment this ends.
       driver.westFace().whileTrue(drive.xBrake());
-      // Overdrive, held on R2 (see Overdrive) - if the Driver Station delivers R2 at all; nothing
-      // else depends on it.
-      driver.rightTrigger(0.3)
+      // RB: overdrive while held (see Overdrive).
+      driver.rightBumper()
           .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
           .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
-      // Options: the operator takes the drive, or gives it back.
-      operator.start().onTrue(runOnceIgnoringDisable(() -> {
-        driveOwner.toggleOperator();
-        resetSharedControl();
-        buzz(Rumble.DRIVE_HANDOFF, RumbleEvents.Pattern.TRIPLE_TAP, RumbleEvents.Channel.BOTH);
-      }));
-      // Create: the driver's governor - full, 70%, 45%, and round again; one, two, three buzzes.
-      operator.back().onTrue(runOnceIgnoringDisable(() -> {
-        driveOwner.cycleGovernor();
-        buzz(Rumble.GOVERNOR, switch (driveOwner.governorStep()) {
-          case 0 -> RumbleEvents.Pattern.SHORT;
-          case 1 -> RumbleEvents.Pattern.DOUBLE_TAP;
-          default -> RumbleEvents.Pattern.TRIPLE_TAP;
-        }, RumbleEvents.Channel.OPERATOR);
-      }));
     }
-    // Operator L1: the intake gets the current while held (581's PRIORITIZE_INTAKE).
-    operator.leftBumper()
-        .onTrue(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(true)))
-        .onFalse(runOnceIgnoringDisable(() -> power.setPrioritizeIntake(false)));
 
-    // Driver R1: intake while held.
-    driver.rightBumper()
+    // LT: intake while held.
+    driver.leftTrigger(Constants.Driving.TRIGGER_PRESSED)
         .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
-    // Driver Circle: eject while held.
-    driver.eastFace()
+    // LB: intake and face while held - the intake runs and the intake end follows the left stick.
+    driver.leftBumper()
+        .onTrue(runOnceIgnoringDisable(() -> holdIntakeFacing(true)))
+        .onFalse(runOnceIgnoringDisable(() -> holdIntakeFacing(false)));
+    // D-pad left (the small left bumper): intake overdrive while held - the intake runs and gets the
+    // battery current the other mechanisms give up (581's PRIORITIZE_INTAKE).
+    driver.dpadLeft()
+        .onTrue(runOnceIgnoringDisable(() -> holdIntakeOverdrive(true)))
+        .onFalse(runOnceIgnoringDisable(() -> holdIntakeOverdrive(false)));
+    // A: eject while held.
+    driver.southFace()
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
 
-    // Driver L1, held: the one shoot button - scores in our zone, feeds anywhere else, and RobotManager
-    // picks the FALLBACK pipeline itself when the pose cannot be trusted. The drive team's rule
-    // (2026-10-04): the robot shoots only while it is held. Letting go idles the robot with the Fuel
-    // that is left, and the aim gives the heading and the speed back (RobotManager.holdShoot).
-    driver.leftBumper()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShoot(true)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShoot(false)));
-    // Driver Cross: stop shooting or feeding with L1 still down. L1 has to be pressed again.
-    driver.southFace().onTrue(runOnceIgnoringDisable(robotManager::idleRequest));
-    // Operator R1, held: the force shot bypasses every interlock, so it is the operator's.
-    operator.rightBumper()
+    // The shots. Every one runs only while its button is down (RobotManager.endUnheldRequest), so
+    // both edges go to the level methods: there is no stop button, letting go is the stop.
+    // RT: shoot at the hub. Outside our zone it waits and the screen says OUT OF ZONE; it never turns
+    // into a shuttle by itself. RobotManager takes the FALLBACK pipeline when the pose cannot be trusted.
+    driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED)
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdScore(true)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdScore(false)));
+    // Y: shuttle toward our zone, from anywhere.
+    driver.northFace()
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShuttle(true)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShuttle(false)));
+    // D-pad right (the small right bumper): the force shot, which bypasses every interlock.
+    driver.dpadRight()
         .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(true)))
         .onFalse(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(false)));
-    // Operator Cross / Circle: we won / lost auto, when the FMS message has not arrived.
-    operator.southFace().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(true)));
-    operator.eastFace().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(false)));
-
-    // Operator Triangle, held: unjam - it feeds a spinning shooter, so it is held like the shots.
-    // Operator Square: home the hood and the deploy.
-    operator.northFace()
+    // B (the back-right paddle): unjam - it feeds a spinning shooter, so it is held like the shots.
+    driver.eastFace()
         .onTrue(runOnceIgnoringDisable(() -> robotManager.holdUnjam(true)))
         .onFalse(runOnceIgnoringDisable(() -> robotManager.holdUnjam(false)));
-    operator.westFace().onTrue(runOnceIgnoringDisable(this::armHoming));
 
     // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.
     buzzOn(new Trigger(() -> robotManager.getState() == frc.robot.managers.RobotManagerState.SCORE),
         Rumble.SHOOTING, RumbleEvents.Pattern.DOUBLE_TAP, RumbleEvents.Channel.DRIVER);
     buzzOn(new Trigger(hopperManager::isFull), Rumble.HOPPER_FULL, RumbleEvents.Pattern.SHORT,
-        RumbleEvents.Channel.OPERATOR);
-    buzzOn(new Trigger(brownout::atRisk), Rumble.BROWNOUT, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.BOTH);
+        RumbleEvents.Channel.DRIVER);
+    buzzOn(new Trigger(brownout::atRisk), Rumble.BROWNOUT, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
     buzzOn(constraints.tipRiskHigh(), Rumble.TIP_RISK, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
-    buzzOn(RobotSafety.trippedTrigger(), Rumble.SAFETY_TRIP, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.BOTH);
-    // A second into teleop and nobody knows who won auto: the operator should press won or lost.
-    Debouncer winnerUnknown = new Debouncer(1.0, Debouncer.DebounceType.kRising);
-    buzzOn(new Trigger(() -> winnerUnknown.calculate(hubActivity.winnerUnknownInTeleop())),
-        Rumble.AUTO_WINNER_UNKNOWN, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.OPERATOR);
+    buzzOn(RobotSafety.trippedTrigger(), Rumble.SAFETY_TRIP, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
     if (!driving) {
       buzz(Rumble.DRIVE_REFUSED, RumbleEvents.Pattern.LONG, RumbleEvents.Channel.DRIVER);
     }
-  }
-
-  /** One assist level up or down, and a buzz for where it landed: OFF one, LIGHT two, FULL three. */
-  private void buzzAssistLevel(boolean up) {
-    stepAssistLevel(up);
-    buzz(Rumble.ASSIST_LEVEL, switch (assistLevel) {
-      case OFF -> RumbleEvents.Pattern.SHORT;
-      case LIGHT -> RumbleEvents.Pattern.DOUBLE_TAP;
-      case FULL -> RumbleEvents.Pattern.TRIPLE_TAP;
-    }, RumbleEvents.Channel.OPERATOR);
   }
 
   private static Command runOnceIgnoringDisable(Runnable action) {
@@ -1576,7 +1561,7 @@ public final class Numbers {
 
           // Seeding and re-anchoring replace the pose outright - heading included only while
           // disabled. A heading that jumped under a driving robot would swing field-centric forward
-          // under the driver's thumbs; the operator's D-pad up still resets it.
+          // under the driver's thumbs; the driver's View button still resets it.
           @Override
           public void resetPose(Pose2d pose, double timestamp) {
             Pose2d next = RobotState.isEnabled()

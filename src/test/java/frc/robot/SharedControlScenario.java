@@ -59,7 +59,6 @@ final class SharedControlScenario {
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
     sticks(Constants.Controllers.DRIVER, 0, 0, 0);
-    sticks(Constants.Controllers.OPERATOR, 0, 0, 0);
     Thread.sleep(100);
 
     Numbers robot = new Numbers();
@@ -121,18 +120,6 @@ final class SharedControlScenario {
     run(robot, 40);
     assertEquals(0.0, apart(headingDeg(robot), settled), 3.0, "held where it settled");
 
-    // ---- the operator's nudge steers the heading while the driver drives
-    sticks(Constants.Controllers.OPERATOR, 0, 0, -1.0);
-    run(robot, 20);
-    assertEquals("OPERATOR", nt("Shared/HeadingOwner"));
-    // The driver is at full stick, so the wheels have little left for turning: 8 to 14 degrees in
-    // the first 0.4 s, by how the simulation's clock falls. A second is plenty.
-    run(robot, 30);
-    assertTrue(apart(headingDeg(robot), settled) > 15.0,
-        "the nudge turned the robot: " + settled + " to " + headingDeg(robot));
-    sticks(Constants.Controllers.OPERATOR, 0, 0, 0);
-    run(robot, 60);
-
     // ---- a heading reset while driving does not spin the robot (the hold forgets its heading)
     assertEquals("HOLD", nt("Shared/HeadingOwner"));
     Pose2d now = robot.drive.getPose();
@@ -154,8 +141,11 @@ final class SharedControlScenario {
     assertEquals("NONE", nt("Shared/HeadingOwner"));
     robot.stepAssistLevel(true);
 
-    // ---- the governor's cap is a cap on the speed: a stick in the corner does not get 1.41 of it
-    robot.driveOwner.cycleGovernor();
+    // ---- the speed cap (Driver/SpeedCap, set from the laptop) is a cap on the speed: a stick in the
+    // corner does not get 1.41 of it
+    var speedCap = NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Driver/SpeedCap");
+    speedCap.setDouble(0.7);
+    run(robot, 3);
     double capMps = robot.drive.getMaxSpeedMPS() * 0.7;
     sticks(Constants.Controllers.DRIVER, 1.0, -1.0, 0);
     double fastest = 0.0;
@@ -168,12 +158,13 @@ final class SharedControlScenario {
       double asked = NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shared/AskedSpeedMps").getDouble(-1);
       assertTrue(asked <= capMps + 1e-6, "asked " + asked + " m/s under a " + capMps + " m/s cap");
     }
-    System.out.printf("[shared] governor 70%%: cap %.2f m/s, a corner stick reached %.2f%n", capMps, fastest);
+    System.out.printf("[shared] speed cap 70%%: cap %.2f m/s, a corner stick reached %.2f%n", capMps, fastest);
     assertTrue(fastest > capMps * 0.9 && fastest < capMps * 1.05, "the corner drives at the cap: " + fastest);
     double braking = NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shared/DecelLimitMps2").getDouble(-1);
     assertTrue(braking >= Constants.Driving.MIN_DECEL_LIMIT_MPS2 && braking <= 12.0 + 1e-9,
         "the braking limit is the preset's, lowered to what the carpet gives, never under the floor: " + braking);
-    robot.driveOwner.resetGovernor();
+    speedCap.setDouble(1.0);
+    run(robot, 3);
 
     // ---- intake and face, held: the intake runs and the front turns to where the left stick points
     java.util.function.BooleanSupplier wantsIntake = () -> NetworkTableInstance.getDefault()
@@ -222,21 +213,14 @@ final class SharedControlScenario {
     run(robot, 2);
     assertTrue(!wantsIntake.getAsBoolean(), "both up: the intake stops");
 
-    // ---- the operator takes the drive: the driver's stick no longer moves the robot
+    // ---- stick right is to the driver's right, on either alliance
     sticks(Constants.Controllers.DRIVER, 0, 0, 0);
     run(robot, 60);
-    robot.driveOwner.toggleOperator();
-    robot.resetSharedControl();
-    sticks(Constants.Controllers.DRIVER, 0, -1.0, 0);
-    run(robot, 10);
     Pose2d parked = robot.drive.getPose();
-    run(robot, 40);
-    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(parked.getTranslation()), 0.15,
-        "the operator has the drive and has not moved their stick");
-    sticks(Constants.Controllers.OPERATOR, 1.0, 0, 0);
+    sticks(Constants.Controllers.DRIVER, 1.0, 0, 0);
     run(robot, 50);
     double y = robot.drive.getPose().getY() - parked.getY();
-    assertTrue(red ? y > 0.5 : y < -0.5, "the operator's stick right is to their right: dy = " + y);
+    assertTrue(red ? y > 0.5 : y < -0.5, "the stick right is to the driver's right: dy = " + y);
 
     Scheduler.getDefault().cancelAll();
     HAL.shutdown();

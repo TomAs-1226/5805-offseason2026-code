@@ -16,7 +16,7 @@ import org.wpilib.simulation.DriverStationSim;
 /**
  * The whole robot in simulation, through what localization now decides: with vision switched off
  * the pose reads LOST and the one shoot button takes 581's FALLBACK pipeline; with it on the pose is
- * TRUSTED and the same button scores normally. And the operator can take the drive.
+ * TRUSTED and the same button scores normally.
  */
 class NumbersLocalizationSimTest {
 
@@ -72,18 +72,12 @@ class NumbersLocalizationSimTest {
     assertTrue(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE,
         "with a trusted pose the robot scores normally: " + state);
 
-    // The operator takes the drive: the aim still holds the heading, from the operator's sticks.
-    robot.driveOwner.toggleOperator();
-    run(robot, 2);
-    assertEquals("OPERATOR_AIMED", nt("/Catalyst/Numbers/DriveOwner"));
-    // Idle (in simulation the hopper reads full, so the robot may warm up and aim again on its own:
-    // either way the operator still has it).
+    // While it shoots the aim has the heading and the driver the rest; let go, and it is the driver's.
+    // (In simulation the hopper reads full, so the robot may warm up and aim again on its own.)
+    assertEquals("DRIVER_AIMED", nt("/Catalyst/Numbers/DriveOwner"));
     robot.robotManager.holdShoot(false);
     run(robot, 2);
-    assertTrue(nt("/Catalyst/Numbers/DriveOwner").startsWith("OPERATOR"));
-    robot.driveOwner.toggleOperator();
-    run(robot, 2);
-    assertTrue(nt("/Catalyst/Numbers/DriveOwner").startsWith("DRIVER"), "given back");
+    assertTrue(nt("/Catalyst/Numbers/DriveOwner").startsWith("DRIVER"));
 
     // An auto started blind puts the pose at the routine's start; one started with a healthy pose
     // keeps vision's, which catches a robot set down off its mark.

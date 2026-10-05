@@ -92,6 +92,9 @@ public class RobotManager {
   // A press starts its pipeline (holdShoot and the others); endUnheldRequest ends it once the button
   // is no longer down. 581 latches all three; an autonomous routine, which has no button, still does.
   private boolean shootHeld = false;
+  /** The driver's two shot buttons since 2026-10-04: one only ever scores, one only ever shuttles. */
+  private boolean scoreHeld = false;
+  private boolean shuttleHeld = false;
   private boolean forceShootHeld = false;
   private boolean unjamHeld = false;
 
@@ -203,9 +206,10 @@ public class RobotManager {
       case PREPARE_SCORE -> {
         logScoringTransition();
         // ZONE GUARD: in teleop, leaving the alliance zone auto-flips scoring into feeding; in AUTO
-        // it just waits (autos must not surprise-flip).
+        // it just waits (autos must not surprise-flip). So does the driver's hub-only button
+        // (zoneFlipsToFeed): the robot does not choose for it.
         if (!isInAllianceZone()) {
-          if (RobotState.isTeleop()) {
+          if (zoneFlipsToFeed()) {
             yield RobotManagerState.PREPARE_FEED;
           }
           yield currentState;
@@ -216,10 +220,11 @@ public class RobotManager {
       case SCORE -> {
         logScoringTransition();
         if (!isInAllianceZone()) {
-          if (RobotState.isTeleop()) {
+          if (zoneFlipsToFeed()) {
             yield RobotManagerState.PREPARE_FEED;
           }
-          yield currentState;
+          // A hub-only shot that has left the zone stops feeding and waits to come back.
+          yield scoreHeld ? RobotManagerState.PREPARE_SCORE : currentState;
         }
         // Continuous re-check: stay in SCORE only while the re-check holds (or the cancel flag is
         // off), AND never near the trench, AND never with the deploy stowed. The last two are OUTSIDE
@@ -234,8 +239,8 @@ public class RobotManager {
       case PREPARE_FEED -> {
         logFeedTransition();
         // Inverse zone guard: entering the alliance zone flips feeding back to scoring, unconditional
-        // in both auto and teleop (581).
-        if (isInAllianceZone()) {
+        // in both auto and teleop (581) - except under the driver's shuttle-only button.
+        if (isInAllianceZone() && zoneFlipsToScore()) {
           yield RobotManagerState.PREPARE_SCORE;
         }
         yield feedGate() ? RobotManagerState.FEED : currentState;
@@ -244,7 +249,7 @@ public class RobotManager {
       case FEED -> {
         // 581 defect, kept deliberately: the zone guard runs BEFORE logFeedTransition() here (the
         // reverse of PREPARE_FEED), so the log is skipped on the frame it flips to scoring.
-        if (isInAllianceZone()) {
+        if (isInAllianceZone() && zoneFlipsToScore()) {
           yield RobotManagerState.PREPARE_SCORE;
         }
         logFeedTransition();
@@ -813,7 +818,41 @@ public class RobotManager {
     endUnheldRequest();
   }
 
-  /** The operator's force shot, as a level: as {@link #holdShoot}, for {@link #forceShootRequest()}. */
+  /**
+   * The driver's shoot button, as a level: the hub, and only the hub. As {@link #holdShoot}, for
+   * {@link #prepareScoreRequest()} - and while this button is what holds the request the robot does
+   * not flip to feeding when it is outside the alliance zone (see getNextState): it waits, and {@link
+   * #blockedBy()} says OUT OF ZONE. The driver chose "the robot never chooses" (2026-10-04): shuttling
+   * is {@link #holdShuttle}'s button.
+   */
+  public void holdScore(boolean held) {
+    boolean pressed = held && !scoreHeld;
+    scoreHeld = held;
+    if (pressed) {
+      if (FeatureFlags.BRING_UP.getAsBoolean()) {
+        forceShootRequest();
+      } else {
+        prepareScoreRequest();
+      }
+    }
+    endUnheldRequest();
+  }
+
+  /**
+   * The driver's shuttle button, as a level: feeding toward our zone, and only that. As {@link
+   * #holdShoot}, for {@link #prepareFeedRequest()}; held inside the alliance zone it does not flip
+   * to scoring.
+   */
+  public void holdShuttle(boolean held) {
+    boolean pressed = held && !shuttleHeld;
+    shuttleHeld = held;
+    if (pressed) {
+      prepareFeedRequest();
+    }
+    endUnheldRequest();
+  }
+
+  /** The force shot, as a level: as {@link #holdShoot}, for {@link #forceShootRequest()}. */
   public void holdForceShoot(boolean held) {
     boolean pressed = held && !forceShootHeld;
     forceShootHeld = held;
@@ -850,20 +889,28 @@ public class RobotManager {
     }
   }
 
+  /**
+   * Whether a score outside the alliance zone turns into a feed by itself: 581's rule in teleop, but
+   * not while the driver's hub-only button is what holds the request.
+   */
+  private boolean zoneFlipsToFeed() {
+    return RobotState.isTeleop() && !scoreHeld;
+  }
+
+  /** The mirror: a feed inside the zone turns into a score, unless the shuttle-only button holds it. */
+  private boolean zoneFlipsToScore() {
+    return !shuttleHeld;
+  }
+
   /** Whether the button that keeps {@code s} running is down; true for the states no button holds. */
   private boolean heldFor(RobotManagerState s) {
     return switch (s) {
-      case PREPARE_SCORE,
-          SCORE,
-          PREPARE_FEED,
-          FEED,
-          PREPARE_FALLBACK_SCORE,
-          FALLBACK_SCORE,
-          PREPARE_FALLBACK_FEED,
-          FALLBACK_FEED -> shootHeld;
-      // In bring-up the driver's button is a force shot too (prepareScoreOrFeedRequest).
+      // The score-or-feed button holds either pipeline; the split buttons hold their own only.
+      case PREPARE_SCORE, SCORE, PREPARE_FALLBACK_SCORE, FALLBACK_SCORE -> shootHeld || scoreHeld;
+      case PREPARE_FEED, FEED, PREPARE_FALLBACK_FEED, FALLBACK_FEED -> shootHeld || shuttleHeld;
+      // In bring-up the driver's button is a force shot too (prepareScoreOrFeedRequest, holdScore).
       case PREPARE_FORCE_SCORE, FORCE_SCORE ->
-          forceShootHeld || (shootHeld && FeatureFlags.BRING_UP.getAsBoolean());
+          forceShootHeld || ((shootHeld || scoreHeld) && FeatureFlags.BRING_UP.getAsBoolean());
       case UNJAM -> unjamHeld;
       case IDLE, WARMUP_SCORE, WARMUP_FEED -> true;
     };
@@ -1105,6 +1152,7 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ScoringDistanceMeters", scoringDistanceMeters);
     CatalystLog.log("RobotManager/HoodHoming", hoodHoming);
     CatalystLog.log("RobotManager/BlockedBy", blockedBy());
-    CatalystLog.log("RobotManager/ShootHeld", shootHeld);
+    CatalystLog.log("RobotManager/ShootHeld", shootHeld || scoreHeld);
+    CatalystLog.log("RobotManager/ShuttleHeld", shuttleHeld);
   }
 }

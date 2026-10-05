@@ -52,15 +52,11 @@ final class NumbersTunables {
   /** Every event Numbers buzzes a pad for, each with its own on/off switch. */
   enum Rumble {
     SHOOTING("Shooting", "Buzz the driver when the robot starts shooting"),
-    HOPPER_FULL("HopperFull", "Buzz the operator when the hopper reads full"),
+    HOPPER_FULL("HopperFull", "Buzz the driver when the hopper reads full"),
     DRIVE_REFUSED("DriveRefused", "Buzz the driver when the drive guard holds the drivetrain"),
-    BROWNOUT("Brownout", "Buzz both pads when a brownout is predicted"),
+    BROWNOUT("Brownout", "Buzz the driver when a brownout is predicted"),
     TIP_RISK("TipRisk", "Buzz the driver when the tipping risk is high"),
-    SAFETY_TRIP("SafetyTrip", "Buzz both pads when the safety watchdog trips"),
-    DRIVE_HANDOFF("DriveHandoff", "Buzz both pads when the operator takes or gives back the drive"),
-    GOVERNOR("Governor", "Buzz the operator when the driver's speed limit changes"),
-    AUTO_WINNER_UNKNOWN("AutoWinnerUnknown", "Buzz the operator when teleop starts and nobody knows who won auto"),
-    ASSIST_LEVEL("AssistLevel", "Buzz the operator when the assist level changes: OFF one, LIGHT two, FULL three");
+    SAFETY_TRIP("SafetyTrip", "Buzz the driver when the safety watchdog trips");
 
     private final String leaf;
     private final String label;
