@@ -53,8 +53,6 @@ public class HubActivity {
   public enum WinnerSource {
     /** The FMS game-specific message. */
     FMS,
-    /** The operator's won/lost button, because the FMS said nothing. */
-    OPERATOR,
     /** Simulation's DefaultWonAuto toggle: there is no FMS in simulation. */
     SIM_DEFAULT,
     /** Nobody knows. The hub gate stays open rather than guess (see resolveWinner). */
@@ -64,7 +62,6 @@ public class HubActivity {
   /** Who won auto, and who said so. */
   public record Winner(Optional<Boolean> wonAuto, WinnerSource source) {}
 
-  private Optional<Boolean> operatorWonAuto = Optional.empty();
   private Winner winner = new Winner(Optional.empty(), WinnerSource.UNKNOWN);
 
   /** Creates the manager and starts both match timers running. */
@@ -79,8 +76,6 @@ public class HubActivity {
    */
   public void autonomousInit() {
     autoTimer.restart();
-    // A new match: last match's won/lost button press says nothing about this one.
-    operatorWonAuto = Optional.empty();
     hasStartedMatch = true;
     timeSinceMatchStart = FmsUtil.MATCH_TIME_AT_AUTO_START;
   }
@@ -110,7 +105,7 @@ public class HubActivity {
     }
 
     winner = resolveWinner(
-        gameData(), isRedAlliance(), operatorWonAuto, RobotBase.isSimulation(),
+        gameData(), isRedAlliance(), RobotBase.isSimulation(),
         DSOptions.DEFAULT_WON_AUTO.getAsBoolean());
     // The next shift BOUNDARY is the same whoever won, so an unknown winner still counts down right.
     timeUntilNextShift =
@@ -142,23 +137,9 @@ public class HubActivity {
     CatalystLog.log("HubActivity/WonAuto", winner.wonAuto().map(w -> w ? "WON" : "LOST").orElse("?"));
   }
 
-  /**
-   * The operator's answer to "who won auto?", pressed when the FMS message has not arrived. The drive
-   * coach can see which hub lit. Ignored while the FMS has answered; cleared when the next match's
-   * auto starts.
-   */
-  public void setOperatorWonAuto(boolean won) {
-    operatorWonAuto = Optional.of(won);
-  }
-
   /** Who won auto and who said so, as of the last loop. */
   public Winner winner() {
     return winner;
-  }
-
-  /** Teleop is running and nobody has said who won auto - the operator should press won or lost. */
-  public boolean winnerUnknownInTeleop() {
-    return RobotState.isTeleop() && RobotState.isEnabled() && winner.source() == WinnerSource.UNKNOWN;
   }
 
   /**
@@ -253,9 +234,10 @@ public class HubActivity {
   }
 
   /**
-   * Who won auto, in order of authority: the FMS game-specific message ('R' red won, 'B' blue won,
-   * as 581's FmsUtil.isAutoWinner reads it), then the operator's button, then - in simulation only,
-   * where there is no FMS - the DefaultWonAuto toggle. Otherwise unknown.
+   * Who won auto: the FMS game-specific message ('R' red won, 'B' blue won, as 581's
+   * FmsUtil.isAutoWinner reads it), or - in simulation only, where there is no FMS - the
+   * DefaultWonAuto toggle. Otherwise unknown. There was a won/lost button for a person to answer
+   * with; it went with the second pad (2026-10-04), since unknown already keeps the gate open.
    *
    * <p>Unknown is deliberately not a guess. The old code fell back to DefaultWonAuto (true) on the
    * robot too, and it could never read the message, so after a lost auto the gate refused shots in
@@ -266,7 +248,6 @@ public class HubActivity {
   static Winner resolveWinner(
       Optional<String> gameData,
       boolean red,
-      Optional<Boolean> operatorWonAuto,
       boolean simulation,
       boolean simDefaultWonAuto) {
     String data = gameData.orElse("").trim();
@@ -280,9 +261,6 @@ public class HubActivity {
         }
         default -> {}
       }
-    }
-    if (operatorWonAuto.isPresent()) {
-      return new Winner(operatorWonAuto, WinnerSource.OPERATOR);
     }
     if (simulation) {
       return new Winner(Optional.of(simDefaultWonAuto), WinnerSource.SIM_DEFAULT);
