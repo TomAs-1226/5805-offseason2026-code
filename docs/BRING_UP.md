@@ -255,7 +255,8 @@ temperature appear under `/Catalyst/Health/`.
    With nobody touching the pad, `/Catalyst/Numbers/Driver/TurnDeadband` (0.20) must be above the right
    stick's rest reading, or the robot turns slowly on its own.
 
-While RobotManager warms up, prepares or takes a shot, **the aim turns the robot** (the shooter faces
+While RobotManager prepares or takes a shot - and, at assist level FULL only, while it warms up by
+itself for one - **the aim turns the robot** (the shooter faces
 backward, so the back points at the hub) and the left stick still translates, held to 581's shot speed
 caps: 1.5 m/s scoring, 4.0 m/s feeding. `/Catalyst/Numbers/Aim/Turns` off gives the turn back to the
 driver; the shot still waits for the heading. The heading gain (`Aim/Kp`, X1's 6.0) and turn-rate limit

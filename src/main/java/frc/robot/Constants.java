@@ -472,6 +472,12 @@ public final class Constants {
      * driver's stop. From 4 m/s this is half a second and a metre.
      */
     public static final double MIN_DECEL_LIMIT_MPS2 = 8.0;
+    /**
+     * How long one tap of the unjam button runs the unjam, s. Long enough to back a wedged ball out
+     * and feed it again, short enough that a tap by accident costs little. Live under
+     * Driver/UnjamTapSeconds.
+     */
+    public static final double UNJAM_TAP_S = 1.0;
     /** How far a trigger must be pulled to count as held, 0 to 1. Shoot and intake are on them. */
     public static final double TRIGGER_PRESSED = 0.3;
     /**

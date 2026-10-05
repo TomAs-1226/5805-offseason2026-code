@@ -160,14 +160,27 @@ class ShootOnlyWhileHeldSimTest {
     runIn(NO_SHOT, 10, "the force shot let go, with the driver's button still down");
     robot.holdShoot(false);
 
-    // --- The operator's unjam: it feeds a spinning shooter, so it is held too. ---
-    robot.holdUnjam(true);
-    runIn(EnumSet.of(RobotManagerState.UNJAM), 10, "unjam, held");
+    // --- The unjam is a tap (the drive team, 2026-10-05): it runs for its time and ends by itself. ---
+    double tapped = org.wpilib.system.Timer.getTimestamp();
+    robot.tapUnjam(0.5);
+    runIn(EnumSet.of(RobotManagerState.UNJAM), 5, "unjam, tapped");
     assertEquals(HopperManagerState.UNJAMMING, hopper.getState());
-    robot.holdUnjam(false);
-    assertEquals(RobotManagerState.IDLE, robot.getState());
-    runIn(NO_SHOT, 10, "unjam, let go");
+    while (robot.getState() == RobotManagerState.UNJAM) {
+      assertTrue(org.wpilib.system.Timer.getTimestamp() - tapped < 2.0, "a 0.5 s tap is still unjamming");
+      tick();
+    }
+    double ran = org.wpilib.system.Timer.getTimestamp() - tapped;
+    assertTrue(ran >= 0.5 && ran < 0.8, "the tap ran its 0.5 s and one loop at most past it: " + ran);
+    runIn(NO_SHOT, 10, "unjam, over on its own");
     assertNotEquals(HopperManagerState.UNJAMMING, hopper.getState());
+    // A second tap while it runs starts the time again; ending the Drive mode ends it at once.
+    robot.tapUnjam(0.5);
+    runIn(EnumSet.of(RobotManagerState.UNJAM), 10, "unjam, tapped again");
+    robot.tapUnjam(0.5);
+    runIn(EnumSet.of(RobotManagerState.UNJAM), 5, "and again: the time starts over");
+    robot.endUnjam();
+    assertEquals(RobotManagerState.IDLE, robot.getState(), "the Drive mode ended");
+    runIn(NO_SHOT, 10, "unjam, ended");
 
     // --- Autonomous has no button: a routine's request stands until the routine idles it. ---
     mode(RobotMode.AUTONOMOUS);

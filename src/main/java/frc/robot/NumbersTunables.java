@@ -40,6 +40,8 @@ final class NumbersTunables {
   /** Intake and face: how hard, and how fast at most, the robot swings to face the left stick. */
   static final String FACE_TRAVEL_KP = DRIVER + "FaceTravelKp";
   static final String FACE_TRAVEL_MAX_RATE = DRIVER + "FaceTravelMaxRateRadps";
+  /** How long one tap of the unjam button unjams for, s. */
+  static final String UNJAM_TAP = DRIVER + "UnjamTapSeconds";
   /** Intake and face: the point it turns the robot about, ahead of the centre, m. 0 is the centre. */
   static final String FACE_PIVOT_FORWARD = DRIVER + "FacePivotForwardM";
   /** Not declared - a string. See the class comment. */
@@ -110,6 +112,7 @@ final class NumbersTunables {
     t.add(Tunable.number(HOLD_KP, "Heading hold gain", feel, 0.0, 15.0, 0.25, null));
     t.add(Tunable.number(FACE_TRAVEL_KP, "Intake and face: heading gain", feel, 0.0, 15.0, 0.25, null));
     t.add(Tunable.number(FACE_TRAVEL_MAX_RATE, "Intake and face: turn-rate limit", feel, 0.5, 10.0, 0.25, "rad/s"));
+    t.add(Tunable.number(UNJAM_TAP, "Unjam: how long one tap runs", feel, 0.2, 3.0, 0.1, "s"));
     t.add(Tunable.number(FACE_PIVOT_FORWARD, "Intake and face: pivot ahead of centre", feel, 0.0, 0.9, 0.01, "m"));
     t.add(Tunable.number(SPEED_CAP, "Speed cap (driving sticks)", feel, 0.2, 1.0, 0.05, null));
 

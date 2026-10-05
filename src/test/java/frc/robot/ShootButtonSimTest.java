@@ -112,12 +112,30 @@ class ShootButtonSimTest {
       robot.periodic();
       Thread.sleep(20);
     }
-    // The simulated hopper reads full, and a full hopper in our zone warms up on its own (which this
-    // test is not about): stop reading its range sensor, as the pit's Driver Station option does.
-    // After the first loops, which write every option back to its default.
+    // ---- The warm-up. The simulated hopper reads full, and the robot is in our zone facing the hub:
+    // 581's robot would spin up, aim and cap the speed by itself. Numbers does that only at assist
+    // level FULL (the drive team, 2026-10-05). Below it the robot waits for RT, and only the cameras
+    // get ready.
+    assertEquals(frc.robot.drive.AssistLevel.LIGHT, robot.assistLevel());
+    runIn(robot, IDLE, 20, "a full hopper in our zone at LIGHT, nothing pressed");
+    assertTrue(flag("Numbers/Shot/LikelySoon"), "the cameras are told a shot is likely");
+    assertFalse(robot.aiming.shotAim().active(), "and the aim has not taken the heading or the speed");
+    robot.stepAssistLevel(true);
+    assertEquals(frc.robot.drive.AssistLevel.FULL, robot.assistLevel());
+    settle(robot);
+    runIn(robot, EnumSet.of(RobotManagerState.WARMUP_SCORE), 20, "the same at FULL: it warms up");
+    assertTrue(robot.aiming.shotAim().active(), "and aims");
+    robot.stepAssistLevel(false);
+    settle(robot);
+    runIn(robot, IDLE, 20, "back at LIGHT: it lets go");
+    assertFalse(robot.aiming.shotAim().active());
+
+    // The rest is not about the warm-up: stop reading the hopper's range sensor, as the pit's Driver
+    // Station option does.
     NetworkTableInstance.getDefault().getTable("DSOptions").getEntry("UseCANRange").setBoolean(false);
     settle(robot);
     runIn(robot, IDLE, 10, "nothing pressed");
+    assertFalse(flag("Numbers/Shot/LikelySoon"), "no full hopper, no shot likely");
     assertTrue(flag("Numbers/Driver/TriggersSeen"), "this pad sends its triggers, and the robot says so");
 
     // ---- RT down: a shot, for as long as it is down.
@@ -185,15 +203,24 @@ class ShootButtonSimTest {
     settle(robot);
     runIn(robot, IDLE, 50, "D-pad right let go");
 
-    // ---- The unjam, B (the back-right paddle).
+    // ---- The unjam, B (the back-right paddle): a tap. It runs about a second with the button up,
+    // and stops by itself.
+    double tapped = org.wpilib.system.Timer.getTimestamp();
     driver.setEastFaceButton(true);
     driver.notifyNewData();
     settle(robot);
-    runIn(robot, EnumSet.of(RobotManagerState.UNJAM), 20, "B held");
     driver.setEastFaceButton(false);
     driver.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 50, "B let go");
+    runIn(robot, EnumSet.of(RobotManagerState.UNJAM), 3, "B tapped and let go");
+    while (robot.robotManager.getState() == RobotManagerState.UNJAM) {
+      assertTrue(org.wpilib.system.Timer.getTimestamp() - tapped < 3.0, "a tap is still unjamming");
+      robot.periodic();
+      Thread.sleep(20);
+    }
+    double ran = org.wpilib.system.Timer.getTimestamp() - tapped;
+    System.out.printf("[buttons] one tap of B unjammed for %.2f s%n", ran);
+    assertTrue(ran > 0.8 && ran < 1.6, "about a second: " + ran);
+    runIn(robot, IDLE, 30, "after the tap");
 
     // ---- The intake's three buttons: LT, LB (intake and face) and D-pad left (intake overdrive, which
     // also gives the intake the current). The intake runs while any is down.

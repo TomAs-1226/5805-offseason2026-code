@@ -11,7 +11,8 @@ Numbers has **one driver, one pad, and no operator.**
 
 1. **The robot shoots only while the shoot button is held.** Hold RT to shoot at the hub; hold Y to
    shuttle toward our zone. Let go and it stops at once and keeps the Fuel that is left in the hopper.
-   There is no stop button: letting go is the stop. Every intake works the same way.
+   There is no stop button: letting go is the stop. Every intake works the same way. The one
+   exception is the unjam: a tap of B runs it for about a second and it stops by itself.
 2. **Nobody types on the Driver Station laptop while the robot is enabled.** The 2027 Driver Station
    e-stops on the space bar even when its window is not focused.
 3. **When anything is in doubt, run "Shoot and leave".** It shoots the preload and drives out. It uses
@@ -45,16 +46,19 @@ The map is the driver's own, chosen 2026-10-04.
 | D-pad left, or the small left bumper (hold) | Intake overdrive: the intake runs and gets the battery current the other mechanisms give up |
 | RB (hold) | Overdrive: more drive current, same top speed. Not while shooting |
 | A (hold) | Eject |
-| B, or the back-right paddle (hold) | Unjam |
+| B, or the back-right paddle (tap) | Unjam for about a second, then it stops by itself. Tap again for another second |
 | X, or the back-left paddle (hold) | X-brake |
 | View (press) | Reset heading: forward becomes where the robot faces now |
 | D-pad right, or the small right bumper (hold) | Force a shot. Skips every safety check |
 
 While the robot shoots, the aim turns it and the left stick still translates, at most 1.5 m/s scoring
 and 4.0 m/s feeding. Let go of RT and the turn and the speed come back to you within about 40 ms.
-**One exception:** with a full hopper in our zone the robot spins the shooter up on its own (no button,
-nothing is fed), and that warm-up also aims and applies the 1.5 m/s cap. So letting go of RT there hands
-the turn back for a moment, and then the warm-up takes it again. Your turn stick still wins at once.
+**The robot does not get ready for a shot by itself unless the assist level is FULL.** At OFF and
+LIGHT nothing spins, turns or slows until you hold RT; with a full hopper in our zone the cameras
+switch to the hub's tags early, which moves nothing. At FULL the robot warms up the way 581's does: a
+full hopper in our zone spins the shooter up with no button (nothing is fed), and that warm-up also
+aims and applies the 1.5 m/s cap, so letting go of RT there hands the turn back for a moment and the
+warm-up takes it again. Your turn stick still wins at once.
 
 ### What is not a button any more
 
@@ -76,7 +80,7 @@ on the pad.
 |---|---|
 | OFF | The sticks are untouched: no heading hold, no smoothing. The aim still turns the robot while it shoots; that is the shot, not an assist |
 | LIGHT | Heading hold while you drive, and smoothing of launch and stop (a slammed stick ramps the robot instead of jerking it). Needs only the gyro, not the pose |
-| FULL | LIGHT, plus the bump snap and the trench centring. **Neither has been driven on the robot yet.** Try FULL in shadow mode first (see the pit switches) |
+| FULL | LIGHT, plus the bump snap, the trench centring, and the automatic warm-up for a shot (full hopper in our zone: the shooter spins up, the robot aims and slows to 1.5 m/s with no button). **None of these has been driven on the robot yet.** Try FULL in shadow mode first (see the pit switches) |
 
 The rule everyone should know: **the driver's turn stick always wins, immediately.** Push it past its
 deadband and every heading help lets go that same loop. The hold comes back only after the stick has

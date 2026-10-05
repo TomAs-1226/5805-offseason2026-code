@@ -349,3 +349,22 @@ branch that is deployed. Commit 90b4f15 merges them.
   driver asked for no pre-programmed driving. It also pointed the robot's front at the hub, and the
   shooter faces backward. `ShotRangeAlign` and its tests remain, used by no button.
 - **Not driven on the robot.** The merged tree passes 261 tests in simulation.
+
+## 2026-10-05: the warm-up waits for FULL, and unjam is a tap
+
+Two drive-team decisions, both answering questions the hold-to-shoot work had left open.
+
+- **The automatic warm-up is the assist level's.** 581's robot, with a full hopper in its zone, spins
+  the shooter up with no button held, and the aim then turns the robot and caps it at 1.5 m/s. On
+  Numbers that happens only at assist level FULL (`RobotManager.setAutoWarmup`). At OFF and LIGHT, which
+  is where every driver preset starts, the shooter, the heading and the speed wait for RT.
+- **The cameras may get ready early.** When 581's warm-up condition holds (`RobotManager.shotLikelySoon`,
+  published as `Numbers/Shot/LikelySoon`), the cameras go to the hub's tags at every level. That moves
+  nothing, and the pose the shot is aimed from is already the hub's when RT is pressed. It is new at FULL
+  too: before, the hub-tag mode came on only in PREPARE_SCORE and SCORE.
+- **Unjam is a tap.** B runs the unjam for `Driver/UnjamTapSeconds` (1.0 s) and it ends by itself; a
+  second tap starts the time again. It had been hold-to-run since hold-to-shoot, because a latched
+  unjam feeds a spinning shooter. A short timed tap is the drive team's choice, and the one thing on
+  the pad that runs with no button down.
+
+In simulation only.

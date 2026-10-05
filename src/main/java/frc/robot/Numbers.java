@@ -220,6 +220,8 @@ public final class Numbers {
       .getDoubleTopic(NumbersTunables.FACE_TRAVEL_KP).getEntry(Constants.Driving.FACE_TRAVEL_KP);
   private final DoubleEntry faceTravelMaxRate = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.FACE_TRAVEL_MAX_RATE).getEntry(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS);
+  private final DoubleEntry unjamTap = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.UNJAM_TAP).getEntry(Constants.Driving.UNJAM_TAP_S);
   private final DoubleEntry facePivotForward = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.FACE_PIVOT_FORWARD).getEntry(Constants.Driving.FACE_PIVOT_FORWARD_M);
   /** The plain intake button, and the intake-and-face button: the intake runs while either is held. */
@@ -325,6 +327,7 @@ public final class Numbers {
     turnDeadband.set(Constants.Driving.TURN_DEADBAND);
     faceTravelKp.set(Constants.Driving.FACE_TRAVEL_KP);
     faceTravelMaxRate.set(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS);
+    unjamTap.set(Constants.Driving.UNJAM_TAP_S);
     facePivotForward.set(Constants.Driving.FACE_PIVOT_FORWARD_M);
     presetEntry.set(DriverPreset.NEUTRAL.name());
     accelLimit.set(DriverPreset.NEUTRAL.accelMpsSq);
@@ -437,6 +440,10 @@ public final class Numbers {
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
     robotManager.setLocalization(localization::healthy, localization::trustworthy);
+    // The warm-up 581's robot does by itself - a full hopper in our zone spins the shooter up, and the
+    // aim then turns the robot and caps its speed with no button held - only at assist level FULL.
+    // Below that the shooter, the heading and the speed wait for the driver's shoot button.
+    robotManager.setAutoWarmup(() -> assistLevel == AssistLevel.FULL);
     steadyThreshold.set(ShotSteadiness.DEFAULT_THRESHOLD_MPS2);
     aiming.setSteadiness(() -> steadiness.steady(NumbersTunables.knob(
         steadyThreshold.get(ShotSteadiness.DEFAULT_THRESHOLD_MPS2), 0.5, 20.0,
@@ -618,7 +625,7 @@ public final class Numbers {
     robotManager.holdScore(false);
     robotManager.holdShuttle(false);
     robotManager.holdForceShoot(false);
-    robotManager.holdUnjam(false);
+    robotManager.endUnjam();
   }
 
   /**
@@ -998,8 +1005,13 @@ public final class Numbers {
         frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), groundTruth || vision.isSeeded(), onField,
         physics.analyze().isSlipping());
     RobotManagerState state = robotManager.getState();
-    hubTags.update(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE,
+    // The cameras go to the hub's tags while the robot scores, and already when a shot is likely
+    // soon (a full hopper in our zone, roughly facing the hub): getting the pose ready moves nothing.
+    // Whether the robot itself warms up then is the assist level's (RobotManager.setAutoWarmup).
+    boolean shotSoon = robotManager.shotLikelySoon();
+    hubTags.update(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE || shotSoon,
         frc.robot.config.DSOptions.USE_HUB_TAG_MODE.get(), red());
+    CatalystLog.log("Numbers/Shot/LikelySoon", shotSoon);
 
     CatalystLog.log("Numbers/Localization/Level", level.name());
     CatalystLog.log("Numbers/Localization/Why", localization.why());
@@ -1247,7 +1259,8 @@ public final class Numbers {
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
 
     // The shots. Every one runs only while its button is down (RobotManager.endUnheldRequest), so
-    // both edges go to the level methods: there is no stop button, letting go is the stop.
+    // both edges go to the level methods: there is no stop button, letting go is the stop. The unjam
+    // below is the exception, a timed tap.
     // RT: shoot at the hub. Outside our zone it waits and the screen says OUT OF ZONE; it never turns
     // into a shuttle by itself. RobotManager takes the FALLBACK pipeline when the pose cannot be trusted.
     driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED)
@@ -1261,10 +1274,10 @@ public final class Numbers {
     driver.dpadRight()
         .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(true)))
         .onFalse(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(false)));
-    // B (the back-right paddle): unjam - it feeds a spinning shooter, so it is held like the shots.
-    driver.eastFace()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdUnjam(true)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdUnjam(false)));
+    // B (the back-right paddle): unjam, a tap. It runs for a short time (Driver/UnjamTapSeconds) and
+    // stops by itself; the one thing on the pad that runs with no button down.
+    driver.eastFace().onTrue(runOnceIgnoringDisable(() -> robotManager.tapUnjam(NumbersTunables.knob(
+        unjamTap.get(Constants.Driving.UNJAM_TAP_S), 0.2, 3.0, Constants.Driving.UNJAM_TAP_S))));
 
     // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.
     buzzOn(new Trigger(() -> robotManager.getState() == frc.robot.managers.RobotManagerState.SCORE),

@@ -96,7 +96,10 @@ public class RobotManager {
   private boolean scoreHeld = false;
   private boolean shuttleHeld = false;
   private boolean forceShootHeld = false;
-  private boolean unjamHeld = false;
+  /** When a tapped unjam ends, on Timer.getTimestamp(); NaN when none is running. */
+  private double unjamUntil = Double.NaN;
+  /** Whether the robot may warm up for a shot by itself; see {@link #setAutoWarmup}. */
+  private BooleanSupplier autoWarmup = () -> true;
 
   /**
    * Builds the coordinator.
@@ -167,7 +170,8 @@ public class RobotManager {
   private RobotManagerState getNextState(RobotManagerState currentState) {
     return switch (currentState) {
       // No auto transitions for these — they hold until externally requested out. Outside
-      // autonomous UNJAM and FORCE_SCORE last only as long as their button (endUnheldRequest).
+      // autonomous FORCE_SCORE lasts only as long as its button and UNJAM as long as its tap's
+      // time (endUnheldRequest).
       case UNJAM, FORCE_SCORE, WARMUP_FEED -> currentState;
 
       case PREPARE_FORCE_SCORE -> {
@@ -178,10 +182,10 @@ public class RobotManager {
         yield currentState;
       }
 
-      case IDLE -> warmupScoreCondition() ? RobotManagerState.WARMUP_SCORE : currentState;
+      case IDLE -> autoWarmupCondition() ? RobotManagerState.WARMUP_SCORE : currentState;
 
       // Perfectly symmetric with the IDLE rule — no hysteresis (581).
-      case WARMUP_SCORE -> warmupScoreCondition() ? currentState : RobotManagerState.IDLE;
+      case WARMUP_SCORE -> autoWarmupCondition() ? currentState : RobotManagerState.IDLE;
 
       case PREPARE_FALLBACK_SCORE, FALLBACK_SCORE -> {
         // In pit functionality we don't care about anything but raw mechanism state.
@@ -509,6 +513,33 @@ public class RobotManager {
         && swerveAtGoal()
         && hood.atGoal(Hood.FEEDING_TOLERANCE_DEG)
         && localizationHealthy();
+  }
+
+  /**
+   * Whether the robot warms up by itself now: 581's condition, and only where the drive team has
+   * asked for it ({@link #setAutoWarmup}). The warm-up spins the shooter with no button held, and the
+   * aim turns the robot and caps its speed for it, so it is something the robot does to the driver.
+   */
+  private boolean autoWarmupCondition() {
+    return autoWarmup.getAsBoolean() && warmupScoreCondition();
+  }
+
+  /**
+   * A shot is likely soon: the hopper is full, the robot is in our zone and roughly facing the hub -
+   * 581's warm-up condition, whether or not the robot is allowed to act on it. Nothing here moves the
+   * robot or spins anything; it is for what may get ready quietly (the cameras' hub-tag solve).
+   */
+  public boolean shotLikelySoon() {
+    return warmupScoreCondition();
+  }
+
+  /**
+   * Whether the robot may warm up for a shot by itself. True by default, which is 581's robot.
+   * Numbers answers with its assist level: at FULL it warms up as 581's does; below that the shooter,
+   * the heading and the speed wait for the driver's shoot button.
+   */
+  public void setAutoWarmup(BooleanSupplier allowed) {
+    autoWarmup = allowed;
   }
 
   /** The 6-term IDLE -> WARMUP_SCORE condition (581), symmetric with the WARMUP_SCORE-stay rule. */
@@ -883,16 +914,21 @@ public class RobotManager {
   }
 
   /**
-   * The operator's unjam, as a level: as {@link #holdShoot}, for {@link #unjamRequest()}. Unjam runs
+   * The driver's unjam, as a tap: {@link #unjamRequest()} for {@code seconds}, then idle. Unjam runs
    * the conveyor and the feeder forward under a spinning shooter, so latched it would shoot every
-   * ball that reached the feeder - what the rule forbids.
+   * ball that reached the feeder; a tap is the one thing on the pad that runs with no button down,
+   * and it is short and ends by itself (the drive team's choice, 2026-10-05). A second tap while it
+   * runs starts the time again. Anything else that takes the robot out of UNJAM ends it.
    */
-  public void holdUnjam(boolean held) {
-    boolean pressed = held && !unjamHeld;
-    unjamHeld = held;
-    if (pressed) {
-      unjamRequest();
-    }
+  public void tapUnjam(double seconds) {
+    unjamUntil = Timer.getTimestamp() + (Double.isFinite(seconds) && seconds > 0.0 ? seconds : 0.0);
+    unjamRequest();
+    endUnheldRequest();
+  }
+
+  /** Ends a tapped unjam now: the Drive mode is over. */
+  public void endUnjam() {
+    unjamUntil = Double.NaN;
     endUnheldRequest();
   }
 
@@ -931,7 +967,7 @@ public class RobotManager {
       // In bring-up the driver's button is a force shot too (prepareScoreOrFeedRequest, holdScore).
       case PREPARE_FORCE_SCORE, FORCE_SCORE ->
           forceShootHeld || ((shootHeld || scoreHeld) && FeatureFlags.BRING_UP.getAsBoolean());
-      case UNJAM -> unjamHeld;
+      case UNJAM -> Timer.getTimestamp() < unjamUntil;
       case IDLE, WARMUP_SCORE, WARMUP_FEED -> true;
     };
   }
@@ -1033,7 +1069,7 @@ public class RobotManager {
     this.trenchOverride = trenchOverride;
   }
 
-  /** Requests the manual two-way jam clear. Outside autonomous, {@link #holdUnjam} keeps it running. */
+  /** Requests the manual two-way jam clear. Outside autonomous it runs for {@link #tapUnjam}'s time. */
   public void unjamRequest() {
     setStateFromRequest(RobotManagerState.UNJAM);
   }

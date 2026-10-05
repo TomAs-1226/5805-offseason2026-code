@@ -10,9 +10,9 @@ import java.util.List;
  * Numbers#teleopDrive}, named the way the driver names them on their Xbox-style pad. Keep the two in
  * step: a binding changed there and not here is a Console that lies to the driver.
  *
- * <p>One driver, one pad, no operator. The map is the driver's own (2026-10-04). Nothing here is a
- * tap that leaves the robot doing something: every shot and every intake runs while its button is
- * down and stops when it is let go, and the one tap is the heading reset.
+ * <p>One driver, one pad, no operator. The map is the driver's own (2026-10-04). Every shot and
+ * every intake runs while its button is down and stops when it is let go. The two taps are the
+ * heading reset and the unjam, which runs for a short time and stops by itself.
  */
 final class NumbersControls {
   private NumbersControls() {}
@@ -29,7 +29,7 @@ final class NumbersControls {
     c.add(Control.driver("RB", "Overdrive while held: more drive current, same top speed"));
     c.add(Control.driver("Y", "Shuttle toward our zone while held, from anywhere"));
     c.add(Control.driver("A", "Eject while held"));
-    c.add(Control.driver("B", "Unjam while held (the back-right paddle)"));
+    c.add(Control.driver("B", "Unjam: one tap runs it for about a second (the back-right paddle)"));
     c.add(Control.driver("X", "X-brake while held (the back-left paddle)"));
     c.add(Control.driver("View", "Forward is where the robot faces now (reset heading)"));
     c.add(Control.driver("D-pad right", "Force a shot while held, bypassing every interlock (the small right bumper)"));

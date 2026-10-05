@@ -28,6 +28,7 @@ class NumbersTunablesTest {
     d.put(NumbersTunables.HOLD_KP, frc.robot.drive.DriverPreset.NEUTRAL.holdKp);
     d.put(NumbersTunables.FACE_TRAVEL_KP, Constants.Driving.FACE_TRAVEL_KP);
     d.put(NumbersTunables.FACE_TRAVEL_MAX_RATE, Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS);
+    d.put(NumbersTunables.UNJAM_TAP, Constants.Driving.UNJAM_TAP_S);
     d.put(NumbersTunables.FACE_PIVOT_FORWARD, Constants.Driving.FACE_PIVOT_FORWARD_M);
     d.put(NumbersTunables.SPEED_CAP, Constants.Driving.MAX_SPEED);
     d.put(NumbersTunables.RUMBLE_STRENGTH, 1.0);
