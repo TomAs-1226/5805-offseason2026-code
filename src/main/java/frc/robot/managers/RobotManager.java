@@ -87,6 +87,14 @@ public class RobotManager {
   // Hood.hasHomed()). Set by homeShooterHoodRequest().
   private boolean hoodHoming = false;
 
+  // The drive team's rule (2026-10-04): the robot shoots only while a shoot button is pressed. These
+  // are the buttons as levels - the driver's shoot, the operator's force shot, the operator's unjam.
+  // A press starts its pipeline (holdShoot and the others); endUnheldRequest ends it once the button
+  // is no longer down. 581 latches all three; an autonomous routine, which has no button, still does.
+  private boolean shootHeld = false;
+  private boolean forceShootHeld = false;
+  private boolean unjamHeld = false;
+
   /**
    * Builds the coordinator.
    *
@@ -113,6 +121,8 @@ public class RobotManager {
    */
   public void periodic() {
     collectInputs();
+    // Before the state machine: a request nobody holds any more never reaches whileInState.
+    endUnheldRequest();
     setStateFromRequest(getNextState(state));
     whileInState(state);
     requestPowerWhileIn(state);
@@ -153,7 +163,8 @@ public class RobotManager {
 
   private RobotManagerState getNextState(RobotManagerState currentState) {
     return switch (currentState) {
-      // No auto transitions for these — they hold until externally requested out.
+      // No auto transitions for these — they hold until externally requested out. Outside
+      // autonomous UNJAM and FORCE_SCORE last only as long as their button (endUnheldRequest).
       case UNJAM, FORCE_SCORE, WARMUP_FEED -> currentState;
 
       case PREPARE_FORCE_SCORE -> {
@@ -783,7 +794,85 @@ public class RobotManager {
     setStateFromRequest(RobotManagerState.IDLE);
   }
 
-  /** Starts the pit/tuning force-shoot. Guarded so it doesn't restart the prepare phase mid-force-score. */
+  // ---- The shoot buttons, held (the drive team's rule, 2026-10-04) ----------------------------
+
+  /**
+   * The driver's shoot button, as a level. The press requests score-or-feed ({@link
+   * #prepareScoreOrFeedRequest()}); the pipeline it starts runs only while the button stays down, and
+   * letting go idles the robot with whatever Fuel is left in the hopper. Anything else that ends the
+   * shot - {@link #idleRequest()} (the driver's stop, the safety watchdog, the start of teleop), or
+   * another button's request - ends it for good: it starts again on the next press, never because the
+   * button is still down.
+   */
+  public void holdShoot(boolean held) {
+    boolean pressed = held && !shootHeld;
+    shootHeld = held;
+    if (pressed) {
+      prepareScoreOrFeedRequest();
+    }
+    endUnheldRequest();
+  }
+
+  /** The operator's force shot, as a level: as {@link #holdShoot}, for {@link #forceShootRequest()}. */
+  public void holdForceShoot(boolean held) {
+    boolean pressed = held && !forceShootHeld;
+    forceShootHeld = held;
+    if (pressed) {
+      forceShootRequest();
+    }
+    endUnheldRequest();
+  }
+
+  /**
+   * The operator's unjam, as a level: as {@link #holdShoot}, for {@link #unjamRequest()}. Unjam runs
+   * the conveyor and the feeder forward under a spinning shooter, so latched it would shoot every
+   * ball that reached the feeder - what the rule forbids.
+   */
+  public void holdUnjam(boolean held) {
+    boolean pressed = held && !unjamHeld;
+    unjamHeld = held;
+    if (pressed) {
+      unjamRequest();
+    }
+    endUnheldRequest();
+  }
+
+  /**
+   * The rule itself, as a level check every loop and on every change of a button: outside autonomous,
+   * a state that shoots - or prepares to - goes to IDLE unless its button is down. A level and not the
+   * button's falling edge, so a release the bindings never reported (the op mode ended, a request
+   * made from code) cannot leave the robot shooting. The automatic warm-up is not a shot: it feeds
+   * nothing, and no button holds it.
+   */
+  private void endUnheldRequest() {
+    if (!RobotState.isAutonomous() && !heldFor(state)) {
+      idleRequest();
+    }
+  }
+
+  /** Whether the button that keeps {@code s} running is down; true for the states no button holds. */
+  private boolean heldFor(RobotManagerState s) {
+    return switch (s) {
+      case PREPARE_SCORE,
+          SCORE,
+          PREPARE_FEED,
+          FEED,
+          PREPARE_FALLBACK_SCORE,
+          FALLBACK_SCORE,
+          PREPARE_FALLBACK_FEED,
+          FALLBACK_FEED -> shootHeld;
+      // In bring-up the driver's button is a force shot too (prepareScoreOrFeedRequest).
+      case PREPARE_FORCE_SCORE, FORCE_SCORE ->
+          forceShootHeld || (shootHeld && FeatureFlags.BRING_UP.getAsBoolean());
+      case UNJAM -> unjamHeld;
+      case IDLE, WARMUP_SCORE, WARMUP_FEED -> true;
+    };
+  }
+
+  /**
+   * Starts the pit/tuning force-shoot. Guarded so it doesn't restart the prepare phase mid-force-score.
+   * Outside autonomous it lasts one loop unless {@link #holdForceShoot} holds it.
+   */
   public void forceShootRequest() {
     if (state != RobotManagerState.FORCE_SCORE) {
       setStateFromRequest(RobotManagerState.PREPARE_FORCE_SCORE);
@@ -792,7 +881,8 @@ public class RobotManager {
 
   /**
    * Begins scoring. The health check picks the normal vs FALLBACK pipeline; the guard prevents
-   * interrupting an in-progress shot.
+   * interrupting an in-progress shot. Latched for an autonomous routine, which ends it with {@link
+   * #idleRequest()}; outside autonomous it lasts one loop unless {@link #holdShoot} holds it.
    */
   public void prepareScoreRequest() {
     if (state != RobotManagerState.FALLBACK_SCORE && state != RobotManagerState.SCORE) {
@@ -815,7 +905,10 @@ public class RobotManager {
     }
   }
 
-  /** The single score/feed driver button: force-shoot during bring-up, else score-or-feed by zone. */
+  /**
+   * The single score/feed driver button: force-shoot during bring-up, else score-or-feed by zone.
+   * The button calls it through {@link #holdShoot}, which is what keeps it running.
+   */
   public void prepareScoreOrFeedRequest() {
     if (FeatureFlags.BRING_UP.getAsBoolean()) {
       forceShootRequest();
@@ -873,7 +966,7 @@ public class RobotManager {
     this.trenchOverride = trenchOverride;
   }
 
-  /** Requests the manual two-way jam clear. */
+  /** Requests the manual two-way jam clear. Outside autonomous, {@link #holdUnjam} keeps it running. */
   public void unjamRequest() {
     setStateFromRequest(RobotManagerState.UNJAM);
   }
@@ -1012,5 +1105,6 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ScoringDistanceMeters", scoringDistanceMeters);
     CatalystLog.log("RobotManager/HoodHoming", hoodHoming);
     CatalystLog.log("RobotManager/BlockedBy", blockedBy());
+    CatalystLog.log("RobotManager/ShootHeld", shootHeld);
   }
 }

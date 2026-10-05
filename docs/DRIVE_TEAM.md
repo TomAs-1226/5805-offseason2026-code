@@ -1,17 +1,20 @@
 # Numbers: the drive-team card
 
 One page, for printing. Written 2026-09-29 and brought up to date on 2026-09-30 for the shared
-control (`PROMETHEUS.md`), from the code on the `systemcore` branch. The pad map is
-`NumbersControls.java`; the rumble is in `Numbers.bindControls`. Nothing here has been tried on the
-robot yet.
+control (`PROMETHEUS.md`), and again on 2026-10-04 for hold-to-shoot, from the code on the `systemcore`
+branch. The pad map is `NumbersControls.java`; the rumble is in `Numbers.bindControls`. Nothing here
+has been tried on the robot yet.
 
 ## Rules
 
-1. **Nobody types on the Driver Station laptop while the robot is enabled.** The 2027 Driver Station
+1. **The robot shoots only while the shoot button is held.** Hold the driver's L1 to shoot (the
+   operator's R1 for a force shot). Let go and it stops at once and keeps the Fuel that is left in the
+   hopper. Cross stops it even with L1 still down; after that, let go of L1 and press it again.
+2. **Nobody types on the Driver Station laptop while the robot is enabled.** The 2027 Driver Station
    e-stops on the space bar even when its window is not focused.
-2. **When anything is in doubt, run "Shoot and leave".** It shoots the preload and drives out. It uses
+3. **When anything is in doubt, run "Shoot and leave".** It shoots the preload and drives out. It uses
    only the aim and one drive leg.
-3. **Both pads are PS5 DualSenses.** The map follows the layout Catalyst X1 measured for a DualSense on
+4. **Both pads are PS5 DualSenses.** The map follows the layout Catalyst X1 measured for a DualSense on
    the 2027 Driver Station. **L2 and R2 never reached the robot there**, so nothing a match needs is on
    them. Before the event, press every button on the Driver Station's USB page with the pads and laptop
    that will be used, and check each against this card.
@@ -21,17 +24,20 @@ robot yet.
 | Input | Does |
 |---|---|
 | Left stick | Drive, field-centric |
-| Right stick | Turn. At rest, the robot holds its heading while you drive. Push it and the turn is yours at once. The aim takes over the turning while the robot shoots; at assist level FULL the bump assist squares it to a bump |
-| L1 | Shoot: scores in our zone, feeds anywhere else |
+| Right stick | Turn. At rest, the robot holds its heading while you drive. Push it and the turn is yours at once. The aim takes over the turning while L1 is held and the robot shoots; at assist level FULL the bump assist squares it to a bump |
+| L1 (hold) | Shoot while held: scores in our zone, feeds anywhere else. Let go and it stops |
 | R1 (hold) | Intake |
-| not assigned yet (hold) | Intake and face: intake, and the intake end turns to wherever the left stick points. The turn stick still overrides |
+| not assigned yet (hold) | Intake and face: intake, and the intake end turns to wherever the left stick points. The robot turns about the intake, so the intake keeps the line you steer and the back swings round behind it. The turn stick still overrides |
 | Circle (hold) | Eject |
-| Cross | Stop shooting or feeding |
+| Cross | Stop shooting or feeding, even with L1 down. Press L1 again to shoot |
 | Square (hold) | X-brake |
 | R2 (hold) | Overdrive, only if the Driver Station delivers R2. Not while shooting |
 
 While the robot shoots, the aim turns it and the left stick still translates, at most 1.5 m/s scoring
-and 4.0 m/s feeding.
+and 4.0 m/s feeding. Let go of L1 and the turn and the speed come back to you within about 40 ms.
+**One exception:** with a full hopper in our zone the robot spins the shooter up on its own (no button,
+nothing is fed), and that warm-up also aims and applies the 1.5 m/s cap. So letting go of L1 there hands
+the turn back for a moment, and then the warm-up takes it again. Your turn stick still wins at once.
 
 ## Operator pad
 
@@ -45,8 +51,8 @@ and 4.0 m/s feeding.
 | D-pad left | Less help: assist level down (FULL, LIGHT, OFF). One, two or three buzzes for OFF, LIGHT, FULL |
 | D-pad right | More help: assist level up (OFF, LIGHT, FULL). Same buzzes |
 | Right stick | Nudge the heading while the driver drives. Once the operator has taken the drive, it is the turn stick |
-| R1 | Force a shot. Skips every safety check |
-| Triangle | Unjam |
+| R1 (hold) | Force a shot while held. Skips every safety check. The driver's L1 does not keep it going |
+| Triangle (hold) | Unjam while held. Let go and it stops |
 | Square | Home the hood and the deploy |
 | L1 (hold) | The intake gets the current |
 
@@ -120,6 +126,7 @@ All under `/Catalyst/`. Catalyst Console does not show the new keys yet; read th
 client.
 
 **`RobotManager/BlockedBy`** is the first thing holding a shot back, or empty when nothing is.
+**`RobotManager/ShootHeld`** is true when the robot sees L1 as down.
 
 The driver can fix these:
 
@@ -132,8 +139,8 @@ The driver can fix these:
 | STOP TO SHOOT (NO POSE) | Stop. The pose is lost, so the robot shoots only when still |
 
 The rest mean **keep holding the button**; the robot is working on it: HEADING, ROBOT BUMPED, SPIN-UP,
-HOOD, POSE NOT TRUSTED, HUB OFF (the hub is off in this shift; it will shoot when it comes on),
-DEPLOY STOWED, FEED PATH BLOCKED, POSE LOST.
+HOOD, POSE NOT TRUSTED, HUB OFF (the hub is off in this shift; it will shoot when it comes on, if L1 is
+still held), DEPLOY STOWED, FEED PATH BLOCKED, POSE LOST.
 
 **`Numbers/Localization/Level`**: how far the pose can be trusted.
 

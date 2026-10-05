@@ -227,3 +227,80 @@ Not changed, and why: the Pigeon's acceleration includes gravity, so on the bump
 a "push" of g times the tilt. It is only read for diagnostics and the shot's steadiness gate, the sign
 convention of Phoenix's gravity vector cannot be checked without the robot, and a wrong sign would
 double the error.
+
+## 2026-10-04: shoot only while held
+
+The drive team's rule, set by Thomas on 2026-10-04: **the robot shoots only while the shoot button is
+pressed.** 581's comp bot latches: one press starts the shot, and it ends only on an idle request. Numbers
+used to do the same (one press of the driver's L1 shot every ball taken in until Cross). Outside
+autonomous it no longer does. Autonomous is unchanged: a routine has no button, and its requests stay
+latched until the routine idles them.
+
+- **Driver L1 is hold-to-shoot.** A press requests score-or-feed (scores in our zone, feeds anywhere else,
+  as before) and it runs while L1 stays down. Letting go idles the robot, which keeps the Fuel left in the
+  hopper, and the aim gives back the heading and the speed (the 1.5 m/s scoring and 4.0 m/s feeding caps)
+  within about two loops (40 ms).
+- **Cross is still a stop,** even with L1 down. After Cross (or anything else that ends a shot: the safety
+  watchdog, the start of teleop) L1 must be let go and pressed again; a button that is merely still down
+  never restarts a shot.
+- **Operator R1 (force shot) is held too.** The driver's L1 being down does not keep a force shot going
+  after the operator lets go of R1; the driver must press L1 again.
+- **Operator Triangle (unjam) is held too. Thomas did not ask for this one and can reverse it.** Unjam runs the
+  conveyor and feeder forward under a spinning shooter, so latched it would shoot every ball that reached
+  the feeder, and its only exit was the driver's Cross. Now it runs while Triangle is held.
+- **How it is built.** `RobotManager.holdShoot`, `holdForceShoot` and `holdUnjam` take the button as a
+  level; a press starts the pipeline. A level check, `endUnheldRequest`, runs at the top of
+  `RobotManager.periodic` and on every button change, and idles any shot state whose button is not down. It
+  is a level and not the falling edge so that a release the bindings never report (an op mode ending, a
+  request made from code) cannot leave the robot shooting. `Numbers.endTeleop` releases all three.
+  New telemetry: `/Catalyst/RobotManager/ShootHeld`. The Console controls manifest text was changed to match.
+- **Open question for Thomas: the warm-up.** The automatic warm-up is unchanged: with a full hopper in
+  our zone the robot spins the shooter up by itself (WARMUP_SCORE) and feeds nothing. But the aim also
+  turns the robot and the 1.5 m/s cap applies during the warm-up (see "The aim turns the robot during
+  WARMUP, PREPARE and the shot"), as it did before any press. So letting go of L1 with the hopper still
+  reading full, inside our zone, hands the heading and speed back for one loop and then the warm-up takes
+  them again. The driver's turn stick still wins immediately. This is not fixed.
+- **The driver-practice simulator** (MoSimBuilder, `NumbersBehaviorConfig.shootOnlyWhileHeld`) already
+  behaved this way, except that the simulator still latches unjam.
+- **Tests:** new `ShootOnlyWhileHeldSimTest` (the rule in RobotManager) and `ShootButtonSimTest` (the
+  whole robot, with L1, Cross, R1 and Triangle pressed on simulated pads); `ShootSequenceSimTest` now lets
+  go mid-shot; `NumbersShootingSimTest` checks that the aim and the cap are given back. Nothing here has
+  run on the robot.
+- **Test run** (`devtools gradle -- test`, 2026-10-04): 242 tests, 240 pass. The two that fail are
+  `SharedControlBlueSimTest` and `SharedControlRedSimTest`, both at "the driver turned it away" in the
+  intake-and-face part of `SharedControlScenario`. That assertion fails now and then on 9f97b16 without
+  this change as well (Red failed and Blue passed there), so it is not this change's, and it is not fixed.
+
+## 2026-10-04: intake and face turns about the intake
+
+Thomas, 2026-10-04: intake and face should turn the robot about the intake. It turned about the robot's
+centre, as a swerve does unless told otherwise, which swings the intake sideways off the line the driver
+is steering it along.
+
+- **What it does now.** While the facing owns the heading (`Shared/HeadingOwner` reads FACE), the point
+  0.64 m ahead of the centre goes where the stick says and the rest of the robot swings round behind it.
+  `frc.robot.drive.PivotTurn` adds one velocity to the centre's, the opposite of what the turn alone would
+  give that point. The driver's own turn stick, the aim and the bump snap still turn about the centre.
+- **0.64 m** is the CAD's: the frame's front edge 0.343 m ahead of the centre, plus the 0.30 m the intake
+  slides out. Nothing has measured it on the robot. It is live under
+  `/Catalyst/Numbers/Driver/FacePivotForwardM` (0 to 0.9 m); 0 is the turn about the centre again.
+  `Numbers/Shared/PivotForwardM` says which pivot the robot is turning about this loop.
+- **It is rounded off at speed, on purpose.** The swing goes in before the acceleration limit. At the
+  facing's full 4 rad/s the centre goes round a point 0.64 m away at 10 m/s^2, about a g, which is all the
+  carpet has; the limit holds it to what the profile and Physics Core allow, and the intake then leaves
+  its line a little. At assist level OFF nothing limits it, and the wheels will slip instead.
+- **The cost.** The centre moves faster than the stick asked while the robot turns (by up to the turn rate
+  times 0.64 m), and the back wheels faster still. A half turn about the intake also carries the centre
+  1.28 m, where a half turn about the centre puts the intake 1.28 m further on in the new direction for
+  free: for reversing onto a ball behind the robot the old pivot was the quicker one.
+- **In simulation** (`IntakePivotSimTest`, the robot facing east and the stick pushed north): about the
+  intake, the intake strays 0.20 to 0.22 m from its line and ends about 0.1 m off it; about the centre it
+  ends 0.61 to 0.67 m off, which is the whole 0.64 m. `PivotTurnTest` checks the arithmetic. Not driven
+  on the robot.
+- **Not capped by the driver's speed limit.** The swing is added on top of the capped stick velocity, as
+  the facing's turn rate is not scaled by the operator's speed limit either. With the limit at 45% the
+  centre can go faster than the limit while the robot swings. Open for Thomas.
+- **Test run** (`devtools gradle -- test`, 2026-10-04, with this and the hold-to-shoot change): 248 tests,
+  247 pass. The one that fails is `SharedControlBlueSimTest` at "the driver turned it away", the assertion
+  noted above that fails on 9f97b16 too; the driver's turn stick turns about the centre, so this change
+  does not reach it.

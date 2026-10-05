@@ -87,8 +87,8 @@ class ShootSequenceSimTest {
       Thread.sleep(20);
     }
 
-    // --- Phase 3: prepare + shoot. ---
-    robot.prepareScoreRequest();
+    // --- Phase 3: prepare + shoot. The driver's shoot button, pressed and held. ---
+    robot.holdShoot(true);
     boolean scored = false;
     for (int i = 0; i < 300; i++) {
       tick.run();
@@ -118,6 +118,52 @@ class ShootSequenceSimTest {
     }
 
     assertTrue(scored, "the robot never reached the shooting state (see state trace above)");
+
+    // --- Phase 3b: the drive team's rule. Let go in the middle of the shot and it ends: the manager
+    // idles at once, the hopper stops feeding the next loop, and the feeder runs down. The hopper
+    // still reads full, so the automatic warm-up may keep the shooter spinning - it feeds nothing.
+    robot.holdShoot(false);
+    assertTrue(
+        robot.getState() == frc.robot.managers.RobotManagerState.IDLE,
+        "let go of the shoot button and the robot was still in " + robot.getState());
+    boolean feederStopped = false;
+    for (int i = 0; i < 100; i++) {
+      tick.run();
+      Thread.sleep(20);
+      var state = robot.getState();
+      assertTrue(
+          state == frc.robot.managers.RobotManagerState.IDLE
+              || state == frc.robot.managers.RobotManagerState.WARMUP_SCORE,
+          "nobody holds the shoot button and the robot is in " + state);
+      // The test ticks the hopper before the manager, so the hopper hears of the idle a loop late.
+      if (i > 0) {
+        var hopperState = hopper.getState();
+        assertTrue(
+            hopperState != frc.robot.managers.HopperManagerState.SCORE
+                && hopperState != frc.robot.managers.HopperManagerState.SCORE_AND_INTAKE,
+            "nobody holds the shoot button and the hopper is in " + hopperState);
+      }
+      feederStopped = feeder.getMechanism().getSpeed() < 0.05;
+    }
+    assertTrue(
+        feederStopped,
+        "the feeder was still running two seconds after the shoot button was let go: "
+            + feeder.getMechanism().getSpeed());
+
+    // Pressed again, it shoots again - and the hub gate below runs on that held request.
+    robot.holdShoot(true);
+    boolean scoredAgain = false;
+    for (int i = 0; i < 300 && !scoredAgain; i++) {
+      tick.run();
+      Thread.sleep(20);
+      scoredAgain =
+          (robot.getState() == frc.robot.managers.RobotManagerState.SCORE
+                  && feeder.getMechanism().getSpeed() > 0.3)
+              // The hub may have gone off meanwhile; then the held request waits, which phase 4 checks.
+              || (!hub.isHubActive()
+                  && robot.getState() == frc.robot.managers.RobotManagerState.PREPARE_SCORE);
+    }
+    assertTrue(scoredAgain, "pressed again, the robot did not go back to shooting: " + robot.getState());
 
     // --- Phase 4: the hub gate. The 2026 hub alternates on a real-time shift schedule; once it
     // goes inactive the manager must abort the shot back to PREPARE_SCORE rather than waste fuel.

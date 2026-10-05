@@ -18,7 +18,8 @@ Landed (all on the `systemcore` branch; `docs/DRIVE_TEAM.md` is the drive-team c
   2027 Driver Station: the driver could not have turned. Nothing is on L2/R2 except overdrive. The turn
   stick has its own deadband (0.20) for the DualSense's rest drift.
 - **A2.7 / B4.3:** Physics Core's speed scale is published and no longer reaches the sticks.
-- **A2.8, partly:** the driver has one shoot button (B3.1).
+- **A2.8, partly:** the driver has one shoot button (B3.1). Since 2026-10-04 it is held: the robot
+  shoots only while it is down (see `DRIVE_TEAM.md`).
 - **B1:** `LocalizationStatus`, hub-tag mode, vision standard deviations, `UseTagLimelights` as a real
   pit switch, and the robot-side rejection of an unplaceable field-centre fix.
 - **B3.1, B3.2, B3.4, B3.5:** one shoot button, `RobotManager/BlockedBy`, the steadiness gate, and an

@@ -58,6 +58,7 @@ import frc.robot.drive.DriveOwner;
 import frc.robot.drive.DriverPreset;
 import frc.robot.drive.FieldAssist;
 import frc.robot.drive.Overdrive;
+import frc.robot.drive.PivotTurn;
 import frc.robot.feeder.Feeder;
 import frc.robot.field.RebuiltFieldAnswers;
 import frc.robot.hood.Hood;
@@ -220,6 +221,8 @@ public final class Numbers {
       .getDoubleTopic(NumbersTunables.FACE_TRAVEL_KP).getEntry(Constants.Driving.FACE_TRAVEL_KP);
   private final DoubleEntry faceTravelMaxRate = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.FACE_TRAVEL_MAX_RATE).getEntry(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS);
+  private final DoubleEntry facePivotForward = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.FACE_PIVOT_FORWARD).getEntry(Constants.Driving.FACE_PIVOT_FORWARD_M);
   /** The plain intake button, and the intake-and-face button: the intake runs while either is held. */
   private boolean intakeHeld;
   private volatile boolean faceTravelHeld;
@@ -324,6 +327,7 @@ public final class Numbers {
     turnDeadband.set(Constants.Driving.TURN_DEADBAND);
     faceTravelKp.set(Constants.Driving.FACE_TRAVEL_KP);
     faceTravelMaxRate.set(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS);
+    facePivotForward.set(Constants.Driving.FACE_PIVOT_FORWARD_M);
     presetEntry.set(DriverPreset.NEUTRAL.name());
     accelLimit.set(DriverPreset.NEUTRAL.accelMpsSq);
     decelLimit.set(DriverPreset.NEUTRAL.decelMpsSq);
@@ -604,6 +608,9 @@ public final class Numbers {
     faceTravelHeld = false;
     faceTravelTarget = Double.NaN;
     hopperManager.setDriverWantsIntake(false);
+    robotManager.holdShoot(false);
+    robotManager.holdForceShoot(false);
+    robotManager.holdUnjam(false);
   }
 
   /**
@@ -872,6 +879,23 @@ public final class Numbers {
         new SharedControl.Driver(asked[0], asked[1], omega, turn != 0.0), heading,
         Math.toRadians(pigeon.getYawRate()), headings, translation);
 
+    // Intake and face turns the robot about the intake, not about its centre: the intake goes where
+    // the stick says and the back swings round behind it, where a turn about the centre would swing
+    // the intake sideways off the line the driver is steering it along. Only while the facing owns the
+    // heading - the driver's own turn stick, the aim and the bump snap turn about the centre as they
+    // always have. Before the acceleration limit, so the swing is held to what the carpet allows: at
+    // the full turn rate the centre goes round the intake at about a g, and the limit rounds that off.
+    double wantX = d.vx();
+    double wantY = d.vy();
+    double pivot = 0.0;
+    if (d.headingOwner().equals("FACE")) {
+      pivot = NumbersTunables.knob(facePivotForward.get(Constants.Driving.FACE_PIVOT_FORWARD_M), 0.0, 0.9,
+          Constants.Driving.FACE_PIVOT_FORWARD_M);
+      double[] centre = PivotTurn.centreVelocity(wantX, wantY, d.omega(), heading, pivot);
+      wantX = centre[0];
+      wantY = centre[1];
+    }
+
     // The acceleration limits: the preset's, lowered to what Physics Core says the carpet and the
     // robot's stability allow - but never under a floor, so a bad model cannot make the robot crawl
     // or refuse to stop. Asked along the way the velocity is about to change: a robot is steadier
@@ -879,8 +903,8 @@ public final class Numbers {
     // the model allows, because past that the wheels only skid - the robot stops no sooner and the
     // odometry loses the distance.
     double[] sending = limiter.velocity();
-    double changeX = d.vx() - sending[0];
-    double changeY = d.vy() - sending[1];
+    double changeX = wantX - sending[0];
+    double changeY = wantY - sending[1];
     double launchLimit = Math.hypot(changeX, changeY) > 1e-6
         ? constraints.maxAccelerationMpsSq(new Translation2d(changeX, changeY))
         : constraints.maxAccelerationMpsSq();
@@ -897,7 +921,7 @@ public final class Numbers {
         decel = Math.min(decel, Math.max(brakingLimit, Constants.Driving.MIN_DECEL_LIMIT_MPS2));
       }
     }
-    sharedVelocity = limiter.limit(dt, d.vx(), d.vy(), accel, decel);
+    sharedVelocity = limiter.limit(dt, wantX, wantY, accel, decel);
     sharedDecision = d;
     sharedDecisionTime = now;
 
@@ -912,6 +936,7 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", launchLimit);
     CatalystLog.log("Numbers/Shared/AskedSpeedMps", Math.hypot(asked[0], asked[1]));
     CatalystLog.log("Numbers/Shared/FaceTravel", faceTravelHeld);
+    CatalystLog.log("Numbers/Shared/PivotForwardM", pivot);
   }
 
   private double aimKpValue() {
@@ -1206,19 +1231,28 @@ public final class Numbers {
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
 
-    // Driver L1: the one shoot button - scores in our zone, feeds anywhere else, and RobotManager
-    // picks the FALLBACK pipeline itself when the pose cannot be trusted.
-    driver.leftBumper().onTrue(runOnceIgnoringDisable(robotManager::prepareScoreOrFeedRequest));
-    // Driver Cross: stop shooting or feeding.
+    // Driver L1, held: the one shoot button - scores in our zone, feeds anywhere else, and RobotManager
+    // picks the FALLBACK pipeline itself when the pose cannot be trusted. The drive team's rule
+    // (2026-10-04): the robot shoots only while it is held. Letting go idles the robot with the Fuel
+    // that is left, and the aim gives the heading and the speed back (RobotManager.holdShoot).
+    driver.leftBumper()
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShoot(true)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShoot(false)));
+    // Driver Cross: stop shooting or feeding with L1 still down. L1 has to be pressed again.
     driver.southFace().onTrue(runOnceIgnoringDisable(robotManager::idleRequest));
-    // Operator R1: the force shot bypasses every interlock, so it is the operator's.
-    operator.rightBumper().onTrue(runOnceIgnoringDisable(robotManager::forceShootRequest));
+    // Operator R1, held: the force shot bypasses every interlock, so it is the operator's.
+    operator.rightBumper()
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(true)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(false)));
     // Operator Cross / Circle: we won / lost auto, when the FMS message has not arrived.
     operator.southFace().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(true)));
     operator.eastFace().onTrue(runOnceIgnoringDisable(() -> hubActivity.setOperatorWonAuto(false)));
 
-    // Operator Triangle: unjam. Operator Square: home the hood and the deploy.
-    operator.northFace().onTrue(runOnceIgnoringDisable(robotManager::unjamRequest));
+    // Operator Triangle, held: unjam - it feeds a spinning shooter, so it is held like the shots.
+    // Operator Square: home the hood and the deploy.
+    operator.northFace()
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdUnjam(true)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdUnjam(false)));
     operator.westFace().onTrue(runOnceIgnoringDisable(this::armHoming));
 
     // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.aiming.NumbersAiming;
+import frc.robot.aiming.ShotAim;
 import frc.robot.managers.RobotManagerState;
 import frc.robot.power.PowerState;
 import org.junit.jupiter.api.Test;
@@ -62,7 +63,8 @@ class NumbersShootingSimTest {
         Rotation2d.fromDegrees(90)));
     robot.startTeleop();
     run(robot, 5);
-    robot.robotManager.prepareScoreRequest();
+    // The driver's shoot button, pressed and held (what Numbers.bindControls binds L1 to).
+    robot.robotManager.holdShoot(true);
     run(robot, 5);
     assertEquals(RobotManagerState.PREPARE_SCORE, robot.robotManager.getState());
     assertTrue(robot.aiming.shotAim().active(), "PREPARE_SCORE aims");
@@ -84,8 +86,26 @@ class NumbersShootingSimTest {
     // The simulated hopper still reads full, and a full hopper in the alliance zone warms up again at
     // once: stop reading its range sensor, as the pit's Driver Station option does.
     NetworkTableInstance.getDefault().getTable("DSOptions").getEntry("UseCANRange").setBoolean(false);
-    robot.robotManager.idleRequest();
-    run(robot, 10);
+    assertTrue(robot.aiming.shotAim().active(), "held all this while, the aim still has the heading");
+    assertTrue(robot.aiming.shotAim().capMps() <= ShotAim.SCORE_SPEED_CAP_MPS + 1e-9,
+        "and the driver is capped: " + robot.aiming.shotAim().capMps());
+    assertEquals("DRIVER_AIMED",
+        NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/DriveOwner").getString(""));
+    // The drive team's rule: let go of the shoot button and the shot is over. The aim gives the
+    // heading and the speed back within two loops - one for the aim to see the manager idle, one for
+    // the shared control to see the aim gone.
+    robot.robotManager.holdShoot(false);
+    assertEquals(RobotManagerState.IDLE, robot.robotManager.getState(), "let go: idle at once");
+    run(robot, 2);
+    assertFalse(robot.aiming.shotAim().active(), "let go: no aim, " + robot.robotManager.getState());
+    assertEquals(Double.POSITIVE_INFINITY, robot.aiming.shotAim().capMps(), "let go: no speed cap");
+    assertEquals("DRIVER",
+        NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/DriveOwner").getString(""));
+    assertFalse("AIM".equals(
+        NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shared/HeadingOwner").getString("")),
+        "let go: the heading is the driver's");
+    run(robot, 8);
+    assertEquals(RobotManagerState.IDLE, robot.robotManager.getState(), "and it stays idle");
     assertFalse(robot.aiming.shotAim().active(), "idle: no aim, " + robot.robotManager.getState());
     assertEquals(PowerState.TURBO, robot.power.target());
     assertTrue(NetworkTableInstance.getDefault().getEntry("/Catalyst/Drive/Overdrive").getBoolean(false));

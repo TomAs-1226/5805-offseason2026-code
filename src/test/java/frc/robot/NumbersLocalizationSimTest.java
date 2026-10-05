@@ -55,7 +55,7 @@ class NumbersLocalizationSimTest {
     useTags.setBoolean(false);
     run(robot, 3);
     assertEquals(Level.LOST, robot.localization.level());
-    robot.robotManager.prepareScoreOrFeedRequest();
+    robot.robotManager.holdShoot(true);
     run(robot, 2);
     RobotManagerState state = robot.robotManager.getState();
     assertTrue(state == RobotManagerState.PREPARE_FALLBACK_SCORE || state == RobotManagerState.FALLBACK_SCORE,
@@ -63,10 +63,10 @@ class NumbersLocalizationSimTest {
 
     // Vision back: TRUSTED again, and the same button scores normally.
     useTags.setBoolean(true);
-    robot.robotManager.idleRequest();
+    robot.robotManager.holdShoot(false);
     run(robot, 3);
     assertEquals(Level.TRUSTED, robot.localization.level());
-    robot.robotManager.prepareScoreOrFeedRequest();
+    robot.robotManager.holdShoot(true);
     run(robot, 2);
     state = robot.robotManager.getState();
     assertTrue(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE,
@@ -78,7 +78,7 @@ class NumbersLocalizationSimTest {
     assertEquals("OPERATOR_AIMED", nt("/Catalyst/Numbers/DriveOwner"));
     // Idle (in simulation the hopper reads full, so the robot may warm up and aim again on its own:
     // either way the operator still has it).
-    robot.robotManager.idleRequest();
+    robot.robotManager.holdShoot(false);
     run(robot, 2);
     assertTrue(nt("/Catalyst/Numbers/DriveOwner").startsWith("OPERATOR"));
     robot.driveOwner.toggleOperator();

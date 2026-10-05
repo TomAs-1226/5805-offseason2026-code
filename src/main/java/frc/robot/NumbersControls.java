@@ -21,15 +21,15 @@ final class NumbersControls {
     List<Control> c = new ArrayList<>();
     c.add(Control.driver("Left stick", "Drive, field-centric"));
     c.add(Control.driver("Right stick", "Turn. At rest, the robot holds its heading; the aim turns it while it shoots"));
-    c.add(Control.driver("L1", "Shoot: score in our zone, feed anywhere else"));
+    c.add(Control.driver("L1", "Shoot while held: score in our zone, feed anywhere else. Let go and it stops"));
     c.add(Control.driver("R1", "Intake while held"));
     c.add(Control.driver("Circle", "Eject while held"));
-    c.add(Control.driver("Cross", "Stop shooting or feeding"));
+    c.add(Control.driver("Cross", "Stop shooting or feeding, even with L1 down; press L1 again to shoot"));
     c.add(Control.driver("Square", "X-brake while held"));
     c.add(Control.driver("R2", "Overdrive while held, if the Driver Station delivers R2"));
     // Built and on no button: the driver chooses where it goes (Numbers.holdIntakeFacing).
     c.add(Control.driver("Not assigned", "Intake and face: intake while held, and the intake end turns to "
-        + "wherever the left stick points"));
+        + "wherever the left stick points, the robot turning about the intake"));
     c.add(Control.operator("Options", "Take the drive / give it back (both pads buzz)"));
     c.add(Control.operator("Create", "Driver speed limit: 100%, 70%, 45% (1, 2, 3 buzzes)"));
     c.add(Control.operator("Cross", "We won auto (when the field has not said)"));
@@ -38,8 +38,8 @@ final class NumbersControls {
     c.add(Control.operator("D-pad left", "Less help: assist level down (FULL, LIGHT, OFF)"));
     c.add(Control.operator("D-pad right", "More help: assist level up (OFF, LIGHT, FULL)"));
     c.add(Control.operator("Right stick", "Nudge the heading while the driver drives"));
-    c.add(Control.operator("R1", "Force a shot, bypassing every interlock"));
-    c.add(Control.operator("Triangle", "Unjam"));
+    c.add(Control.operator("R1", "Force a shot while held, bypassing every interlock"));
+    c.add(Control.operator("Triangle", "Unjam while held"));
     c.add(Control.operator("Square", "Home the hood and the deploy"));
     c.add(Control.operator("L1", "Intake gets the current while held"));
     return c;

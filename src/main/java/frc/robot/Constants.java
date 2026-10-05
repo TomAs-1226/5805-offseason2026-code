@@ -427,6 +427,14 @@ public final class Constants {
      * taken as where to face. Nearer the centre the direction is the deadband's edge and noise.
      */
     public static final double FACE_TRAVEL_MIN_STICK = 0.15;
+    /**
+     * Intake and face turns the robot about the intake, not about its centre: the point this far ahead
+     * of the centre goes where the stick says and the rest of the robot swings round behind it
+     * (frc.robot.drive.PivotTurn). By the CAD the frame's front edge is 0.343 m ahead and the intake
+     * slides 0.30 m out of it; nothing has measured it on the robot. 0 turns about the centre again.
+     * Live under Driver/FacePivotForwardM.
+     */
+    public static final double FACE_PIVOT_FORWARD_M = 0.64;
   }
 
   // ------------------------------------------------------------------ the registry
