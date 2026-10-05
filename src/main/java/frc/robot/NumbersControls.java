@@ -27,6 +27,9 @@ final class NumbersControls {
     c.add(Control.driver("Cross", "Stop shooting or feeding"));
     c.add(Control.driver("Square", "X-brake while held"));
     c.add(Control.driver("R2", "Overdrive while held, if the Driver Station delivers R2"));
+    // Built and on no button: the driver chooses where it goes (Numbers.holdIntakeFacing).
+    c.add(Control.driver("Not assigned", "Intake and face: intake while held, and the intake end turns to "
+        + "wherever the left stick points"));
     c.add(Control.operator("Options", "Take the drive / give it back (both pads buzz)"));
     c.add(Control.operator("Create", "Driver speed limit: 100%, 70%, 45% (1, 2, 3 buzzes)"));
     c.add(Control.operator("Cross", "We won auto (when the field has not said)"));

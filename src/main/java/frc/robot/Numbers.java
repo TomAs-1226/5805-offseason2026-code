@@ -216,6 +216,15 @@ public final class Numbers {
       .getDoubleTopic(NumbersTunables.DECEL_LIMIT).getEntry(DriverPreset.NEUTRAL.decelMpsSq);
   private final DoubleEntry holdKp = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.HOLD_KP).getEntry(DriverPreset.NEUTRAL.holdKp);
+  private final DoubleEntry faceTravelKp = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.FACE_TRAVEL_KP).getEntry(Constants.Driving.FACE_TRAVEL_KP);
+  private final DoubleEntry faceTravelMaxRate = NetworkTableInstance.getDefault()
+      .getDoubleTopic(NumbersTunables.FACE_TRAVEL_MAX_RATE).getEntry(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS);
+  /** The plain intake button, and the intake-and-face button: the intake runs while either is held. */
+  private boolean intakeHeld;
+  private volatile boolean faceTravelHeld;
+  /** Where intake-and-face last pointed the robot, field radians; NaN until the stick has said. */
+  private double faceTravelTarget = Double.NaN;
   /** Roughly how many balls have gone into the shooter this match. */
   private final ShotCounter shots = new ShotCounter();
   private final DoubleEntry turnDeadband = NetworkTableInstance.getDefault()
@@ -313,6 +322,8 @@ public final class Numbers {
     aimExit.set(ShotAim.EXIT_BEHIND_M);
     aimTurns.set(true);
     turnDeadband.set(Constants.Driving.TURN_DEADBAND);
+    faceTravelKp.set(Constants.Driving.FACE_TRAVEL_KP);
+    faceTravelMaxRate.set(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS);
     presetEntry.set(DriverPreset.NEUTRAL.name());
     accelLimit.set(DriverPreset.NEUTRAL.accelMpsSq);
     decelLimit.set(DriverPreset.NEUTRAL.decelMpsSq);
@@ -589,6 +600,10 @@ public final class Numbers {
     // The bindings go with the mode; a button still held as it ended must not stay pressed.
     overdriveHeld = false;
     power.setPrioritizeIntake(false);
+    intakeHeld = false;
+    faceTravelHeld = false;
+    faceTravelTarget = Double.NaN;
+    hopperManager.setDriverWantsIntake(false);
   }
 
   /**
@@ -822,6 +837,24 @@ public final class Numbers {
       headings.add(SharedControl.HeadingProposal.to("BUMP", FieldAssist.bumpHeading(heading), aimKpValue(),
           aimMaxRateValue(), "squaring to the bump"));
     }
+    if (faceTravelHeld) {
+      // Intake and face, held: the intake end (the robot's front) turns to wherever the left stick
+      // points, the way a character in a third-person game faces the way it runs. It is the driver's
+      // own button, so it works at every assist level; the turn stick still takes the heading the
+      // moment it moves, and the aim and the bump snap come first. With the stick let go the robot
+      // finishes turning to where it last pointed, and stays.
+      if (askedSpeed >= Constants.Driving.FACE_TRAVEL_MIN_STICK * cap && cap > 0.0) {
+        faceTravelTarget = Math.atan2(asked[1], asked[0]);
+      }
+      if (Double.isFinite(faceTravelTarget)) {
+        headings.add(SharedControl.HeadingProposal.to("FACE", faceTravelTarget,
+            NumbersTunables.knob(faceTravelKp.get(Constants.Driving.FACE_TRAVEL_KP), 0.0, 15.0,
+                Constants.Driving.FACE_TRAVEL_KP),
+            NumbersTunables.knob(faceTravelMaxRate.get(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS), 0.5, 10.0,
+                Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS),
+            "facing the way it drives"));
+      }
+    }
     if (level.smooths() && Math.hypot(asked[0], asked[1]) > 0.0) {
       // Only while translating: a parked robot has no heading to keep, and one on blocks cannot turn.
       headings.add(SharedControl.HeadingProposal.hold("HOLD",
@@ -878,6 +911,7 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/DecelLimitMps2", Double.isFinite(decel) ? decel : -1.0);
     CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", launchLimit);
     CatalystLog.log("Numbers/Shared/AskedSpeedMps", Math.hypot(asked[0], asked[1]));
+    CatalystLog.log("Numbers/Shared/FaceTravel", faceTravelHeld);
   }
 
   private double aimKpValue() {
@@ -990,6 +1024,24 @@ public final class Numbers {
       return new double[] {0.0, 0.0};
     }
     return sharedVelocity;
+  }
+
+  /** The plain intake button, held: the intake runs. */
+  void holdIntake(boolean held) {
+    intakeHeld = held;
+    hopperManager.setDriverWantsIntake(intakeHeld || faceTravelHeld);
+  }
+
+  /**
+   * Intake and face, held: the intake runs and the robot's intake end turns to wherever the left stick
+   * points (updateSharedControl's FACE proposal). On no button yet - the driver chooses one; bind it as
+   * {@code .onTrue(holdIntakeFacing(true)).onFalse(holdIntakeFacing(false))}, like the intake.
+   */
+  void holdIntakeFacing(boolean held) {
+    faceTravelHeld = held;
+    // Each press starts from the stick, not from where the last press left off.
+    faceTravelTarget = Double.NaN;
+    hopperManager.setDriverWantsIntake(intakeHeld || faceTravelHeld);
   }
 
   /** The overdrive button: the driver's right bumper, and the simulation tests. */
@@ -1147,8 +1199,8 @@ public final class Numbers {
 
     // Driver R1: intake while held.
     driver.rightBumper()
-        .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(true)))
-        .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsIntake(false)));
+        .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
+        .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
     // Driver Circle: eject while held.
     driver.eastFace()
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))

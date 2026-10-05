@@ -125,7 +125,11 @@ final class SharedControlScenario {
     sticks(Constants.Controllers.OPERATOR, 0, 0, -1.0);
     run(robot, 20);
     assertEquals("OPERATOR", nt("Shared/HeadingOwner"));
-    assertTrue(apart(headingDeg(robot), settled) > 15.0, "the nudge turned the robot");
+    // The driver is at full stick, so the wheels have little left for turning: 8 to 14 degrees in
+    // the first 0.4 s, by how the simulation's clock falls. A second is plenty.
+    run(robot, 30);
+    assertTrue(apart(headingDeg(robot), settled) > 15.0,
+        "the nudge turned the robot: " + settled + " to " + headingDeg(robot));
     sticks(Constants.Controllers.OPERATOR, 0, 0, 0);
     run(robot, 60);
 
@@ -170,6 +174,53 @@ final class SharedControlScenario {
     assertTrue(braking >= Constants.Driving.MIN_DECEL_LIMIT_MPS2 && braking <= 12.0 + 1e-9,
         "the braking limit is the preset's, lowered to what the carpet gives, never under the floor: " + braking);
     robot.driveOwner.resetGovernor();
+
+    // ---- intake and face, held: the intake runs and the front turns to where the left stick points
+    java.util.function.BooleanSupplier wantsIntake = () -> NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/HopperManager/DriverWantsIntake").getBoolean(false);
+    double awayDeg = red ? 180.0 : 0.0;      // stick forward: away from our wall
+    double leftDeg = red ? -90.0 : 90.0;     // stick left: to the driver's left
+    sticks(Constants.Controllers.DRIVER, 0, 0, 0);
+    run(robot, 60);
+    double parkedDeg = headingDeg(robot);
+    robot.holdIntakeFacing(true);
+    run(robot, 20);
+    assertTrue(wantsIntake.getAsBoolean(), "the button runs the intake");
+    assertEquals(0.0, apart(headingDeg(robot), parkedDeg), 2.0, "and with the stick at rest it turns nowhere");
+    sticks(Constants.Controllers.DRIVER, 0, -1.0, 0);
+    run(robot, 90);
+    assertEquals("FACE", nt("Shared/HeadingOwner"));
+    System.out.printf("[shared] intake and face: stick away, heading %.1f (want %.0f)%n", headingDeg(robot), awayDeg);
+    assertEquals(0.0, apart(headingDeg(robot), awayDeg), 5.0, "the front faces the way it drives");
+    sticks(Constants.Controllers.DRIVER, -1.0, 0, 0);
+    run(robot, 90);
+    System.out.printf("[shared] intake and face: stick left, heading %.1f (want %.0f)%n", headingDeg(robot), leftDeg);
+    assertEquals(0.0, apart(headingDeg(robot), leftDeg), 5.0, "and follows the stick round");
+    // The turn stick still wins the same loop, and facing comes back when it is let go.
+    sticks(Constants.Controllers.DRIVER, -1.0, 0, 1.0);
+    run(robot, 2);
+    assertEquals("DRIVER", nt("Shared/HeadingOwner"));
+    run(robot, 20);
+    assertTrue(apart(headingDeg(robot), leftDeg) > 15.0, "the driver turned it away");
+    sticks(Constants.Controllers.DRIVER, -1.0, 0, 0);
+    run(robot, 90);
+    assertEquals("FACE", nt("Shared/HeadingOwner"));
+    assertEquals(0.0, apart(headingDeg(robot), leftDeg), 5.0, "back to facing the stick");
+    // Stick let go with the button still held: it stays facing where it last pointed.
+    sticks(Constants.Controllers.DRIVER, 0, 0, 0);
+    run(robot, 60);
+    assertEquals(0.0, apart(headingDeg(robot), leftDeg), 5.0, "stays where the stick last pointed");
+    // The plain intake button underneath: letting go of intake-and-face does not stop the intake.
+    robot.holdIntake(true);
+    robot.holdIntakeFacing(false);
+    sticks(Constants.Controllers.DRIVER, 0, -1.0, 0);
+    run(robot, 60);
+    assertTrue(wantsIntake.getAsBoolean(), "the intake button is still held");
+    assertEquals("HOLD", nt("Shared/HeadingOwner"), "button up: the ordinary hold again");
+    assertEquals(0.0, apart(headingDeg(robot), leftDeg), 6.0, "driving away without turning to face it");
+    robot.holdIntake(false);
+    run(robot, 2);
+    assertTrue(!wantsIntake.getAsBoolean(), "both up: the intake stops");
 
     // ---- the operator takes the drive: the driver's stick no longer moves the robot
     sticks(Constants.Controllers.DRIVER, 0, 0, 0);

@@ -24,6 +24,7 @@ robot yet.
 | Right stick | Turn. At rest, the robot holds its heading while you drive. Push it and the turn is yours at once. The aim takes over the turning while the robot shoots; at assist level FULL the bump assist squares it to a bump |
 | L1 | Shoot: scores in our zone, feeds anywhere else |
 | R1 (hold) | Intake |
+| not assigned yet (hold) | Intake and face: intake, and the intake end turns to wherever the left stick points. The turn stick still overrides |
 | Circle (hold) | Eject |
 | Cross | Stop shooting or feeding |
 | Square (hold) | X-brake |

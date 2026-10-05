@@ -37,6 +37,9 @@ final class NumbersTunables {
   static final String DECEL_LIMIT = DRIVER + "DecelLimitMps2";
   /** The heading hold's gain, rad/s per radian. */
   static final String HOLD_KP = DRIVER + "HoldKp";
+  /** Intake and face: how hard, and how fast at most, the robot swings to face the left stick. */
+  static final String FACE_TRAVEL_KP = DRIVER + "FaceTravelKp";
+  static final String FACE_TRAVEL_MAX_RATE = DRIVER + "FaceTravelMaxRateRadps";
   /** Not declared - a string. See the class comment. */
   static final String CURVE = DRIVER + "Curve";
 
@@ -107,6 +110,8 @@ final class NumbersTunables {
     t.add(Tunable.number(ACCEL_LIMIT, "Launch limit", feel, 1.0, 30.0, 0.5, "m/s²"));
     t.add(Tunable.number(DECEL_LIMIT, "Stop limit", feel, 1.0, 30.0, 0.5, "m/s²"));
     t.add(Tunable.number(HOLD_KP, "Heading hold gain", feel, 0.0, 15.0, 0.25, null));
+    t.add(Tunable.number(FACE_TRAVEL_KP, "Intake and face: heading gain", feel, 0.0, 15.0, 0.25, null));
+    t.add(Tunable.number(FACE_TRAVEL_MAX_RATE, "Intake and face: turn-rate limit", feel, 0.5, 10.0, 0.25, "rad/s"));
     t.add(Tunable.number(SPEED_CAP, "Speed cap (driving sticks)", feel, 0.2, 1.0, 0.05, null));
 
     String rumble = "Rumble";

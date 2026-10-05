@@ -415,6 +415,18 @@ public final class Constants {
      * driver's stop. From 4 m/s this is half a second and a metre.
      */
     public static final double MIN_DECEL_LIMIT_MPS2 = 8.0;
+    /**
+     * Intake and face: the heading gain and the fastest it may swing the robot, rad/s. Faster than the
+     * hold (it follows a stick, it does not only correct), slower than a spin: half a turn takes about
+     * a second. Live under Driver/FaceTravelKp and Driver/FaceTravelMaxRateRadps.
+     */
+    public static final double FACE_TRAVEL_KP = 5.0;
+    public static final double FACE_TRAVEL_MAX_RATE_RADPS = 4.0;
+    /**
+     * How far the left stick must be pushed, as a share of the speed cap, before its direction is
+     * taken as where to face. Nearer the centre the direction is the deadband's edge and noise.
+     */
+    public static final double FACE_TRAVEL_MIN_STICK = 0.15;
   }
 
   // ------------------------------------------------------------------ the registry
