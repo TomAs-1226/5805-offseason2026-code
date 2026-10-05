@@ -390,48 +390,50 @@ wiring-length reasons without checking the arithmetic again.
 
 ### 4c. The table
 
-Ids are `Constants.java`'s, which are **581's, unconfirmed on Numbers** — see §8. Utilisation is the
+Ids are `Constants.java`'s: the motor ids are 5805's own, from the motor tracking sheet, and the Pigeon and CANcoder ids are still 581's. None is confirmed on the robot — see §8. Utilisation is the
 **CAN 2.0 at 1 Mbit** figure; halve it if §2c says the bus is FD. Either way the wiring is the same.
+
+**The chain order in this table was written before the ids changed on 2026-09-26, so check it against the robot before crimping.**
 
 | Bus | SPI | Util | Device | Id | Type | Chain order | |
 |---|---|---:|---|---:|---|---:|---|
 | **can_s2** | SPI3 alone | **33.8%** | | | | | **drivetrain + Pigeon** |
 | | | | *Systemcore can_s2* | | | — | **120 Ω** ⚠ only if it does not terminate itself — see below |
 | | | | Pigeon 2 | 2 | Pigeon2 | 1 | |
-| | | | Front-left drive | 3 | TalonFX | 2 | |
-| | | | Front-left steer | 4 | TalonFX | 3 | |
+| | | | Front-left drive | 30 | TalonFX | 2 | |
+| | | | Front-left steer | 34 | TalonFX | 3 | |
 | | | | Front-left CANcoder | 11 | CANcoder | 4 | |
-| | | | Front-right drive | 5 | TalonFX | 5 | |
-| | | | Front-right steer | 6 | TalonFX | 6 | |
+| | | | Front-right drive | 31 | TalonFX | 5 | |
+| | | | Front-right steer | 35 | TalonFX | 6 | |
 | | | | Front-right CANcoder | 12 | CANcoder | 7 | |
-| | | | Back-right drive | 9 | TalonFX | 8 | |
-| | | | Back-right steer | 10 | TalonFX | 9 | |
+| | | | Back-right drive | 33 | TalonFX | 8 | |
+| | | | Back-right steer | 37 | TalonFX | 9 | |
 | | | | Back-right CANcoder | 14 | CANcoder | 10 | |
-| | | | Back-left drive | 7 | TalonFX | 11 | |
-| | | | Back-left steer | 8 | TalonFX | 12 | |
+| | | | Back-left drive | 32 | TalonFX | 11 | |
+| | | | Back-left steer | 36 | TalonFX | 12 | |
 | | | | Back-left CANcoder | 13 | CANcoder | 13 | **120 Ω here** |
 | **can_s0** | SPI2 | **18.2%** | | | | | **shooter tower** |
 | | | | *Systemcore can_s0* | | | — | **120 Ω** ⚠ |
-| | | | Feeder bottom | 21 | follower | 1 | |
-| | | | Feeder top | 20 | TalonFX | 2 | leads the feeder |
-| | | | Hood | 22 | TalonFX | 3 | |
-| | | | Shooter bottom-left | 23 | follower | 4 | |
-| | | | Shooter bottom-right | 24 | follower | 5 | |
-| | | | Shooter top-left | 25 | follower | 6 | |
-| | | | Shooter top-right | 26 | TalonFX | 7 | **leads the shooter**; **120 Ω here** |
+| | | | Feeder bottom | 41 | follower | 1 | |
+| | | | Feeder top | 40 | TalonFX | 2 | leads the feeder |
+| | | | Hood | 42 | TalonFX | 3 | |
+| | | | Shooter bottom-left | 20 | follower | 4 | |
+| | | | Shooter bottom-right | 21 | follower | 5 | |
+| | | | Shooter top-left | 22 | follower | 6 | |
+| | | | Shooter top-right | 23 | TalonFX | 7 | **leads the shooter**; **120 Ω here** |
 | **can_s1** | SPI2 | **2.7%** | | | | | **hopper CANrange** |
 | | | | *Systemcore can_s1* | | | — | **120 Ω** ⚠ |
-| | | | Hopper CANrange | 27 | CANrange | 1 | **120 Ω here** |
+| | | | Hopper CANrange | 43 | CANrange | 1 | **120 Ω here** |
 | **can_s3** | SPI1 | **10.8%** | | | | | **intake rollers + conveyor** |
 | | | | *Systemcore can_s3* | | | — | **120 Ω** ⚠ |
-| | | | Conveyor bottom | 19 | follower | 1 | |
-| | | | Conveyor top | 18 | TalonFX | 2 | leads the conveyor |
-| | | | Intake left | 16 | TalonFX | 3 | leads the intake |
-| | | | Intake right | 17 | follower | 4 | **120 Ω here** |
+| | | | Conveyor bottom | 25 | follower | 1 | |
+| | | | Conveyor top | 24 | TalonFX | 2 | leads the conveyor |
+| | | | Intake left | 26 | TalonFX | 3 | leads the intake |
+| | | | Intake right | 27 | follower | 4 | **120 Ω here** |
 | **can_s4** | SPI1 | **5.4%** | | | | | **intake extender (deploy)** |
 | | | | *Systemcore can_s4* | | | — | **120 Ω** ⚠ |
-| | | | Deploy leader | 15 | TalonFX | 1 | |
-| | | | Deploy follower | 30 | follower | 2 | **120 Ω here** |
+| | | | Deploy leader | 38 | TalonFX | 1 | |
+| | | | Deploy follower | 39 | follower | 2 | **120 Ω here** |
 
 Controllers: SPI2 = 20.9%, SPI3 = 33.8%, SPI1 = 16.2%. All under the tool's targets.
 
@@ -459,11 +461,21 @@ too. Do this once, for one port, before wiring five buses.
 
 ### 4d. Duplicate-id check
 
-`catalyst_can_conflicts` over the whole final list, verbatim:
+Redone by hand on 2026-10-05 for the ids now in `Constants.java` (`CanPlanTest` is what enforces it in
+code). Ids only have to be unique within a bus:
 
-```
-No conflicts. 27 devices, all ids unique per bus.
-```
+| Bus | Ids | Devices |
+|---|---|---:|
+| `can_s2` | 2 (Pigeon), 30-33 (drive), 34-37 (steer), 11-14 (CANcoder) | 13 |
+| `can_s0` | 20-23 (shooter), 40-41 (feeder), 42 (hood) | 7 |
+| `can_s1` | 43 (CANrange) | 1 |
+| `can_s3` | 24-25 (conveyor), 26-27 (intake) | 4 |
+| `can_s4` | 38-39 (deploy) | 2 |
+
+27 devices, no id repeated on any bus. The motor ids are also all different from each other across
+the robot, and the CANrange's 43 is clear of every motor id (27 would have matched the intake right
+motor on the sheet's "Num Floor"). The earlier run of `catalyst_can_conflicts` was on 581's ids and is
+no longer the check.
 
 ---
 
@@ -472,7 +484,7 @@ No conflicts. 27 devices, all ids unique per bus.
 The second half of *"we are using a can range and not a canivore"* checks out clean. The code already
 expects a CANrange and has no beam-break anywhere:
 
-- `Constants.Mechanisms.HOPPER_CANRANGE` (id 27) exists.
+- `Constants.Mechanisms.HOPPER_CANRANGE` (id 43) exists.
 - `Numbers.java:1264-1269` builds a real `com.ctre.phoenix6.hardware.CANrange` and claims it in
   `CANRegistry`.
 - `HopperManager` takes a `hopperFull` boolean, fed from
@@ -659,12 +671,15 @@ Every guess in this document, named.
 
 **CAN ids — all of them**
 
-4. **Every id in §4c is team 581's, from their comp bot's `Hardware.java`, and none has been seen on
-   Numbers.** `Constants.java` marks all 13 drivetrain ids `wiring(...)` and all 14 mechanism ids
-   `placeholder(...)` precisely because of this. Confirm each with Find motor mode (`docs/BRING_UP.md`)
-   and replace the call with the bare number. **Wiring to a wrong id is an afternoon lost.**
-5. `DEPLOY_FOLLOWER` is id 30 while everything around it is 15–27. 581's number, carried over. It is
-   legal (0–62) and it looks like a typo; check it first.
+4. **The motor ids in §4c are 5805's own, from the team's motor tracking sheet, and none has been seen
+   on Numbers.** Still guesses: the Pigeon and CANcoder ids (581's; the sheet tracks motors only);
+   which motor is on which corner or side (the sheet gives a pool of ids per role, so they are in
+   ascending order); and whether the hood and the two feeder motors exist at all at 40-42 (the sheet
+   does not list them). `Constants.java` marks all 13 drivetrain ids `wiring(...)` and all 14 mechanism
+   ids `placeholder(...)` precisely because of this. Confirm each with Find motor mode
+   (`docs/BRING_UP.md`) and replace the call with the bare number. **Wiring to a wrong id is an
+   afternoon lost.**
+5. The oddity of `DEPLOY_FOLLOWER` being id 30 among 15–27 is gone: it is 39 now, beside the leader's 38.
 
 **Power**
 

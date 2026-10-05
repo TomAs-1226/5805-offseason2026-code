@@ -143,7 +143,12 @@ public final class Constants {
     return CatalystCANBus.of(spec).phoenix();
   }
 
-  /** On {@link #DRIVETRAIN_BUS}. 581's ids, as the wiring plan. */
+  /**
+   * On {@link #DRIVETRAIN_BUS}. The motor ids are 5805's, from the team's motor tracking sheet (drive
+   * 30-33, steer 34-37), in ascending order because the sheet does not say which motor is on which
+   * corner: Find motor confirms each. The Pigeon and the CANcoders are not on the sheet and are still
+   * 581's numbers.
+   */
   public static final class Drivetrain {
     private Drivetrain() {}
 
@@ -163,7 +168,11 @@ public final class Constants {
     public static final int BR_ENCODER = wiring("Drivetrain.BR_ENCODER", 14);
   }
 
-  /** On the four mechanism buses; see the class comment. 581's ids, as the wiring plan. */
+  /**
+   * On the four mechanism buses; see the class comment. 5805's ids from the motor tracking sheet,
+   * except the hood and the two feeder motors, which the sheet does not list (40-42 here), and the
+   * hopper CANrange (43).
+   */
   public static final class Mechanisms {
     private Mechanisms() {}
 

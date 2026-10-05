@@ -334,3 +334,18 @@ Thomas, 2026-10-04: Numbers runs one driver on one pad, with no operator. The dr
   the triggers are not delivered). Check them before the robot drives. If they do not arrive, shoot and
   intake are dead until the driver picks two other buttons.
 - **Not driven on the robot.** It passes in simulation (247 tests).
+
+## 2026-10-05: the optimize branch merged
+
+Twelve commits from 2026-09-25 and 09-26 on `optimize/systemcore` had never reached `systemcore`, the
+branch that is deployed. Commit 90b4f15 merges them.
+
+- **What came with it.** 5805's own CAN ids, from the motor tracking sheet. Five buses and no CANivore
+  (`can_s0` to `can_s4`). `docs/WIRING.md`, the wiring plan. Field Lab campaigns and op modes. Shooter
+  RPM clamps. Hood and deploy changes. BatteryMonitor and RobotSummary.
+- **What was not taken: the branch's two-pad button map.** The driver's own single-pad map of 2026-10-04
+  replaces it.
+- **What was not taken: the range auto-align as a drive command.** It was on Y, which is shuttle now. The
+  driver asked for no pre-programmed driving. It also pointed the robot's front at the hub, and the
+  shooter faces backward. `ShotRangeAlign` and its tests remain, used by no button.
+- **Not driven on the robot.** The merged tree passes 261 tests in simulation.

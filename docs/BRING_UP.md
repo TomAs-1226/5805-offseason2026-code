@@ -30,25 +30,23 @@ Tools, on the laptop (`pip install pyntcore` once): `python tools/preflight.py` 
 
 ---
 
-## 1. Install the CANivore on Systemcore
+## 1. Set the team number, and ask the drivetrain bus what it is
 
-The drivetrain lives on a CANivore (CAN FD); Systemcore's own five buses are CAN 2.0 only. A CANivore
-does nothing on Systemcore until CTRE's packages are installed.
+There is no CANivore on Numbers, so there is nothing to install. All five CAN buses are Systemcore's
+own (`can_s0` to `can_s4`), one constant each in `Constants.java`; step 3 lists what is on which. The
+wiring, the terminators and the power channels are in `docs/WIRING.md`, not here.
 
-1. Open the Systemcore web UI from a laptop on the robot's network, and install CTRE's CANivore IPK
-   package through it - the `canivore-usb-kernel` and `canivore-usb` packages, compatible with Phoenix
-   26.50.0-alpha-1 and WPILib 2027 alpha-6. Power-cycle the Systemcore afterwards: a CANivore that was
-   never installed simply never appears.
-2. Plug the CANivore into a Systemcore USB port. In Phoenix Tuner X (connected to the robot), find it
-   and give it the name `5805CANivore` - or give it any name and change `Constants.DRIVETRAIN_BUS` to
-   match. The name is how the code finds it; a mismatch means nothing on the drivetrain constructs.
-3. While in the web UI, set the team number to **5805**.
+1. Open the Systemcore web UI from a laptop on the robot's network and set the team number to **5805**.
+2. Ask the robot whether the drivetrain bus came up as CAN FD:
+   `CatalystCANBus.of("can_s2").isFD()` (`Constants.DRIVETRAIN_BUS` is `can_s2`). Systemcore's chips can
+   do FD, but the shipped OS is expected to bring the buses up as classic CAN 2.0, so `false` is the
+   likely answer. Phoenix takes the odometry rate from the bus: 250 Hz on FD, 100 Hz on CAN 2.0, and it
+   says nothing either way. The wiring is the same for both. `docs/WIRING.md` section 4a has what each
+   answer means. Write the Systemcore OS image number in the build log while you are there.
 
-**Read:** Tuner X lists the CANivore under its name. After step 2's deploy,
-`/Catalyst/CAN/Health/5805CANivore/OK` is true and `tools/preflight.py` does not report the CANivore bus
-as down. (Catalyst's preflight, printed on every boot, warns that the CANivore carries 13 devices
-"while 3 of Systemcore's 5 buses are unused": that advice is generic - Phoenix swerve must have every
-module and the Pigeon on one bus, and on CAN FD thirteen devices is comfortable.)
+**Read:** the team number shows as 5805 in the web UI, and `isFD()` has an answer written down.
+Whether Systemcore terminates its own buses, and whether the power plan fits, are not settled here:
+`docs/WIRING.md` sections 2 and 4c cover them, and section 8 lists what is still unverified.
 
 ## 2. Deploy, and read the preflight
 
@@ -61,19 +59,34 @@ claimed twice on one bus stops the program at boot with a `CANConflictException`
 
 ## 3. Assign the CAN ids to the plan
 
-The plan is 581's ids (`Constants.java`, and `Constants.canPlan()` lists every device):
+The plan is `Constants.java`; `Constants.canPlan()` lists every device and `CanPlanTest` checks it.
 
 | Bus | Devices |
 |---|---|
-| `5805CANivore` | Pigeon 2; front-left drive 3, steer 4, CANcoder 11; front-right 5, 6, 12; back-left 7, 8, 13; back-right 9, 10, 14 |
-| `can_s2` | deploy leader 15, follower 30; intake left 16, right 17; conveyor top 18, bottom 19; feeder top 20, bottom 21; hood 22; shooter bottom-left 23, bottom-right 24, top-left 25, top-right 26 (the leader); hopper CANrange 27 |
+| `can_s2` (drivetrain) | Pigeon 2 id 2; front-left drive 30, steer 34, CANcoder 11; front-right 31, 35, 12; back-left 32, 36, 13; back-right 33, 37, 14 |
+| `can_s0` (shooter) | shooter top-right 23 (the leader), top-left 22, bottom-left 20, bottom-right 21; feeder top 40, bottom 41; hood 42 |
+| `can_s1` (sensor) | hopper CANrange 43; the power board, only if `Power.PDH_PRESENT` is set (it is off) |
+| `can_s3` (intake) | intake left 26, right 27; conveyor top 24, bottom 25 |
+| `can_s4` (extender) | deploy leader 38, follower 39 |
 | SmartIO | tower sensor on port 0 (581's DIO 9 does not exist on Systemcore, which has SmartIO 0-5) |
 
-`can_s2` is the one Systemcore bus with an SPI controller to itself. Moving either bus is one line in
+There are 21 motors: 8 on the drivetrain, 13 on the mechanisms. Each bus is its own id space.
+
+**What is still a guess.** The motor ids are 5805's own, from the motor tracking sheet. The sheet gives
+a pool of ids per role and does not say which motor is on which corner or side, so the drivetrain ids
+are in ascending order and may be wrong. The CANcoder ids and the Pigeon's are not on the sheet (it
+tracks motors) and are still 581's numbers. The sheet gives Numbers no hood and no feeder motors, so
+those three were moved to 40-42, clear of the shooter; Numbers may not have them, and they may read as
+absent on the robot. The CANrange's 43 is ours. **DriveGuard refuses to drive until each drivetrain id
+has been confirmed with Find motor** (step 4) and its `wiring(...)` replaced with the number.
+
+`can_s2` is the one Systemcore bus with an SPI controller to itself, which is why the drivetrain has it;
+`can_s0`+`can_s1` share a controller and `can_s3`+`can_s4` share another. Moving any bus is one line in
 `Constants`. Set each device's id - and a name, which Tuner X then shows - in Tuner X.
 
 **Read:** after a reboot, the preflight's `motors` line says all 21 answer (8 drivetrain, 13
-mechanism), and the Driver Station log shows no `CANConflictException`.
+mechanism), and the Driver Station log shows no `CANConflictException`. Hood, feeder top and feeder
+bottom (40-42) are the ones that may be missing; if so, say so before anyone changes the code.
 
 ## 4. Check every id with Find motor
 
@@ -90,17 +103,17 @@ With the robot **on blocks**:
 - A **steer** id: it turned the module the plan names, e.g. "turned the FrontLeft module ... it is that
   module's STEER motor - matches the plan". "MISMATCH" means the id and the plan disagree: fix the id.
 - A **drive** id: a wheel spun and no module turned. Check it was the wheel the verdict names.
-- A **mechanism leader** (16, 18, 20, 22, 26): the verdict says what positive output should do - the
+- A **mechanism leader** (intake left 26, conveyor top 24, feeder top 40, hood 42, shooter top-right 23): the verdict says what positive output should do - the
   intake rollers pull fuel in, the conveyor carries fuel toward the feeder, the feeder pushes fuel up
   into the shooter, the hood's angle rises, the flywheel spins the shooting way. The other way means the
   inversion in that mechanism's config is wrong.
-- A **follower** (17, 19, 21, 23, 24, 25): identity only - and it stops following once run alone, so
+- A **follower** (intake right 27, conveyor bottom 25, feeder bottom 41, shooter 20, 21 and 22): identity only - and it stops following once run alone, so
   **restart the robot code** before running that mechanism.
-- The **deploy** (15, 30) is refused: its two motors are one mechanism and one side alone racks it. It
+- The **deploy** (38, 39) is refused: its two motors are one mechanism and one side alone racks it. It
   is checked in step 9. CANcoders, the Pigeon and the CANrange are not motors: Blink them in Tuner X.
 
 When an id is confirmed, replace its `wiring(...)` / `placeholder(...)` in `Constants` with the
-number, and `DRIVETRAIN_BUS` likewise once the CANivore works.
+number, and `DRIVETRAIN_BUS` likewise once the bus is confirmed.
 
 **Read:** once every drivetrain id and the bus are literals, `/Catalyst/Numbers/DriveGuard/Blocking`
 no longer lists any `Drivetrain.*` name.
@@ -180,8 +193,8 @@ the robot's log.
 
 ## 10. Mechanisms, one at a time
 
-1. **Directions**: Find motor (step 4) on each mechanism leader - intake 16, conveyor 18, feeder 20,
-   hood 22 (move the hood to mid-travel by hand first), shooter 26 - and compare with what the verdict
+1. **Directions**: Find motor (step 4) on each mechanism leader - intake 26, conveyor 24, feeder 40,
+   hood 42 (move the hood to mid-travel by hand first), shooter 23 - and compare with what the verdict
    says positive should do. Restart the robot code after probing any follower.
 2. **Hood homing**: **Bring-up > Home hood**. The hood drives down into its retracted stop at -1 V
    until the current passes 10 A, and calls that 11 deg. **Read:** `/Catalyst/Numbers/Setup/Homing`
