@@ -195,7 +195,7 @@ the robot's log.
    tower) and the hopper CANrange (`/Catalyst/HopperManager/IsFull` when full; the threshold is a
    TODO in `Numbers`).
 
-Every first enable of the Drive mode or an auto homes both anyway; the operator's X re-homes.
+Every first enable of the Drive mode or an auto homes both anyway. There is no homing button on the pad.
 
 ## 11. Current limits
 
@@ -207,7 +207,8 @@ The **supply** limits change with what the robot is doing: `frc.robot.power.Powe
 manager, their `PowerManagerState` table as data (`PowerState`). RobotManager asks for a state on every
 transition (idle, scoring, scoring far past 3.0 m, beast mode in the last 5 s, feeding, feeding far past
 8.5 m), the autos ask for 581's intake states, and two held buttons lay one over it: overdrive (driver's
-right bumper: the drive 70 A, everything else cut) and the operator's left bumper (the intake 85 A).
+right bumper: the drive 70 A, everything else cut) and intake overdrive (D-pad left, or the small left
+bumper: the intake 85 A).
 Outside overdrive the drive stays at 40 A in every state, as 581's comp bot actually does (their code
 means to vary it, but a misplaced conditional means their comp bot never does). The writes run on a
 background thread, followers included.
@@ -227,10 +228,17 @@ temperature appear under `/Catalyst/Health/`.
    a metre a second with every wheel moving. **Read:** `/Catalyst/SystemCheck/Numbers pre-drive/Ready`
    true (Console's pre-match card).
 2. `python tools/preflight.py` says **GO**.
-3. Check the pads on the Driver Station's USB page. Both are PS5 DualSenses, bound through
-   `CommandGamepad` to the layout Catalyst X1 measured on the 2027 Driver Station; L2 and R2 never
-   reached the robot there, so nothing a match needs is on them. Press every button and check it against
-   the map in `docs/DRIVE_TEAM.md` (also on `/Catalyst/Controls/.manifest`, Console's Drivers panel).
+3. Check the pad on the Driver Station's USB page. There is one: an Xbox-style pad with two back
+   paddles (they send B and X) and two small bumpers (they send D-pad right and left), bound through
+   `CommandGamepad`. Press every button and check it against the map in `docs/DRIVE_TEAM.md` (also on
+   `/Catalyst/Controls/.manifest`, Console's Drivers panel).
+   **The triggers first.** Shoot (RT) and intake (LT) are on them, and a PS5 DualSense's triggers never
+   reached the robot on this Driver Station (Catalyst X1, 2026-09-14). This pad's have not been
+   measured. With the pad and laptop that will be used, pull each trigger and check
+   `/Catalyst/Numbers/Driver/TriggersSeen` is true and `/Catalyst/Numbers/Driver/LeftTrigger` and
+   `RightTrigger` move from 0 toward 1 (they read -1 when the triggers are not delivered). If they do
+   not arrive, shoot and intake are dead: the driver must pick two other buttons (D-pad up, D-pad down
+   and Menu are free).
    With nobody touching the pad, `/Catalyst/Numbers/Driver/TurnDeadband` (0.20) must be above the right
    stick's rest reading, or the robot turns slowly on its own.
 
@@ -247,8 +255,8 @@ blue when a ball fed now would land).
    only). It does bound the acceleration: `/Catalyst/Numbers/Shared/AccelLimitMps2` and
    `DecelLimitMps2` are the launch and braking limits in use, the driver preset's lowered to what the
    model allows. `/Catalyst/Numbers/Localization/Level` shows whether a camera has placed the robot. The
-   operator's D-pad left / right sets the assist level (starts on LIGHT); `docs/DRIVE_TEAM.md` has the
-   rest.
+   assist level is the driver preset's (`DriverPreset`; every preset starts on LIGHT), changed in code and
+   not on the pad; `docs/DRIVE_TEAM.md` has the rest.
 5. **The first hard launch, read once.** Push the stick fully forward from rest, then let go.
    `/Catalyst/Physics/Quality/Reason` must stay `nominal` (or name vision, with the cameras off) and
    `/Catalyst/Physics/Disturbance/Fraction` must stay small. If it reads `wheel slip` on every launch

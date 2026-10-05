@@ -304,3 +304,33 @@ is steering it along.
   247 pass. The one that fails is `SharedControlBlueSimTest` at "the driver turned it away", the assertion
   noted above that fails on 9f97b16 too; the driver's turn stick turns about the centre, so this change
   does not reach it.
+
+## 2026-10-04: one driver, the driver's own map
+
+Thomas, 2026-10-04: Numbers runs one driver on one pad, with no operator. The driver chose the map (0ab3eba).
+
+- **The pad.** An Xbox-style pad with two back paddles and two small extra bumpers, not a PS5 DualSense
+  any more. The paddles send B and X and the small bumpers send D-pad right and left, so the robot
+  cannot tell them from those buttons.
+- **The map.** Left stick drives, right stick turns. RT shoots at the hub, Y shuttles, LT is intake, LB is
+  intake and face, D-pad left is intake overdrive, RB is overdrive, A ejects, B unjams, X is the
+  X-brake, View resets the heading, D-pad right forces a shot. `docs/DRIVE_TEAM.md` is the card.
+- **Shoot and shuttle are two buttons.** Under RT the state machine's zone guards no longer flip the shot
+  into a shuttle: a shot held outside our zone waits and says OUT OF ZONE. Under Y it never flips into a
+  hub shot. The autos and the score-or-feed `holdShoot` keep 581's flips.
+- **Held, not tapped.** Every shot and every intake runs only while its button is down. There is no
+  stop-shooting button; letting go is the stop.
+- **No longer buttons.** The stepped speed limit is the driver profile's speed cap,
+  `/Catalyst/Numbers/Driver/SpeedCap` (0.2 to 1.0), set from the laptop or Console, or `DriverPreset` in
+  code. The assist level is the preset's (every preset starts on LIGHT); changing it means changing
+  `DriverPreset`. Hood and deploy home on the first enable of Drive or an auto; the pit's Bring-up
+  homing modes remain. Without won/lost auto, when the field does not say who won auto the robot shoots
+  whenever shoot is held, and the driver watches the hub.
+- **Removed with the second pad.** The operator's takeover of the drive, the operator's heading nudge,
+  DriveOwner's governor and four rumble events. All rumble goes to the one pad.
+- **Unmeasured.** Shoot and intake are on the triggers, and a DualSense's triggers never reached the
+  robot on the alpha-6 Driver Station (Catalyst X1, 2026-09-14). This pad's have not been measured.
+  `/Catalyst/Numbers/Driver/TriggersSeen`, `LeftTrigger` and `RightTrigger` say what arrives (-1 when
+  the triggers are not delivered). Check them before the robot drives. If they do not arrive, shoot and
+  intake are dead until the driver picks two other buttons.
+- **Not driven on the robot.** It passes in simulation (247 tests).
