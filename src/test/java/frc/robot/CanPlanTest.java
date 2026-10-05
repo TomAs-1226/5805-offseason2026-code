@@ -29,18 +29,41 @@ class CanPlanTest {
   }
 
   @Test
-  void theDrivetrainSharesOneBusAndTheMechanismsAnother() {
-    // Phoenix swerve needs every module and the Pigeon on one bus.
+  void theDrivetrainKeepsABusToItselfAndTheMechanismsAreSplitAcrossTheRest() {
+    // Phoenix swerve needs every module and the Pigeon on one bus, and nothing else may join them:
+    // that bus carries odometry, and it is the only one with an SPI controller to itself.
     for (CanDevice d : Constants.canPlan()) {
       boolean drivetrain = d.name().startsWith("Front") || d.name().startsWith("Back") || d.name().equals("Pigeon");
-      if (drivetrain) {
-        assertEquals(Constants.DRIVETRAIN_BUS, d.bus(), d.name());
-      } else if (!d.name().equals("PDH")) {
-        assertEquals(Constants.MECHANISM_BUS, d.bus(), d.name());
+      assertEquals(drivetrain, Constants.DRIVETRAIN_BUS.equals(d.bus()),
+          d.name() + " is on " + d.bus());
+    }
+    // Five distinct buses, or the plan is not the plan.
+    assertEquals(5, new java.util.HashSet<>(Constants.allBuses()).size(), "five distinct buses");
+  }
+
+  @Test
+  void eachMechanismGroupIsOnTheBusThePlanGivesIt() {
+    java.util.Map<String, String> want = java.util.Map.ofEntries(
+        java.util.Map.entry("DeployLeader", Constants.EXTENDER_BUS),
+        java.util.Map.entry("DeployFollower", Constants.EXTENDER_BUS),
+        java.util.Map.entry("IntakeLeft", Constants.INTAKE_BUS),
+        java.util.Map.entry("IntakeRight", Constants.INTAKE_BUS),
+        java.util.Map.entry("ConveyorTop", Constants.INTAKE_BUS),
+        java.util.Map.entry("ConveyorBottom", Constants.INTAKE_BUS),
+        java.util.Map.entry("FeederTop", Constants.SHOOTER_BUS),
+        java.util.Map.entry("FeederBottom", Constants.SHOOTER_BUS),
+        java.util.Map.entry("Hood", Constants.SHOOTER_BUS),
+        java.util.Map.entry("ShooterBottomLeft", Constants.SHOOTER_BUS),
+        java.util.Map.entry("ShooterBottomRight", Constants.SHOOTER_BUS),
+        java.util.Map.entry("ShooterTopLeft", Constants.SHOOTER_BUS),
+        java.util.Map.entry("ShooterTopRight", Constants.SHOOTER_BUS),
+        java.util.Map.entry("HopperCANrange", Constants.SENSOR_BUS));
+    for (CanDevice d : Constants.canPlan()) {
+      String bus = want.get(d.name());
+      if (bus != null) {
+        assertEquals(bus, d.bus(), d.name());
       }
     }
-    assertTrue(!CatalystCANBus.of(Constants.DRIVETRAIN_BUS).equals(CatalystCANBus.of(Constants.MECHANISM_BUS)),
-        "the drivetrain keeps a bus to itself");
   }
 
   @Test

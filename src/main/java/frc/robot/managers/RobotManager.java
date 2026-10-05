@@ -537,9 +537,29 @@ public class RobotManager {
   // Shooter setpoint + feedforward helpers
   // ==========================================================================================
 
+  /**
+   * The one place a shooter speed is commanded, and therefore the one place the two bounds 581
+   * declared can actually be applied.
+   *
+   * <p>Both existed as constants and neither was ever read. {@code MAX_SAFE_RPM} is described in its
+   * own javadoc as "hard clamp applied to both shooting and feeding RPM", and nothing clamped: a bad
+   * table entry or a units slip reached the flywheel unbounded. Today's tables top out at 2500 RPM so
+   * 6000 was never in reach, which is exactly why nobody noticed the backstop was not there — a safety
+   * bound that is only tested by the thing it guards against is not a bound.
+   *
+   * <p>{@code PIT_FUNCTIONALITY} is the DS switch for spinning the shooter on a cart, and
+   * {@code PIT_FUNCTIONALITY_RPM} is the speed it is meant to be limited to. Without it, pit-mode
+   * testing ran at whatever the distance table asked for, next to whoever was standing there.
+   */
   private void commandShooter(double rpm) {
-    commandedRpm = rpm;
-    shooter.setTarget(rpm / 60.0);
+    double commanded = rpm;
+    if (DSOptions.PIT_FUNCTIONALITY.get()) {
+      // A cap, not an override: a state that wants the wheels stopped still gets them stopped.
+      commanded = Math.min(commanded, ShooterConfig.PIT_FUNCTIONALITY_RPM);
+    }
+    commanded = Math.min(commanded, ShooterConfig.MAX_SAFE_RPM);
+    commandedRpm = commanded;
+    shooter.setTarget(commanded / 60.0);
   }
 
   private void idleShooterAndHood() {

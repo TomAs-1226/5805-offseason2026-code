@@ -22,25 +22,49 @@ import org.wpilib.math.geometry.Translation3d;
  *
  * <h2>The CAN plan</h2>
  *
- * <p>Numbers is not wired yet. The ids below are 581's ({@code Hardware.java} on their comp bot),
- * kept as the <em>proposed</em> wiring plan: assign each device the id written here and nothing else
- * in the code changes. Every one is a placeholder until somebody has checked it on the robot with
- * the Find motor mode (docs/BRING_UP.md); then replace the {@code wiring(...)} or {@code
- * placeholder(...)} call with the bare number.
+ * <p><b>The motor ids come from 5805's own motor tracking sheet</b> (<em>5805 Motor Tracking</em>,
+ * the "Num" column), not from 581 any more. The sheet allocates a pool per role - 30-33 drive,
+ * 34-37 steer, 20-23 shooter, 24-25 transport (this code's conveyor), 26-27 floor (the intake
+ * rollers), 38-39 intake pivot (the deploy) - so the ids within each group are in ascending order
+ * here and <em>which motor went to which corner or side is still unknown</em>. That is what Find
+ * motor mode settles (docs/BRING_UP.md); until it has, the drivetrain ids keep their {@code
+ * wiring(...)} mark and {@link DriveGuard} refuses to drive. Then replace the call with the bare
+ * number.
  *
- * <p>Two buses, one constant each, so moving either is a one-line change:
+ * <p>The CANcoder ids and the Pigeon's are <b>not</b> on that sheet - it tracks motors - so those
+ * are still 581's numbers and still guesses.
+ *
+ * <p><b>The sheet allocates no hood motor and no feeder motors to Numbers.</b> 581's robot had
+ * three that this one does not appear to: {@code HOOD}, {@code FEEDER_TOP} and {@code
+ * FEEDER_BOTTOM}. They are still declared, moved to 40-42 so they cannot collide with the real
+ * shooter ids, and they will read as absent on the robot. Deciding whether Numbers has them is a
+ * question for a person; deleting the subsystems on a spreadsheet's silence is not.
+ *
+ * <p><b>Five buses, one constant each</b>, so moving any of them is a one-line change. There is no
+ * CANivore on Numbers, so all five are Systemcore's own:
  *
  * <ul>
- *   <li>{@link #DRIVETRAIN_BUS}: the CANivore, CAN FD. Phoenix swerve needs every module and the
- *       Pigeon on one bus, and odometry at 250 Hz wants FD. It is the CANivore's <em>name</em>, which
- *       must match the name it was given when it was configured, or nothing on it constructs.
- *   <li>{@link #MECHANISM_BUS}: {@code can_s2}, the one Systemcore bus with an SPI controller to itself
- *       ({@code can_s0/can_s1} and {@code can_s3/can_s4} are pairs that throttle each other). Every
- *       mechanism, including the intake 581 kept on the roboRIO's bus: Systemcore has no rio bus.
+ *   <li>{@link #DRIVETRAIN_BUS}: {@code can_s2}. Phoenix swerve needs every module and the Pigeon on
+ *       one bus, and this is the bus worth spending on them - see the controller note below.
+ *   <li>{@link #SHOOTER_BUS}: {@code can_s0}. Shooter, hood and feeder: the shot, together.
+ *   <li>{@link #SENSOR_BUS}: {@code can_s1}. The hopper CANrange, and the power board.
+ *   <li>{@link #INTAKE_BUS}: {@code can_s3}. Intake rollers and the conveyor.
+ *   <li>{@link #EXTENDER_BUS}: {@code can_s4}. The deploy - the intake extender - on its own.
  * </ul>
  *
- * <p>Either can be any bus {@code CatalystCANBus.of} understands: {@code "can_s0"} to {@code
- * "can_s4"}, or a CANivore's name.
+ * <p><b>The five buses are three controllers.</b> {@code can_s0}+{@code can_s1} share an SPI host
+ * and {@code can_s3}+{@code can_s4} share another; {@code can_s2} is alone, which is why the
+ * drivetrain has it. Two buses at 55% each can overload the host they share while each looks fine
+ * on its own, so the heaviest group is paired with the lightest: the shot with the CANrange, the
+ * intake with the extender.
+ *
+ * <p><b>No CANivore means no CAN FD</b>, and Phoenix's swerve builder takes the odometry frequency
+ * from the bus: 250 Hz on FD, 100 Hz on CAN 2.0, with no error either way. Ask the robot which it
+ * got - {@code CatalystCANBus.of(DRIVETRAIN_BUS).isFD()} - rather than assuming. Bandwidth is not
+ * the worry: the whole drivetrain is about a third of a 1 Mbit bus.
+ *
+ * <p>Any of them can be any bus {@code CatalystCANBus.of} understands: {@code "can_s0"} to {@code
+ * "can_s4"}, or a CANivore's name, if one ever appears.
  *
  * <h2>Placeholders</h2>
  *
@@ -89,14 +113,30 @@ public final class Constants {
 
   // ------------------------------------------------------------------ CAN buses
   /**
-   * The CANivore the drivetrain lives on, by the name it was given when it was configured. The
-   * CANivore needs CTRE's IPK package installed through the Systemcore web UI before it appears at
-   * all (docs/BRING_UP.md, step 1).
+   * The drivetrain and the Pigeon. {@code can_s2} is the one Systemcore bus with an SPI controller
+   * to itself, so it is the one worth giving to the twelve devices that must share a bus anyway.
+   *
+   * <p>This was a CANivore's name. Numbers has no CANivore; see the class comment for what that
+   * costs (odometry rate, not bandwidth).
    */
-  public static final String DRIVETRAIN_BUS = wiring("DRIVETRAIN_BUS", "5805CANivore");
+  public static final String DRIVETRAIN_BUS = wiring("DRIVETRAIN_BUS", "can_s2");
 
-  /** Every mechanism and the hopper CANrange. See the class comment for why {@code can_s2}. */
-  public static final String MECHANISM_BUS = placeholder("MECHANISM_BUS", "can_s2");
+  /** Shooter, hood and feeder. Shares an SPI host with {@link #SENSOR_BUS}, which is nearly idle. */
+  public static final String SHOOTER_BUS = wiring("SHOOTER_BUS", "can_s0");
+
+  /** The hopper CANrange and the power board: a bus that barely talks. */
+  public static final String SENSOR_BUS = wiring("SENSOR_BUS", "can_s1");
+
+  /** The intake rollers and the conveyor. */
+  public static final String INTAKE_BUS = wiring("INTAKE_BUS", "can_s3");
+
+  /** The deploy - the intake extender - alone, as asked. */
+  public static final String EXTENDER_BUS = wiring("EXTENDER_BUS", "can_s4");
+
+  /** Every bus on the robot, for the Find motor mode and anything that sweeps them all. */
+  public static java.util.List<String> allBuses() {
+    return java.util.List.of(DRIVETRAIN_BUS, SHOOTER_BUS, SENSOR_BUS, INTAKE_BUS, EXTENDER_BUS);
+  }
 
   /** The Phoenix handle for a bus spec, for the Phoenix APIs that take a bus name. */
   public static CANBus phoenixBus(String spec) {
@@ -109,49 +149,57 @@ public final class Constants {
 
     public static final int PIGEON = wiring("Drivetrain.PIGEON", 2);
 
-    public static final int FL_DRIVE = wiring("Drivetrain.FL_DRIVE", 3);
-    public static final int FL_STEER = wiring("Drivetrain.FL_STEER", 4);
+    public static final int FL_DRIVE = wiring("Drivetrain.FL_DRIVE", 30);
+    public static final int FL_STEER = wiring("Drivetrain.FL_STEER", 34);
     public static final int FL_ENCODER = wiring("Drivetrain.FL_ENCODER", 11);
-    public static final int FR_DRIVE = wiring("Drivetrain.FR_DRIVE", 5);
-    public static final int FR_STEER = wiring("Drivetrain.FR_STEER", 6);
+    public static final int FR_DRIVE = wiring("Drivetrain.FR_DRIVE", 31);
+    public static final int FR_STEER = wiring("Drivetrain.FR_STEER", 35);
     public static final int FR_ENCODER = wiring("Drivetrain.FR_ENCODER", 12);
-    public static final int BL_DRIVE = wiring("Drivetrain.BL_DRIVE", 7);
-    public static final int BL_STEER = wiring("Drivetrain.BL_STEER", 8);
+    public static final int BL_DRIVE = wiring("Drivetrain.BL_DRIVE", 32);
+    public static final int BL_STEER = wiring("Drivetrain.BL_STEER", 36);
     public static final int BL_ENCODER = wiring("Drivetrain.BL_ENCODER", 13);
-    public static final int BR_DRIVE = wiring("Drivetrain.BR_DRIVE", 9);
-    public static final int BR_STEER = wiring("Drivetrain.BR_STEER", 10);
+    public static final int BR_DRIVE = wiring("Drivetrain.BR_DRIVE", 33);
+    public static final int BR_STEER = wiring("Drivetrain.BR_STEER", 37);
     public static final int BR_ENCODER = wiring("Drivetrain.BR_ENCODER", 14);
   }
 
-  /** On {@link #MECHANISM_BUS}. 581's ids, as the wiring plan. */
+  /** On the four mechanism buses; see the class comment. 581's ids, as the wiring plan. */
   public static final class Mechanisms {
     private Mechanisms() {}
 
     /** Deploy is a CTRE DifferentialMechanism: the leader leads, the follower is mounted opposed. */
-    public static final int DEPLOY_LEADER = placeholder("Mechanisms.DEPLOY_LEADER", 15);
-    public static final int DEPLOY_FOLLOWER = placeholder("Mechanisms.DEPLOY_FOLLOWER", 30);
+    public static final int DEPLOY_LEADER = placeholder("Mechanisms.DEPLOY_LEADER", 38);
+    public static final int DEPLOY_FOLLOWER = placeholder("Mechanisms.DEPLOY_FOLLOWER", 39);
 
     /** 581 had the intake on the roboRIO's own bus; Systemcore has none, so it joins the rest. */
-    public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 16);
-    public static final int INTAKE_RIGHT = placeholder("Mechanisms.INTAKE_RIGHT", 17);
+    public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 26);
+    public static final int INTAKE_RIGHT = placeholder("Mechanisms.INTAKE_RIGHT", 27);
 
-    public static final int CONVEYOR_TOP = placeholder("Mechanisms.CONVEYOR_TOP", 18);
-    public static final int CONVEYOR_BOTTOM = placeholder("Mechanisms.CONVEYOR_BOTTOM", 19);
+    public static final int CONVEYOR_TOP = placeholder("Mechanisms.CONVEYOR_TOP", 24);
+    public static final int CONVEYOR_BOTTOM = placeholder("Mechanisms.CONVEYOR_BOTTOM", 25);
 
-    public static final int FEEDER_TOP = placeholder("Mechanisms.FEEDER_TOP", 20);
-    public static final int FEEDER_BOTTOM = placeholder("Mechanisms.FEEDER_BOTTOM", 21);
+    public static final int FEEDER_TOP = placeholder("Mechanisms.FEEDER_TOP", 40);
+    public static final int FEEDER_BOTTOM = placeholder("Mechanisms.FEEDER_BOTTOM", 41);
 
-    public static final int HOOD = placeholder("Mechanisms.HOOD", 22);
+    public static final int HOOD = placeholder("Mechanisms.HOOD", 42);
 
     // Shooter: four motors, but only TOP_RIGHT is ever commanded - the other three are Phoenix
     // Followers of it. 581's source comments claim top-left leads; it does not.
-    public static final int SHOOTER_BOTTOM_LEFT = placeholder("Mechanisms.SHOOTER_BOTTOM_LEFT", 23);
-    public static final int SHOOTER_BOTTOM_RIGHT = placeholder("Mechanisms.SHOOTER_BOTTOM_RIGHT", 24);
-    public static final int SHOOTER_TOP_LEFT = placeholder("Mechanisms.SHOOTER_TOP_LEFT", 25);
-    public static final int SHOOTER_TOP_RIGHT = placeholder("Mechanisms.SHOOTER_TOP_RIGHT", 26);
+    public static final int SHOOTER_BOTTOM_LEFT = placeholder("Mechanisms.SHOOTER_BOTTOM_LEFT", 20);
+    public static final int SHOOTER_BOTTOM_RIGHT = placeholder("Mechanisms.SHOOTER_BOTTOM_RIGHT", 21);
+    public static final int SHOOTER_TOP_LEFT = placeholder("Mechanisms.SHOOTER_TOP_LEFT", 22);
+    public static final int SHOOTER_TOP_RIGHT = placeholder("Mechanisms.SHOOTER_TOP_RIGHT", 23);
 
-    /** The hopper's fill sensor. 581 put it on the rio bus (comp) or the CANivore (practice). */
-    public static final int HOPPER_CANRANGE = placeholder("Mechanisms.HOPPER_CANRANGE", 27);
+    /**
+     * The hopper's fill sensor - what replaces 581's beam-break. 581 put theirs on the rio bus
+     * (comp) or the CANivore (practice); this one is on {@link Constants#SENSOR_BUS}.
+     *
+     * <p>Not on the tracking sheet - that sheet tracks motors - so this id is ours to pick, and
+     * it is picked clear of every motor number on the robot. 27 would have been legal (it is on
+     * another bus, and each bus is its own id space) but 27 is also "Num Floor" on the sheet,
+     * and two things called 27 on one robot is a person's mistake waiting to happen at a bench.
+     */
+    public static final int HOPPER_CANRANGE = placeholder("Mechanisms.HOPPER_CANRANGE", 43);
   }
 
   /**
@@ -163,7 +211,7 @@ public final class Constants {
     private Power() {}
 
     public static final boolean PDH_PRESENT = placeholder("Power.PDH_PRESENT", false);
-    public static final int PDH_BUS_INDEX = placeholder("Power.PDH_BUS_INDEX", 2);
+    public static final int PDH_BUS_INDEX = placeholder("Power.PDH_BUS_INDEX", 1);
     public static final int PDH_ID = placeholder("Power.PDH_ID", 1);
   }
 
@@ -204,7 +252,7 @@ public final class Constants {
    */
   public static List<CanDevice> canPlan() {
     String d = DRIVETRAIN_BUS;
-    String m = MECHANISM_BUS;
+    String sh = SHOOTER_BUS, se = SENSOR_BUS, in = INTAKE_BUS, ex = EXTENDER_BUS;
     List<CanDevice> plan = new java.util.ArrayList<>();
     plan.add(new CanDevice("Pigeon", d, Drivetrain.PIGEON, "Pigeon2", "", ""));
     int[][] modules = {
@@ -220,25 +268,27 @@ public final class Constants {
           "the " + corners[i] + " module turns"));
       plan.add(new CanDevice(corners[i] + "Encoder", d, modules[i][2], "CANcoder", "", ""));
     }
-    plan.add(new CanDevice("DeployLeader", m, Mechanisms.DEPLOY_LEADER, "TalonFX", "", "the deploy extends"));
-    plan.add(new CanDevice("DeployFollower", m, Mechanisms.DEPLOY_FOLLOWER, "TalonFX", "DeployLeader", ""));
-    plan.add(new CanDevice("IntakeLeft", m, Mechanisms.INTAKE_LEFT, "TalonFX", "", "the intake rollers pull fuel in"));
-    plan.add(new CanDevice("IntakeRight", m, Mechanisms.INTAKE_RIGHT, "TalonFX", "IntakeLeft", ""));
-    plan.add(new CanDevice("ConveyorTop", m, Mechanisms.CONVEYOR_TOP, "TalonFX", "",
+    plan.add(new CanDevice("DeployLeader", ex, Mechanisms.DEPLOY_LEADER, "TalonFX", "", "the deploy extends"));
+    plan.add(new CanDevice("DeployFollower", ex, Mechanisms.DEPLOY_FOLLOWER, "TalonFX", "DeployLeader", ""));
+    plan.add(new CanDevice("IntakeLeft", in, Mechanisms.INTAKE_LEFT, "TalonFX", "", "the intake rollers pull fuel in"));
+    plan.add(new CanDevice("IntakeRight", in, Mechanisms.INTAKE_RIGHT, "TalonFX", "IntakeLeft", ""));
+    plan.add(new CanDevice("ConveyorTop", in, Mechanisms.CONVEYOR_TOP, "TalonFX", "",
         "the conveyor carries fuel toward the feeder"));
-    plan.add(new CanDevice("ConveyorBottom", m, Mechanisms.CONVEYOR_BOTTOM, "TalonFX", "ConveyorTop", ""));
-    plan.add(new CanDevice("FeederTop", m, Mechanisms.FEEDER_TOP, "TalonFX", "",
+    plan.add(new CanDevice("ConveyorBottom", in, Mechanisms.CONVEYOR_BOTTOM, "TalonFX", "ConveyorTop", ""));
+    plan.add(new CanDevice("FeederTop", sh, Mechanisms.FEEDER_TOP, "TalonFX", "",
         "the feeder pushes fuel up into the shooter"));
-    plan.add(new CanDevice("FeederBottom", m, Mechanisms.FEEDER_BOTTOM, "TalonFX", "FeederTop", ""));
-    plan.add(new CanDevice("Hood", m, Mechanisms.HOOD, "TalonFX", "",
+    plan.add(new CanDevice("FeederBottom", sh, Mechanisms.FEEDER_BOTTOM, "TalonFX", "FeederTop", ""));
+    plan.add(new CanDevice("Hood", sh, Mechanisms.HOOD, "TalonFX", "",
         "the hood's angle rises: its front end lifts, flattening the shot"));
-    plan.add(new CanDevice("ShooterBottomLeft", m, Mechanisms.SHOOTER_BOTTOM_LEFT, "TalonFX", "ShooterTopRight", ""));
-    plan.add(new CanDevice("ShooterBottomRight", m, Mechanisms.SHOOTER_BOTTOM_RIGHT, "TalonFX", "ShooterTopRight", ""));
-    plan.add(new CanDevice("ShooterTopLeft", m, Mechanisms.SHOOTER_TOP_LEFT, "TalonFX", "ShooterTopRight", ""));
-    plan.add(new CanDevice("ShooterTopRight", m, Mechanisms.SHOOTER_TOP_RIGHT, "TalonFX", "",
+    plan.add(new CanDevice("ShooterBottomLeft", sh, Mechanisms.SHOOTER_BOTTOM_LEFT, "TalonFX", "ShooterTopRight", ""));
+    plan.add(new CanDevice("ShooterBottomRight", sh, Mechanisms.SHOOTER_BOTTOM_RIGHT, "TalonFX", "ShooterTopRight", ""));
+    plan.add(new CanDevice("ShooterTopLeft", sh, Mechanisms.SHOOTER_TOP_LEFT, "TalonFX", "ShooterTopRight", ""));
+    plan.add(new CanDevice("ShooterTopRight", sh, Mechanisms.SHOOTER_TOP_RIGHT, "TalonFX", "",
         "the flywheel spins the shooting way: its surface moves up past the fuel toward the exit"));
-    plan.add(new CanDevice("HopperCANrange", m, Mechanisms.HOPPER_CANRANGE, "CANrange", "", ""));
+    plan.add(new CanDevice("HopperCANrange", se, Mechanisms.HOPPER_CANRANGE, "CANrange", "", ""));
     if (Power.PDH_PRESENT) {
+      // On the sensor bus, not the drivetrain's: the power board talks steadily and the drivetrain's
+      // bus is the one carrying odometry.
       plan.add(new CanDevice("PDH", "can_s" + Power.PDH_BUS_INDEX, Power.PDH_ID, "PowerDistributionHub", "", ""));
     }
     return List.copyOf(plan);

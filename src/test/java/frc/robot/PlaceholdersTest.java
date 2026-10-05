@@ -54,7 +54,8 @@ class PlaceholdersTest {
     // Every drivetrain id and the bus are wiring until confirmed; the ratios and the wheel are
     // calibration until measured. If one of these was replaced by a bare number, it was measured -
     // or someone skipped a step, which is what this test is for.
-    for (String n : List.of("DRIVETRAIN_BUS", "Drivetrain.PIGEON", "Drivetrain.FL_DRIVE",
+    for (String n : List.of("DRIVETRAIN_BUS", "SHOOTER_BUS", "SENSOR_BUS", "INTAKE_BUS",
+        "EXTENDER_BUS", "Drivetrain.PIGEON", "Drivetrain.FL_DRIVE",
         "Drivetrain.BR_ENCODER", "TunerConstants.DRIVE_GEAR_RATIO", "TunerConstants.COUPLING_RATIO",
         "TunerConstants.WHEEL_RADIUS_IN")) {
       assertTrue(names.contains(n), n + " is no longer a placeholder - was it measured on the robot?");

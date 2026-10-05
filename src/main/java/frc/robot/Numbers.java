@@ -37,7 +37,9 @@ import frc.lib.catalyst.system.SystemCoreStatus;
 import frc.lib.catalyst.util.AlertManager;
 import frc.lib.catalyst.util.AllianceFlipUtil;
 import frc.lib.catalyst.util.AutoStartCheck;
+import frc.lib.catalyst.util.BatteryMonitor;
 import frc.lib.catalyst.util.BrownoutMonitor;
+import frc.lib.catalyst.util.RobotSummary;
 import frc.lib.catalyst.util.DriverProfile;
 import frc.lib.catalyst.util.HealthMonitor;
 import frc.lib.catalyst.util.LoopMonitor;
@@ -367,9 +369,9 @@ public final class Numbers {
     // Phoenix builds the deploy's two Talons, so Catalyst's roster never hears of them; Console's
     // header strip counts motors from it.
     var deployMotors = deploy.getMechanism().getDifferentialMechanism();
-    DeviceRoster.registerMotor("DeployLeader", Constants.MECHANISM_BUS, Constants.Mechanisms.DEPLOY_LEADER,
+    DeviceRoster.registerMotor("DeployLeader", Constants.EXTENDER_BUS, Constants.Mechanisms.DEPLOY_LEADER,
         deployMotors.getLeader()::isConnected);
-    DeviceRoster.registerMotor("DeployFollower", Constants.MECHANISM_BUS, Constants.Mechanisms.DEPLOY_FOLLOWER,
+    DeviceRoster.registerMotor("DeployFollower", Constants.EXTENDER_BUS, Constants.Mechanisms.DEPLOY_FOLLOWER,
         deployMotors.getFollower()::isConnected);
     hopperCanRange = newHopperCanRange();
     towerSensor = new DigitalInput(Constants.SmartIo.TOWER_SENSOR);
@@ -564,11 +566,21 @@ public final class Numbers {
     CatalystLog.log("Numbers/PhysicsAdvice", constraints.explain());
     CatalystLog.log("Numbers/PhysicsCaution", constraints.isCautionAdvised());
     CatalystLog.log("Numbers/Driver/ActiveCurve", profile.curve().name());
-    // From the controller, not the PDH: the same number, and a PDH that is not on the bus reports a
-    // CAN error every call.
+    // /Catalyst/Status/BatteryVolts, which is the key Catalyst Console and Catalyst Tab both try
+    // FIRST. This used to publish the same number to Numbers/BatteryVolts, a robot-specific key that
+    // neither dashboard reads - so the voltage was in the log and the pit still showed a blank
+    // battery. BatteryMonitor exists because that was true of every 2.x robot, not just this one.
+    //
+    // Still from the controller rather than the PDH: the same number, and a PDH that is not on the
+    // bus reports a CAN error on every call.
+    BatteryMonitor.update();
+    // The headline rollup (/Catalyst/Tablet/Summary) and the match clock (/Catalyst/Match/TimeLeft).
+    // Both dashboards were reconstructing "is this robot all right" from about fifteen subscriptions
+    // with slightly different thresholds, which is how two screens in one pit disagree; and both read
+    // a match clock that nothing published. Every number in the rollup was already being computed.
+    RobotSummary.update();
+    // Kept beside them: tools/record.py and tools/run-report.py read this key.
     CatalystLog.log("Numbers/BatteryVolts", RobotController.getBatteryVoltage());
-    // The key both dashboards read first for the battery; no library class publishes it unasked.
-    CatalystLog.log("Status/BatteryVolts", RobotController.getBatteryVoltage());
     loop.end();
   }
 
@@ -1681,8 +1693,8 @@ public final class Numbers {
   /** The hopper CANrange, claimed in the CAN plan before it exists: Phoenix builds it, not Catalyst. */
   private static CANrange newHopperCanRange() {
     CANRegistry.register("HopperCANrange", Constants.Mechanisms.HOPPER_CANRANGE,
-        Constants.MECHANISM_BUS, "CANrange");
+        Constants.SENSOR_BUS, "CANrange");
     return new CANrange(Constants.Mechanisms.HOPPER_CANRANGE,
-        Constants.phoenixBus(Constants.MECHANISM_BUS));
+        Constants.phoenixBus(Constants.SENSOR_BUS));
   }
 }

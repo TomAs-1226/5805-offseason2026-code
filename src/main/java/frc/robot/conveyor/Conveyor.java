@@ -41,7 +41,7 @@ public class Conveyor {
         new RollerMechanism(
             RollerMechanism.Config.builder()
                 .name("Conveyor")
-                .canBus(Constants.MECHANISM_BUS)
+                .canBus(Constants.INTAKE_BUS)
                 .motor(Constants.Mechanisms.CONVEYOR_TOP)
                 // Leader = 581 TOP_MOTOR_CONFIG: Clockwise_Positive (inverted=true).
                 .inverted(true)

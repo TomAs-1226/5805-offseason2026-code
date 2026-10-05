@@ -13,7 +13,7 @@ import frc.robot.Constants;
  *
  * <p>Hardware: leader = intake left motor (CAN 16, CounterClockwise_Positive), follower = intake
  * right motor (CAN 17), mounted opposed so the pair counter-rotates. Both coast on neutral; the
- * mechanism bus ({@link Constants#MECHANISM_BUS}).
+ * mechanism bus ({@link Constants#INTAKE_BUS}).
  */
 public class Intake {
 
@@ -40,7 +40,7 @@ public class Intake {
                 // 581 had the intake on the roboRIO's own bus. This was .canBus("rio"), which
                 // Catalyst reads as a CANivore NAMED "rio" - no such device - so on Systemcore the
                 // intake would never have been found. It is on the mechanism bus now.
-                .canBus(Constants.MECHANISM_BUS)
+                .canBus(Constants.INTAKE_BUS)
                 .motor(Constants.Mechanisms.INTAKE_LEFT)
                 // Leader = 581 LEFT_MOTOR_CONFIG: CounterClockwise_Positive (inverted=false).
                 .inverted(false)

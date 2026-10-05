@@ -10,8 +10,10 @@ import com.ctre.phoenix6.hardware.TalonFX;
 import org.wpilib.math.util.MathUtil;
 import org.wpilib.math.util.Units;
 import org.wpilib.framework.RobotBase;
+import org.wpilib.system.Timer;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.mechanisms.RotationalMechanism;
+import frc.lib.catalyst.util.AlertManager;
 import frc.robot.Constants;
 
 /**
@@ -60,6 +62,15 @@ public class Hood {
   // 581 ShooterHoodConfig, marked there "// TODO: Update Homing numbers" — never finalized.
   private static final double HOMING_VOLTAGE = -1;
   private static final double HOMING_CURRENT_THRESHOLD_AMPS = 10;
+
+  /**
+   * How long homing may push before giving up.
+   *
+   * 581 had no bound at all. The hood's full travel at -1 V takes well under a second, so a few
+   * seconds is generous and still far short of "forever": long enough that a stiff mechanism on a cold
+   * morning is not called a failure, short enough that nobody stands there wondering.
+   */
+  private static final double HOMING_TIMEOUT_S = 4.0;
   private static final double HOMING_END_POSITION_DEG = ANGLE_FROM_HORIZONTAL_DEG; // 11
 
   // Two reduction stages, 8:62 then 10:154 = 119.35:1 exactly. Becomes the Talon's
@@ -90,6 +101,8 @@ public class Hood {
   private final NeutralOut neutralRequest = new NeutralOut();
 
   private State state = State.UNHOMED;
+  private double homingStartedAt = 0;
+  private boolean homingFailed = false;
   private double goalDeg = UNHOMED_GOAL_SENTINEL;
 
   /** Builds the hood on TalonFX {@link Constants.Mechanisms#HOOD} (the mechanism bus). */
@@ -99,7 +112,7 @@ public class Hood {
             RotationalMechanism.Config.builder()
                 .name("Hood")
                 .motor(Constants.Mechanisms.HOOD)
-                .canBus(Constants.MECHANISM_BUS)
+                .canBus(Constants.SHOOTER_BUS)
                 .inverted(true) // 581: InvertedValue.Clockwise_Positive
                 .brakeMode(false) // 581: NeutralModeValue.Coast
                 .gearRatio(GEAR_RATIO)
@@ -144,9 +157,17 @@ public class Hood {
    * homed restarts homing (581's homingRequest() is unguarded from any state). In simulation the
    * drive-to-stop phase is skipped and the encoder is seeded immediately, as in 581.
    *
-   * <p>// 581 defect, kept deliberately: there is no timeout and no failure state — if the current
-   * spike never arrives, the hood pushes into the stop at -1 V forever (bounded only by the 40 A
-   * stator limit and the ±10 V clamp). 581's source carries "// TODO: Update Homing numbers".
+   * <p>581's version had no timeout and no failure state: if the current spike never arrived the hood
+   * pushed into the stop at -1 V indefinitely, bounded only by the 40 A stator limit, with nothing
+   * anywhere saying so. Its source carries "// TODO: Update Homing numbers". A homing that silently
+   * never completes is the worst shape of failure available here, because the hood has no absolute
+   * encoder: every angle afterwards is measured from a zero that was never established, and the only
+   * symptom is shots that miss by a constant.
+   *
+   * <p>So there is a timeout now. It does not force a zero — seeding one from a home that did not reach
+   * the stop would be inventing a measurement — it stops pushing, stays unhomed, and raises an error
+   * alert. {@code hasHomed()} keeps refusing position commands, which is the existing and correct
+   * behaviour for an unhomed mechanism.
    */
   public void home() {
     if (RobotBase.isSimulation()) {
@@ -157,12 +178,43 @@ public class Hood {
       // poll happens next loop, matching 581's collectInputs -> getNextState ordering.
       state = State.HOMING;
       goalDeg = UNHOMED_GOAL_SENTINEL;
+      homingStartedAt = Timer.getTimestamp();
+      homingFailed = false;
       talon.setControl(homingVoltsRequest.withOutput(HOMING_VOLTAGE));
     } else if (mech.getCurrent() >= HOMING_CURRENT_THRESHOLD_AMPS) {
       // Poll (581 getNextState(HOMING)): spike seen — we are on the hard stop.
       finishHoming();
+    } else if (Timer.getTimestamp() - homingStartedAt > HOMING_TIMEOUT_S) {
+      failHoming();
     }
     logTelemetry();
+  }
+
+  /**
+   * Give up on a home that never reached the stop.
+   *
+   * <p>Deliberately does not seed the encoder. A hood whose zero is guessed reads plausible and aims
+   * wrong for the rest of the match; a hood that refuses to move is obvious in the pit, which is where
+   * this wants to be discovered.
+   */
+  private void failHoming() {
+    talon.setControl(new NeutralOut());
+    state = State.UNHOMED;
+    homingFailed = true;
+    goalDeg = UNHOMED_GOAL_SENTINEL;
+    AlertManager.getInstance()
+        .error(
+            "Hood",
+            String.format(
+                "homing gave up after %.1f s without reaching %.0f A - the hood is UNHOMED and will "
+                    + "refuse angles. Check for an obstruction, a slipping belt, or a spike threshold "
+                    + "the mechanism cannot reach.",
+                HOMING_TIMEOUT_S, HOMING_CURRENT_THRESHOLD_AMPS));
+  }
+
+  /** Whether the last homing attempt timed out rather than finding the stop. */
+  public boolean homingFailed() {
+    return homingFailed;
   }
 
   /** Seeds the encoder at the hard stop and transitions to IDLE (581 HOMING -> IDLE exit). */

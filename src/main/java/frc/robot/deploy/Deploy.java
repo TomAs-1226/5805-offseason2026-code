@@ -1,6 +1,7 @@
 package frc.robot.deploy;
 
 import com.ctre.phoenix6.configs.CurrentLimitsConfigs;
+import frc.robot.config.FeatureFlags;
 import com.ctre.phoenix6.configs.FeedbackConfigs;
 import com.ctre.phoenix6.configs.MotionMagicConfigs;
 import com.ctre.phoenix6.configs.MotorOutputConfigs;
@@ -154,13 +155,13 @@ public class Deploy {
     // Phoenix's DifferentialMechanism builds these two Talons itself, so Catalyst's motor wrapper -
     // which claims its own ids - never sees them. Claimed here, before they exist, so a clash with
     // any other device's id is a boot-time CANConflictException naming both.
-    CANRegistry.register("DeployLeader", Constants.Mechanisms.DEPLOY_LEADER, Constants.MECHANISM_BUS, "TalonFX (Kraken X60)");
-    CANRegistry.register("DeployFollower", Constants.Mechanisms.DEPLOY_FOLLOWER, Constants.MECHANISM_BUS, "TalonFX (Kraken X60)");
+    CANRegistry.register("DeployLeader", Constants.Mechanisms.DEPLOY_LEADER, Constants.EXTENDER_BUS, "TalonFX (Kraken X60)");
+    CANRegistry.register("DeployFollower", Constants.Mechanisms.DEPLOY_FOLLOWER, Constants.EXTENDER_BUS, "TalonFX (Kraken X60)");
     DifferentialMechanism<TalonFX> differentialMechanism =
         new DifferentialMechanism<>(
             TalonFX::new,
             new DifferentialMotorConstants<TalonFXConfiguration>()
-                .withCANBusName(Constants.phoenixBus(Constants.MECHANISM_BUS).getName())
+                .withCANBusName(Constants.phoenixBus(Constants.EXTENDER_BUS).getName())
                 .withLeaderId(Constants.Mechanisms.DEPLOY_LEADER)
                 .withFollowerId(Constants.Mechanisms.DEPLOY_FOLLOWER)
                 .withAlignment(MotorAlignmentValue.Opposed)
@@ -182,15 +183,21 @@ public class Deploy {
 
   /**
    * Begin the current-homing sequence. The mechanism drives into a hardstop until both motors spike,
-   * then seeds its encoder and reports {@link #hasHomed()}. Homing always finishes at full extension.
+   * then seeds its encoder and reports {@link #hasHomed()}.
+   *
+   * <p>Inward in autonomous, outward otherwise — gated on {@link FeatureFlags#HOME_DEPLOY_INWARD_IN_AUTO}.
+   *
+   * <p>581's original had no {@code else} between the two requests, and since a homing request is a
+   * plain field assignment the second always won: it homed OUTWARD in every phase and the inward
+   * branch never ran once. That was ported verbatim and left alone, which means every autonomous this
+   * robot has run has driven the deploy to full extension at the start of the match. Turning the flag
+   * off restores exactly that, byte for byte, because it is the behaviour that has actually been
+   * tested.
    */
   public void home() {
-    // 581 defect, kept deliberately: there is no else/return between these two lines, so in
-    // autonomous the HOME_INWARD request is immediately overwritten by HOME_OUTWARD on the very next
-    // line — home() always ends up homing OUTWARD regardless of match phase. The evident intent was
-    // "home inward in auto, outward in teleop". (team581 Deploy.homingRequest)
-    if (RobotState.isAutonomous()) {
+    if (RobotState.isAutonomous() && FeatureFlags.HOME_DEPLOY_INWARD_IN_AUTO.getAsBoolean()) {
       mechanism.requestHomeInward();
+      return;
     }
     mechanism.requestHomeOutward();
   }

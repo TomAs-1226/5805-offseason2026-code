@@ -508,10 +508,34 @@ public class HopperManager {
   }
 
   /**
-   * 581 {@code isShooting()}. 581 defect, kept deliberately: the early return yields {@code true}
-   * when we are NOT in a shooting state, which reads inverted — but callers depend on it, so it is
-   * preserved verbatim. Only inside a real shooting state does it fall through to the strict check.
+   * <b>Not "is the hopper shooting".</b> True when a shot is <em>not yet finished</em> — which
+   * includes not having started.
+   *
+   * <p>The name came from 581 and is wrong, and an audit of this file called the early return a defect
+   * on the strength of it. It is not: trace the one real caller and the behaviour is exactly right.
+   * {@code Numbers.aimedShot} exits on {@code t >= min && !isShooting()}, and it needs three things —
+   * keep aiming before {@code RobotManager} reaches a shooting state, keep aiming while the ball is
+   * still in the tower, stop once it has gone. Returning {@code true} outside a shooting state is what
+   * delivers the first of those. "Fixing" the inversion would make the command exit at
+   * {@code minSeconds} on a shot that had not started yet, cutting it off.
+   *
+   * <p>So the logic is unchanged and only the name is honest now. {@link #isShooting()} is kept as a
+   * deprecated alias because it is the name in 581's code and in the comments that cite it.
+   *
+   * @return false only when a shot has started and the tower has cleared
    */
+  public boolean isShotUnfinished() {
+    return isShooting();
+  }
+
+  /**
+   * 581 {@code isShooting()}, kept verbatim. Prefer {@link #isShotUnfinished()}, whose name says what
+   * this actually returns: this one reads as the opposite of its behaviour, which is how it came to be
+   * reported as a bug.
+   *
+   * @deprecated the behaviour is correct and the name is not; call {@link #isShotUnfinished()}.
+   */
+  @Deprecated
   public boolean isShooting() {
     if (state != HopperManagerState.SCORE
         && state != HopperManagerState.SCORE_AND_INTAKE

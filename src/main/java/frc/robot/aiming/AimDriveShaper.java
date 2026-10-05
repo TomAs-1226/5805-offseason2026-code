@@ -203,10 +203,24 @@ public final class AimDriveShaper {
         if (config.governor && speed > 1e-6) {
             double dx = tx - x;
             double dy = ty - y;
-            double d = Math.max(Math.hypot(dx, dy), NEAR_FLOOR_M);
-            // The velocity across the line to the target, and along it, per unit of speed.
-            double across = Math.abs(dy * vx - dx * vy) / Math.hypot(dx, dy) / speed;
-            double along = Math.abs(dx * vx + dy * vy) / Math.hypot(dx, dy) / speed;
+            double raw = Math.hypot(dx, dy);
+            double d = Math.max(raw, NEAR_FLOOR_M);
+            // On top of the target there is no direction to it, so there is no "across" to measure and no cap to
+            // compute. Left to the arithmetic below, `raw` of 0 makes `across` and `along` 0/0 = NaN, every
+            // comparison against them false, and the governor silently does nothing — which is the wrong way to
+            // fail: on top of the target is exactly where the bearing swings fastest and the cap should be hardest.
+            // It takes a pose sitting on the hub centre to reach, so this is a guard and not a hot path.
+            if (raw < 1e-6) {
+                // Nothing this loop can be trusted; hold the cap where it is rather than inventing one.
+                capTarget = cap;
+                return new double[] {vx, vy};
+            }
+            // The velocity across the line to the target, and along it, per unit of speed. Normalised by the TRUE
+            // distance, not the floored one: these are sines of the angle between velocity and the target line, so
+            // flooring the denominator here would report the wrong angle. `d` is floored because it is used as a
+            // distance below, in swingPerMps.
+            double across = Math.abs(dy * vx - dx * vy) / raw / speed;
+            double along = Math.abs(dx * vx + dy * vy) / raw / speed;
             double keep = 1.0 - config.turnReserve;
             double swingPerMps = across / d;
             if (swingPerMps > 1e-9) {

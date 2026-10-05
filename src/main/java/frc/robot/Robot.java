@@ -1,5 +1,9 @@
 package frc.robot;
 
+import frc.lib.catalyst.fieldlab.FieldLabOpMode;
+import frc.lib.catalyst.logging.CatalystLog;
+import frc.lib.catalyst.fieldlab.TestCampaign;
+import frc.robot.fieldlab.NumbersCampaigns;
 import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
 import frc.lib.catalyst.sysid.SysIdRoutine;
@@ -8,6 +12,7 @@ import frc.robot.autos.AutoRoutines;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
 import org.wpilib.driverstation.DriverStation;
+import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.framework.OpModeRobot;
 import org.wpilib.system.DataLogManager;
 import org.wpilib.opmode.Autonomous;
@@ -238,6 +243,97 @@ public class Robot extends OpModeRobot {
   public static class HomeDeploy extends BringUp {
     public HomeDeploy() {
       super(ROBOT::homeDeploy, false, false);
+    }
+  }
+
+  // ==========================================================================================
+  // Field Lab - the planned measurement campaign, for the afternoon we get a real field.
+  //
+  // A campaign banks each procedure as it finishes, so DISABLE PAUSES IT and enabling resumes from
+  // the next unfinished procedure. That is the battery-swap workflow, not a workaround for it.
+  // The current prompt is on /Catalyst/FieldLab/Prompt; answer it by changing
+  // /Catalyst/Tuning/FieldLab/Value and then /Catalyst/Tuning/FieldLab/Advance from Console or the
+  // tablet. Pull the .wpilog afterwards and run the library's tools/fieldlab.py over it.
+  // ==========================================================================================
+
+  /**
+   * A Field Lab campaign, with the managers paused for its duration.
+   *
+   * <p>Pausing them is not optional, and leaving it out was a real bug: the managers write every
+   * mechanism on every tick, so the shot map's hood and flywheel setpoints were overwritten the same
+   * loop they were set and the sweep would have measured nothing. Worse quietly — 581's managers
+   * warm-idle the shooter whenever the robot is enabled, so a campaign would have run its whole
+   * session with the flywheel spinning at 750 RPM that nobody asked for.
+   *
+   * <p>The drivetrain is NOT held: a campaign drives. That is the one difference from the bring-up
+   * modes, most of which want it still.
+   *
+   * <p>The shooter survives the pause because its setpoint is applied by a default command that
+   * re-reads {@code targetRps} every loop from the scheduler, which an op mode runs, rather than from
+   * the managers' loop. The hood survives it because {@code setAngleDeg} commands the Talon directly.
+   * Both were checked; neither is an assumption.
+   */
+  abstract static class FieldLab extends FieldLabOpMode {
+    FieldLab(TestCampaign campaign) {
+      super(campaign);
+    }
+
+    private boolean started;
+
+    @Override
+    protected void onStart() {
+      // A campaign drives, so it answers to the drive guard like every other mode that does.
+      // CALIBRATE, not DRIVE: a campaign exists to measure the calibration values, so it must be
+      // allowed to run while those are still placeholders — but NOT while the CAN wiring or the wheel
+      // zeros are unconfirmed, because then "the drive motor" may be a steer motor and the offsets are
+      // wrong. That is exactly the distinction DriveGuard.Use.CALIBRATE draws.
+      //
+      // Without this the campaign scheduled itself and drove regardless, which is the one thing the
+      // guard exists to prevent and the reason it is checked before the managers are touched.
+      DriveGuard.Verdict v = ROBOT.guard(DriveGuard.Use.CALIBRATE);
+      if (!v.allowed()) {
+        String text = "[Numbers] Field Lab refused. " + v.message();
+        DriverStationErrors.reportError(text, false);
+        System.out.println(text);
+        CatalystLog.log("FieldLab/Refused", v.message());
+        return;
+      }
+      started = true;
+      ROBOT.enterBringUp(true, false);
+      super.onStart();
+    }
+
+    @Override
+    protected void onEnd() {
+      // Only give back what was taken. A refused campaign never paused the managers, and calling
+      // exitBringUp() anyway would un-pause managers that something else may have paused.
+      if (!started) {
+        return;
+      }
+      started = false;
+      // finally, as the bring-up modes do: a campaign that threw on its way out must still give the
+      // managers back, or the robot is left with every mechanism neutral and no way to drive it.
+      try {
+        super.onEnd();
+      } finally {
+        ROBOT.exitBringUp();
+      }
+    }
+  }
+
+  @Utility(name = "Field day (full)", group = "Field Lab",
+           description = "Wheel radius, slip current, feedforward, drift, shot map, aim, soak. ~90 min, resumable")
+  public static class FieldDay extends FieldLab {
+    public FieldDay() {
+      super(NumbersCampaigns.fieldDay(ROBOT));
+    }
+  }
+
+  @Utility(name = "Field day (drivetrain only)", group = "Field Lab",
+           description = "The three calibrations and odometry drift. ~25 min - run this if field time is short")
+  public static class FieldDayDrivetrain extends FieldLab {
+    public FieldDayDrivetrain() {
+      super(NumbersCampaigns.drivetrainOnly(ROBOT));
     }
   }
 
