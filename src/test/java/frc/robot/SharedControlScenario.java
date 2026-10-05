@@ -51,6 +51,26 @@ final class SharedControlScenario {
     return Math.abs(Math.IEEEremainder(aDeg - bDeg, 360.0));
   }
 
+  /**
+   * Runs the loops and returns how far the robot turned over them, in degrees, counter-clockwise
+   * positive: the heading's change, added up loop by loop. Whether a stick turned the robot is asked
+   * of this and never of the heading at the end: these loops run in real time, about 60 ms each when
+   * measured, a full turn stick with a full drive stick turns the robot about 280 degrees a second,
+   * and 22 loops of that came out within 15 degrees of one whole turn often enough to fail the test
+   * that read the heading.
+   */
+  private static double turnedDeg(Numbers robot, int loops) throws InterruptedException {
+    double turned = 0.0;
+    double last = headingDeg(robot);
+    for (int i = 0; i < loops; i++) {
+      run(robot, 1);
+      double heading = headingDeg(robot);
+      turned += Math.IEEEremainder(heading - last, 360.0);
+      last = heading;
+    }
+    return turned;
+  }
+
   static void run(AllianceStationID station) throws Exception {
     boolean red = station == AllianceStationID.RED_1;
     assert HAL.initialize(500, 0);
@@ -110,9 +130,9 @@ final class SharedControlScenario {
     sticks(Constants.Controllers.DRIVER, 0, -1.0, 1.0);
     run(robot, 2);
     assertEquals("DRIVER", nt("Shared/HeadingOwner"));
-    run(robot, 25);
-    double turned = headingDeg(robot);
-    assertTrue(apart(turned, 30.0) > 20.0, "the driver turned the robot: " + turned);
+    double turned = turnedDeg(robot, 25);
+    System.out.printf("[shared] the turn stick turned the robot %.0f deg, to heading %.1f%n", turned, headingDeg(robot));
+    assertTrue(turned < -20.0, "stick right turned the robot clockwise: " + turned);
     sticks(Constants.Controllers.DRIVER, 0, -1.0, 0);
     run(robot, 60);
     assertEquals("HOLD", nt("Shared/HeadingOwner"), "rested and settled: the hold is back");
@@ -191,8 +211,10 @@ final class SharedControlScenario {
     sticks(Constants.Controllers.DRIVER, -1.0, 0, 1.0);
     run(robot, 2);
     assertEquals("DRIVER", nt("Shared/HeadingOwner"));
-    run(robot, 20);
-    assertTrue(apart(headingDeg(robot), leftDeg) > 15.0, "the driver turned it away");
+    double turnedAway = turnedDeg(robot, 20);
+    System.out.printf("[shared] intake and face: the turn stick turned it %.0f deg, to heading %.1f%n",
+        turnedAway, headingDeg(robot));
+    assertTrue(turnedAway < -15.0, "the driver turned it away, clockwise: " + turnedAway);
     sticks(Constants.Controllers.DRIVER, -1.0, 0, 0);
     run(robot, 90);
     assertEquals("FACE", nt("Shared/HeadingOwner"));
