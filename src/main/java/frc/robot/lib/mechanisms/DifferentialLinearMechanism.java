@@ -2,11 +2,15 @@ package frc.robot.lib.mechanisms;
 
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.StatusSignal;
+import com.ctre.phoenix6.configs.FeedbackConfigs;
+import com.ctre.phoenix6.configs.MotorOutputConfigs;
+import com.ctre.phoenix6.configs.SoftwareLimitSwitchConfigs;
 import com.ctre.phoenix6.controls.MotionMagicTorqueCurrentFOC;
 import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.mechanisms.DifferentialMechanism;
+import com.ctre.phoenix6.signals.NeutralModeValue;
 import org.wpilib.math.util.MathUtil;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.Current;
@@ -296,6 +300,93 @@ public class DifferentialLinearMechanism {
   public void requestHomeOutward() {
     homingState = HomingState.HOMING_OUTWARD;
     beginHoming();
+  }
+
+  // --- A zero without a drive, and the limits that go with it ---
+
+  /**
+   * Take {@code inches} as where the mechanism is now: both encoders are set to it and positions are
+   * accepted from here. No motor moves. For a mechanism whose position is known some other way than by
+   * driving into a stop - it is resting on one, or a person has just measured it.
+   */
+  public void seed(double inches) {
+    differentialMechanism.setPosition(inches);
+    leaderPosition = inches;
+    followerPosition = inches;
+    averagePosition = inches;
+    homingState = HomingState.HOMED;
+    homingFailed = false;
+  }
+
+  /**
+   * Set both encoders to {@code inches} without taking it as a zero: positions are still refused.
+   * For putting a count on a motor controller that has just powered up, before anything is asked.
+   */
+  public void preset(double inches) {
+    differentialMechanism.setPosition(inches);
+    leaderPosition = inches;
+    followerPosition = inches;
+    averagePosition = inches;
+  }
+
+  /**
+   * Whether both motor controllers have answered with a position. Before they have, a reading of
+   * zero is not a count of zero: it is no reading.
+   */
+  public boolean encodersReporting() {
+    return leaderPositionSignal.getStatus().isOK() && followerPositionSignal.getStatus().isOK();
+  }
+
+  /** Take the encoders' own count as the position: it survived whatever restarted the robot code. */
+  public void trustCount() {
+    homingState = HomingState.HOMED;
+    homingFailed = false;
+  }
+
+  /** Back to having no zero: neutral, and every position refused until one is established again. */
+  public void unhome() {
+    homingState = HomingState.UNHOMED;
+    differentialMechanism.setNeutralOut();
+  }
+
+  /**
+   * Limits each motor controller enforces by itself, in inches: no output below {@code reverse} in
+   * the retracting direction, none above {@code forward} in the extending one, whatever is commanded.
+   * The clamp in this class stops a wrong number; this stops a wrong program.
+   */
+  public void setSoftLimits(double reverse, double forward) {
+    SoftwareLimitSwitchConfigs limits = new SoftwareLimitSwitchConfigs()
+        .withReverseSoftLimitEnable(true).withReverseSoftLimitThreshold(reverse)
+        .withForwardSoftLimitEnable(true).withForwardSoftLimitThreshold(forward);
+    leaderMotor.getConfigurator().apply(limits);
+    followerMotor.getConfigurator().apply(limits);
+  }
+
+  /**
+   * Both motors coast (free to move by hand) or go back to braking. The rest of each motor's output
+   * configuration - its direction above all - is read back and kept.
+   */
+  public void setCoast(boolean coast) {
+    NeutralModeValue mode = coast ? NeutralModeValue.Coast : NeutralModeValue.Brake;
+    for (TalonFX motor : new TalonFX[] {leaderMotor, followerMotor}) {
+      MotorOutputConfigs output = new MotorOutputConfigs();
+      motor.getConfigurator().refresh(output);
+      output.NeutralMode = mode;
+      motor.getConfigurator().apply(output);
+    }
+  }
+
+  /**
+   * Motor rotations per inch, on both motors. Everything else in the feedback configuration is read
+   * back and kept. The readings rescale at once, so seed the position straight after.
+   */
+  public void setSensorToMechanismRatio(double motorRotationsPerInch) {
+    for (TalonFX motor : new TalonFX[] {leaderMotor, followerMotor}) {
+      FeedbackConfigs feedback = new FeedbackConfigs();
+      motor.getConfigurator().refresh(feedback);
+      feedback.SensorToMechanismRatio = motorRotationsPerInch;
+      motor.getConfigurator().apply(feedback);
+    }
   }
 
   // --- Queries ---

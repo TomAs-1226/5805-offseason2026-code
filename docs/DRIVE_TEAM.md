@@ -28,6 +28,10 @@ Numbers has **one driver, one pad, and no operator.**
    If they do not arrive, shoot and intake are dead and the driver must pick two other buttons. The free
    ones are D-pad up, D-pad down, Menu and the stick clicks (avoid the clicks; drivers press them by
    accident).
+5. **Switch the robot on with the intake fully stowed and the hood fully down.** That is where it takes
+   its zero, with no motion. If it was switched on with either out of place, the pit puts them right and
+   runs Bring-up > Zero intake here and Zero hood here; until then the intake or hood may stall and hold
+   instead of moving.
 
 ## The pad
 
@@ -66,7 +70,7 @@ warm-up takes it again. Your turn stick still wins at once.
 |---|---|
 | Speed limit (100 / 70 / 45%) | The driver profile's speed cap, `/Catalyst/Numbers/Driver/SpeedCap` (0.2 to 1.0). Set it from the laptop or Catalyst Console, or change `DriverPreset` in code |
 | Assist level (OFF / LIGHT / FULL) | The driver profile's level. Every profile starts on LIGHT; to change it, change `DriverPreset` in code |
-| Homing the hood and the deploy | Automatic on the first enable of Drive or of an auto. The pit's Bring-up homing modes still exist |
+| Homing the hood and the deploy | Gone. Nothing drives into a stop. The zero is taken at power-on, so switch on with the intake stowed and the hood down. If that was not done, the pit runs Bring-up > Zero intake here and Zero hood here |
 | We won auto / we lost auto | Gone. When the field does not say who won auto, the robot shoots whenever shoot is held; the driver watches the hub |
 
 There is no second pad: the operator taking the drive and the operator's heading nudge are gone too.
@@ -184,6 +188,12 @@ still held), DEPLOY STOWED, FEED PATH BLOCKED, POSE LOST.
   sensor; two balls pressed together count as one, so it reads low). Resets when auto starts.
 - **`Numbers/Auto/PoseFrom`**: where an auto took its starting pose. VISION (vision's pose stood),
   START POSE (the routine's own), or NOTHING (with the reason).
+- **`Deploy/ZeroFrom`, `Hood/ZeroFrom`**: where the intake's and the hood's zero came from. ASSUMED
+  STOWED / ASSUMED DOWN is the normal answer at power-on; COUNT KEPT after a code restart; MARKED, MEASURED
+  or MEASURING come from the pit.
+- **`Deploy/StalledExtending`, `Hood/Stalled`** (and `StallsInARow` for each): true while the intake
+  or the hood has stopped pushing because it would not move. It tries again by itself, after 1 s, then
+  2, 4, up to 16 s. A stalled hood holds shots at HOOD.
 
 ## Pit switches and live settings
 

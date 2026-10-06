@@ -19,6 +19,7 @@ Where things are set:
 | CAN ids, buses, SmartIO port, cameras, chassis | `src/main/java/frc/robot/Constants.java` |
 | Ratios, wheel radius, slip current, inversions, gains | `src/main/java/frc/robot/TunerConstants.java` |
 | Wheel zeros (measured by the robot) | `/home/systemcore/numbers-setup.properties` on the Systemcore |
+| Intake and hood travel (measured by hand, step 10) | The same file: `Mechanisms.DEPLOY_TRAVEL_MOTOR_ROTATIONS` and `Mechanisms.HOOD_TRAVEL_DEG` |
 | Live settings: stick deadband and curve, rumble, the Find motor id | Catalyst Console's tunables, or any NetworkTables client, under `/Catalyst/Numbers/` |
 
 A placeholder is cleared by replacing its `wiring(...)`, `calibration(...)` or `placeholder(...)` call
@@ -196,19 +197,54 @@ the robot's log.
 1. **Directions**: Find motor (step 4) on each mechanism leader - intake 26, conveyor 24, feeder 40,
    hood 42 (move the hood to mid-travel by hand first), shooter 23 - and compare with what the verdict
    says positive should do. Restart the robot code after probing any follower.
-2. **Hood homing**: **Bring-up > Home hood**. The hood drives down into its retracted stop at -1 V
-   until the current passes 10 A, and calls that 11 deg. **Read:** `/Catalyst/Numbers/Setup/Homing`
-   says it homed; `/Catalyst/Hood/State` leaves UNHOMED. If it moved up, the hood's inversion is wrong
-   - stop and fix it before anything else.
-3. **Deploy homing**: **Bring-up > Home deploy**. Both deploy motors drive together into a stop until
-   both pass the current threshold. **Read:** `Setup/Homing`, `/Catalyst/Deploy/Homed`. If the two
-   sides move opposite ways (the carriage racks), disable at once: the leader/follower alignment or
-   the Deploy's motor configs are wrong.
+2. **Measure the travel, by hand, once.** Nothing drives into a stop any more, so the robot learns how
+   far the intake and the hood travel from a person moving them. The robot takes its zero at power-on,
+   so switch it on with the intake fully stowed and the hood fully down. Then:
+   - Robot **disabled**, intake stowed, hood down. Set `/Catalyst/Numbers/Setup/MeasureTravel` true
+     (Catalyst Console: Tunables, Bring-up). Both mechanisms go loose (coast).
+   - Slide the intake fully out and back in. Move the hood fully up and back down. Only the two
+     extremes count; order and repeats do not matter.
+   - Set `MeasureTravel` false.
+
+   **Read:** `/Catalyst/Numbers/Setup/Travel/Status`, and `Setup/Travel/Intake` and `Setup/Travel/Hood`
+   for each one. Each travel that looks like a full one is saved to `numbers-setup.properties` (the two
+   keys in the table at the top), used at once, and the zero is put exactly where the mechanism was left.
+   A travel that does not look full is refused with the reason and nothing is saved.
+   It refuses to run while the robot is enabled, and enabling the robot ends it.
+
+   This is also the direction check the old homing steps gave, for free. Started stowed and down, if the
+   count goes **down** as the intake comes out (or as the hood is raised), that motor's direction is
+   wrong: it says so and saves nothing. Fix the inversion and measure again. If the intake's two sides
+   did not count alike it also says so and saves nothing. Redo the measurement whenever a rack, a stop
+   or a hood part is changed.
+3. **Until it is measured, and when the zero is wrong.**
+   - The intake **will not move at all** until its travel has been measured: an error alert says so, the
+     pre-drive System check has a line "Intake travel measured", and `/Catalyst/Deploy/Calibrated`
+     reads false. The hood, unmeasured, runs 581's range (11 to 45 deg); measured, its top is this
+     robot's own top less a degree, never above 45.
+   - Once measured, the code's lengths (5.0 in stowed to 11.8 in out, 581's numbers) are laid over the
+     measured travel, a margin inside each physical end, and each motor controller is given soft limits
+     it enforces itself.
+   - **Read** where each zero came from: `/Catalyst/Deploy/ZeroFrom` and `/Catalyst/Hood/ZeroFrom`
+     say ASSUMED STOWED / ASSUMED DOWN (taken at power-on), COUNT KEPT (the motor controller kept its
+     power through a code restart), MARKED STOWED / MARKED DOWN, MEASURED or MEASURING.
+   - If the robot was switched on with the intake out or the hood up, the zero is wrong. It will stall
+     instead of breaking. Put the intake fully stowed and the hood fully down, then run **Bring-up >
+     Zero intake here** or **Bring-up > Zero hood here**. They drive nothing into a stop, but after
+     **Zero intake here** the intake extends as soon as the hopper asks: hands clear. They say what they
+     did on `/Catalyst/Numbers/Setup/Homing`.
+   - **Stall cut-out.** A motor that pushes and does not move for a quarter of a second stops pushing
+     and holds, then tries again after 1 s, then 2, 4, up to 16 s; a move that arrives resets it. On the
+     intake this applies to extending only (retracting squeezes fuel on purpose). **Read:**
+     `/Catalyst/Deploy/StalledExtending` and `Deploy/StallsInARow`, `/Catalyst/Hood/Stalled` and
+     `Hood/StallsInARow`. A stalled hood is not "at goal", so shots wait on HOOD.
 4. **Sensors**: the tower sensor (`/Catalyst/HopperManager/TowerSensorDebounced` follows fuel at the
    tower) and the hopper CANrange (`/Catalyst/HopperManager/IsFull` when full; the threshold is a
    TODO in `Numbers`).
 
-Every first enable of the Drive mode or an auto homes both anyway. There is no homing button on the pad.
+Nothing homes on the first enable, and nothing drives into a stop. The zero is taken at power-on, with no
+motion, from where the intake and the hood are then (steps 2 and 3 above), and a mechanism moved by hand
+while the robot is disabled is followed. There is no homing button on the pad.
 
 ## 11. Current limits
 

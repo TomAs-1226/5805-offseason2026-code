@@ -230,16 +230,16 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  @Utility(name = "Home hood", group = "Bring-up",
-           description = "Drives the hood into its stop by current; says if it homed")
+  @Utility(name = "Zero hood here", group = "Bring-up",
+           description = "The hood is fully down now: put its zero here. Drives nothing")
   public static class HomeHood extends BringUp {
     public HomeHood() {
       super(ROBOT::homeHood, false, false);
     }
   }
 
-  @Utility(name = "Home deploy", group = "Bring-up",
-           description = "Both deploy motors together into a stop by current")
+  @Utility(name = "Zero intake here", group = "Bring-up",
+           description = "Intake fully stowed now: zero here. It then extends - hands clear")
   public static class HomeDeploy extends BringUp {
     public HomeDeploy() {
       super(ROBOT::homeDeploy, false, false);

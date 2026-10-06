@@ -192,6 +192,21 @@ public final class Constants {
 
     public static final int HOOD = placeholder("Mechanisms.HOOD", 42);
 
+    /**
+     * The intake deploy's travel from one end to the other, in motor rotations (two rack teeth each),
+     * measured by hand with the motors off (TravelSetup, Setup/MeasureTravel). Until it has been, the
+     * deploy refuses to move: its limits are laid over this number.
+     */
+    public static final double DEPLOY_TRAVEL_MOTOR_ROTATIONS = stored(Kind.OTHER,
+        "Mechanisms.DEPLOY_TRAVEL_MOTOR_ROTATIONS", frc.robot.deploy.Deploy.NOMINAL_TRAVEL_MOTOR_ROTATIONS);
+
+    /**
+     * The hood's travel above its bottom stop, degrees, measured the same way. Until it has been the
+     * hood runs 581's range, which is the range it was built to.
+     */
+    public static final double HOOD_TRAVEL_DEG = stored(Kind.OTHER,
+        "Mechanisms.HOOD_TRAVEL_DEG", frc.robot.hood.Hood.NOMINAL_TRAVEL_DEG);
+
     // Shooter: four motors, but only TOP_RIGHT is ever commanded - the other three are Phoenix
     // Followers of it. 581's source comments claim top-left leads; it does not.
     public static final int SHOOTER_BOTTOM_LEFT = placeholder("Mechanisms.SHOOTER_BOTTOM_LEFT", 20);

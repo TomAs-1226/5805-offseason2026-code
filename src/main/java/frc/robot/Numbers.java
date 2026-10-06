@@ -250,6 +250,8 @@ public final class Numbers {
   public final SystemCheck checks;
   /** Wheel zeroing, the module map and ratio checks, and coast-while-disabled. */
   final WheelSetup setup;
+  /** The intake's and the hood's travel, measured by hand with the robot disabled. */
+  final TravelSetup travelSetup;
   /** The Find motor mode. */
   final MotorFinder finder;
   public final SysIdRoutine driveSysId;
@@ -366,9 +368,12 @@ public final class Numbers {
     intake = new Intake();
     conveyor = new Conveyor();
     feeder = new Feeder();
-    hood = new Hood();
+    hood = new Hood(Constants.Mechanisms.HOOD_TRAVEL_DEG, !Constants.isPlaceholder(TravelSetup.HOOD_KEY));
     shooter = new Shooter();
-    deploy = new Deploy();
+    // Simulation has no rack to break and nobody to measure one: it runs 581's travel as measured.
+    deploy = new Deploy(Constants.Mechanisms.DEPLOY_TRAVEL_MOTOR_ROTATIONS,
+        RobotBase.isSimulation() || !Constants.isPlaceholder(TravelSetup.DEPLOY_KEY));
+    travelSetup = new TravelSetup(deploy, hood);
     // Phoenix builds the deploy's two Talons, so Catalyst's roster never hears of them; Console's
     // header strip counts motors from it.
     var deployMotors = deploy.getMechanism().getDifferentialMechanism();
@@ -566,6 +571,7 @@ public final class Numbers {
       startCheck.update();
     }
     setup.periodic();
+    travelSetup.periodic();
     feeds.update();
     refreshGuard();
     CatalystLog.log("Numbers/Speed", drive.getCurrentSpeed());
@@ -672,9 +678,9 @@ public final class Numbers {
   }
 
   /**
-   * Arms both homing sequences. Both mechanisms refuse position requests until homed (no absolute
-   * encoders - they find zero on a hard stop by current spike), so this must happen before anything
-   * asks them to move.
+   * Has the hood and the deploy take their zero. Neither has an absolute encoder, and both refuse to
+   * move without a zero. Neither drives into a stop to find one: the robot is switched on with the
+   * hood down and the intake stowed, and that is where they are (Hood.home, Deploy.home).
    */
   public void armHoming() {
     robotManager.homeShooterHoodRequest();
@@ -1455,18 +1461,21 @@ public final class Numbers {
     });
   }
 
-  /** Home the hood alone: into its retracted stop by current spike, as every first enable does. */
+  /**
+   * Zero the hood here: a person's word that it is fully down on its stop right now. For after it has
+   * been moved with the robot off, or after it stalled. Nothing is driven into the stop to check.
+   */
   CatalystCommand homeHood() {
-    return homing("Home hood", robotManager::homeShooterHoodRequest, hood::hasHomed,
-        "the hood homed on its retracted stop (11 deg)",
-        "the hood did not home in 5 s: check it moved DOWN toward its stop at -1 V, and the 10 A threshold");
+    return homing("Zero hood here", hood::markDownHere, hood::hasHomed,
+        "the hood's zero is here: fully down, 11 deg",
+        "the hood took no zero: is its travel being measured (Setup/MeasureTravel)?");
   }
 
-  /** Home the deploy alone: both motors together, into a stop by current spike (581's outer stop). */
+  /** Zero the intake here: a person's word that it is fully stowed right now. */
   CatalystCommand homeDeploy() {
-    return homing("Home deploy", hopperManager::homeDeployRequest, deploy::hasHomed,
-        "the deploy homed on its outer stop (11.9 in), both sides together",
-        "the deploy did not home in 5 s: check both sides moved OUT together, and the 35 A threshold");
+    return homing("Zero intake here", deploy::markStowedHere, deploy::hasHomed,
+        "the intake's zero is here: fully stowed. It extends as soon as the hopper asks",
+        "the intake took no zero: is its travel being measured (Setup/MeasureTravel)?");
   }
 
   private CatalystCommand homing(String name, Runnable arm, BooleanSupplier homed, String ok, String failed) {

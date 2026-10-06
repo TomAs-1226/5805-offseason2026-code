@@ -53,6 +53,8 @@ final class NumbersChecks {
     var deploy = robot.deploy.getMechanism().getDifferentialMechanism();
     b.check("Deploy motors on bus", () -> deploy.getLeader().isConnected() && deploy.getFollower().isConnected());
     b.check("Hopper CANrange on bus", robot::hopperSensorConnected);
+    // The intake does not move until its travel has been measured by hand (Setup/MeasureTravel).
+    b.check("Intake travel measured", robot.deploy::isCalibrated);
     b.check("Battery above 12.0 V", () -> RobotController.getBatteryVoltage() > 12.0);
     for (CameraSource camera : robot.vision.getCameras()) {
       b.check(camera.getName() + " on NetworkTables", camera::isConnected);

@@ -368,3 +368,44 @@ Two drive-team decisions, both answering questions the hold-to-shoot work had le
   the pad that runs with no button down.
 
 In simulation only.
+
+## 2026-10-05: the intake and the hood never drive into a stop
+
+Thomas, 2026-10-05. The intake extension is a Kraken with a 10-tooth pinion on a 50-tooth gear, and on that
+shaft a 10-tooth pinion on a 57-tooth rack: two rack teeth per motor turn, two motors, one per side.
+Printed (PLA) stops keep it off the ends of the rack, and driving it past either end breaks it. The hood is
+the same kind of mechanism. Before this, 581's homing ran both into a stop: the first enable drove the
+intake outward at 4 V until both motors drew 35 A against the outer stop, and the hood down at -1 V until
+10 A. Team 5805's 2026 robot (Leviticus) ran its hood and its intake pivot without ever homing at
+power-on, and this is that scheme.
+
+- **The zero is taken at power-on.** The robot is switched on with the intake fully stowed and the hood
+  fully down. A motor controller that has just powered up is given that position. One that kept its power
+  through a restart of the robot code keeps its count (`TravelGuard.bootZero`), so a code restart mid-match
+  with the intake out does not lose where it is. It is done at start-up and not at the first enable, so
+  that a mechanism moved by hand while the robot is disabled is followed, and not mistaken for a kept
+  count.
+- **The travel is measured by hand, once.** `Setup/MeasureTravel`: robot disabled, motors off, a person
+  slides the intake and the hood end to end. The result is stored in `numbers-setup.properties`
+  (`Mechanisms.DEPLOY_TRAVEL_MOTOR_ROTATIONS`, `Mechanisms.HOOD_TRAVEL_DEG`). Started stowed and down, the
+  way the count runs also checks the motor direction, and a wrong direction or two intake sides that do not
+  count alike saves nothing. The intake will not move until it has been measured; the hood, unmeasured,
+  runs 581's 11 to 45 degrees.
+- **The limits are enforced by the motor controllers.** The code's lengths (5.0 in stowed to 11.8 in out)
+  are laid over the measured travel, and each controller is given soft limits it enforces by itself.
+- **A stall cuts the push, and then retries with a doubling wait.** A motor that pushes and does not move
+  for 0.25 s stops pushing and holds, then tries again after 1 s, then 2, 4, up to 16 s; a move that
+  arrives resets it. On the intake it applies to extending only, because retracting squeezes fuel on
+  purpose. It does not latch: a latch would let one wedged ball cost the mechanism for the match. It does
+  not retry at once either: an immediate retry would hammer a stop that is not where the numbers say.
+- **What was removed.** 581's current-spike homing for both mechanisms, and the `HomeDeployInwardInAuto`
+  feature flag (it chose which way the deploy homed in auto, and nothing homes now). The Bring-up modes
+  "Home hood" and "Home deploy" became "Zero hood here" and "Zero intake here": a person's word that the
+  mechanism is stowed or down right now, for when the robot was switched on out of place.
+- **Unmeasured / unverified.**
+  - None of it has run on the robot. It passes in simulation only.
+  - The stall cut-out cannot be exercised in simulation at all: simulated motors draw no current.
+  - The soft-limit directions are a first guess, to check on the robot.
+  - The stall thresholds are first guesses, to check on the robot: intake 15 A, 0.5 in/s, 0.25 s; hood
+    15 A, 2 deg/s, 0.25 s.
+  - The hood's travel check assumes 581's 119.35:1 gearing.

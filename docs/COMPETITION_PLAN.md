@@ -196,8 +196,9 @@ robot into the repo first**, so a re-image or a new Systemcore doesn't lose them
   which is what we want. Delete the TODO rather than "fix" it.
 - `HopperManager` `INTAKE_FILL_DELAY_SECONDS` (0.5 s) is a guess at 581's debounce. It only matters if
   the CANrange is off.
-- The hood homing numbers are 581's own "TODO: Update Homing numbers". Watch the first homing on the
-  robot.
+- The hood and the intake no longer home by driving into a stop (2026-10-05, `NOTES.md`): they take
+  their zero at power-on, stowed and down. Their stall cut-out thresholds are first guesses to check
+  on the robot.
 
 ### A2.7 Physics Core scales the sticks (🟠, the X1 "shifting gears" lurch)
 `Numbers.periodic()` does `setSpeedMultiplier(constraints.speedScale() * capScale)`. On alpha.4,

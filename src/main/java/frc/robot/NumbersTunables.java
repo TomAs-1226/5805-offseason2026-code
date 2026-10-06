@@ -22,6 +22,8 @@ final class NumbersTunables {
   static final String DRIVER = "/Catalyst/Numbers/Driver/";
   static final String RUMBLE = "/Catalyst/Numbers/Rumble/";
   static final String SETUP = "/Catalyst/Numbers/Setup/";
+  /** Robot disabled: measure the intake's and the hood's travel by hand (TravelSetup). */
+  static final String MEASURE_TRAVEL = SETUP + "MeasureTravel";
 
   // ------------------------------------------------------------------ driver feel
   /** The translation sticks' deadband, through the DriverProfile. 581's 0.07 by default. */
@@ -125,6 +127,8 @@ final class NumbersTunables {
     String bringUp = "Bring-up";
     t.add(Tunable.number(FIND_MOTOR_ID, "Find motor: CAN id to run (applies when the mode starts)",
         bringUp, 0, 62, 1, null));
+    t.add(Tunable.toggle(MEASURE_TRAVEL, "Measure intake and hood travel by hand (robot disabled; "
+        + "on, move both end to end, off)", bringUp));
 
     String aim = "Aim";
     t.add(Tunable.toggle(AIM_TURNS, "The aim turns the robot while scoring or feeding", aim));
