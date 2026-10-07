@@ -155,11 +155,10 @@ public class TunerConstants {
   static final double KRAKEN_X60_FOC_FREE_RPM = 5800.0;
 
   /** Every 1 rotation of the azimuth results in kCoupleRatio drive motor turns. 54 / 10T. */
-  private static final double kCoupleRatio = Constants.calibration("TunerConstants.COUPLING_RATIO", 5.4);
+  private static final double kCoupleRatio = 5.4;
 
-  /** Drive motor turns per wheel turn. X1 set, 10T, as 581's Tuner X wrote it. */
-  private static final double kDriveGearRatio =
-      Constants.calibration("TunerConstants.DRIVE_GEAR_RATIO", 7.673684210526316);
+  /** Drive motor turns per wheel turn: 7.67, the X1 set with a 10T pinion. Given by the team, 2026-10-06. */
+  private static final double kDriveGearRatio = 7.673684210526316;
 
   /** Published for every X2 variant; the wheel setup measures it too, as a check. */
   private static final double kSteerGearRatio = 12.1;

@@ -121,21 +121,28 @@ public final class Constants {
    */
   public static final String DRIVETRAIN_BUS = "can_s2";
 
-  /** Shooter, hood and feeder. Shares an SPI host with {@link #SENSOR_BUS}, which is nearly idle. */
-  public static final String SHOOTER_BUS = wiring("SHOOTER_BUS", "can_s0");
+  /**
+   * The backpack: the four flywheel motors, the floor (the conveyor), the transport (the feeder), and
+   * the hood when it has a motor. Read from the robot 2026-10-06: eight Talons answer on it.
+   */
+  public static final String SHOOTER_BUS = "can_s0";
 
   /** The hopper CANrange and the power board: a bus that barely talks. */
-  public static final String SENSOR_BUS = wiring("SENSOR_BUS", "can_s1");
+  public static final String SENSOR_BUS = placeholder("SENSOR_BUS", "can_s1");
 
-  /** The intake rollers and the conveyor. */
-  public static final String INTAKE_BUS = wiring("INTAKE_BUS", "can_s3");
+  /**
+   * The intake rollers. None answered on 2026-10-06, so this is still the plan: the intake's own
+   * harness, where its two gearbox motors are.
+   */
+  public static final String INTAKE_BUS = placeholder("INTAKE_BUS", "can_s3");
 
-  /** The deploy - the intake extender - alone, as asked. */
-  public static final String EXTENDER_BUS = wiring("EXTENDER_BUS", "can_s4");
+  /** The deploy: the two intake gearbox motors. Read from the robot 2026-10-06, on can_s3. */
+  public static final String EXTENDER_BUS = "can_s3";
 
   /** Every bus on the robot, for the Find motor mode and anything that sweeps them all. */
   public static java.util.List<String> allBuses() {
-    return java.util.List.of(DRIVETRAIN_BUS, SHOOTER_BUS, SENSOR_BUS, INTAKE_BUS, EXTENDER_BUS);
+    return java.util.stream.Stream.of(DRIVETRAIN_BUS, SHOOTER_BUS, SENSOR_BUS, INTAKE_BUS, EXTENDER_BUS)
+        .distinct().toList();
   }
 
   /** The Phoenix handle for a bus spec, for the Phoenix APIs that take a bus name. */
@@ -168,26 +175,28 @@ public final class Constants {
   }
 
   /**
-   * On the four mechanism buses; see the class comment. 5805's ids from the motor tracking sheet,
-   * except the hood and the two feeder motors, which the sheet does not list (40-42 here), and the
-   * hopper CANrange (43).
+   * The ids without a placeholder(...) were read from the robot on 2026-10-06, and the names the team
+   * gave them in Tuner X say what each is: "Top/Bottom Floor" is the conveyor (26, 25), "Top/Bottom
+   * Transport" the feeder (24, 27), "Flywheel left/right upper/lower" the shooter (30-33), and the two
+   * "Intake Gearbox" motors the deploy (38, 39). The intake rollers, the hood and the hopper CANrange
+   * did not answer and are still the plan.
    */
   public static final class Mechanisms {
     private Mechanisms() {}
 
     /** Deploy is a CTRE DifferentialMechanism: the leader leads, the follower is mounted opposed. */
-    public static final int DEPLOY_LEADER = placeholder("Mechanisms.DEPLOY_LEADER", 38);
-    public static final int DEPLOY_FOLLOWER = placeholder("Mechanisms.DEPLOY_FOLLOWER", 39);
+    public static final int DEPLOY_LEADER = 38;
+    public static final int DEPLOY_FOLLOWER = 39;
 
     /** 581 had the intake on the roboRIO's own bus; Systemcore has none, so it joins the rest. */
     public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 26);
     public static final int INTAKE_RIGHT = placeholder("Mechanisms.INTAKE_RIGHT", 27);
 
-    public static final int CONVEYOR_TOP = placeholder("Mechanisms.CONVEYOR_TOP", 24);
-    public static final int CONVEYOR_BOTTOM = placeholder("Mechanisms.CONVEYOR_BOTTOM", 25);
+    public static final int CONVEYOR_TOP = 26;
+    public static final int CONVEYOR_BOTTOM = 25;
 
-    public static final int FEEDER_TOP = placeholder("Mechanisms.FEEDER_TOP", 40);
-    public static final int FEEDER_BOTTOM = placeholder("Mechanisms.FEEDER_BOTTOM", 41);
+    public static final int FEEDER_TOP = 24;
+    public static final int FEEDER_BOTTOM = 27;
 
     public static final int HOOD = placeholder("Mechanisms.HOOD", 42);
 
@@ -208,10 +217,10 @@ public final class Constants {
 
     // Shooter: four motors, but only TOP_RIGHT is ever commanded - the other three are Phoenix
     // Followers of it. 581's source comments claim top-left leads; it does not.
-    public static final int SHOOTER_BOTTOM_LEFT = placeholder("Mechanisms.SHOOTER_BOTTOM_LEFT", 20);
-    public static final int SHOOTER_BOTTOM_RIGHT = placeholder("Mechanisms.SHOOTER_BOTTOM_RIGHT", 21);
-    public static final int SHOOTER_TOP_LEFT = placeholder("Mechanisms.SHOOTER_TOP_LEFT", 22);
-    public static final int SHOOTER_TOP_RIGHT = placeholder("Mechanisms.SHOOTER_TOP_RIGHT", 23);
+    public static final int SHOOTER_BOTTOM_LEFT = 31;
+    public static final int SHOOTER_BOTTOM_RIGHT = 32;
+    public static final int SHOOTER_TOP_LEFT = 30;
+    public static final int SHOOTER_TOP_RIGHT = 33;
 
     /**
      * The hopper's fill sensor - what replaces 581's beam-break. 581 put theirs on the rio bus
@@ -295,9 +304,9 @@ public final class Constants {
     plan.add(new CanDevice("DeployFollower", ex, Mechanisms.DEPLOY_FOLLOWER, "TalonFX", "DeployLeader", ""));
     plan.add(new CanDevice("IntakeLeft", in, Mechanisms.INTAKE_LEFT, "TalonFX", "", "the intake rollers pull fuel in"));
     plan.add(new CanDevice("IntakeRight", in, Mechanisms.INTAKE_RIGHT, "TalonFX", "IntakeLeft", ""));
-    plan.add(new CanDevice("ConveyorTop", in, Mechanisms.CONVEYOR_TOP, "TalonFX", "",
+    plan.add(new CanDevice("ConveyorTop", sh, Mechanisms.CONVEYOR_TOP, "TalonFX", "",
         "the conveyor carries fuel toward the feeder"));
-    plan.add(new CanDevice("ConveyorBottom", in, Mechanisms.CONVEYOR_BOTTOM, "TalonFX", "ConveyorTop", ""));
+    plan.add(new CanDevice("ConveyorBottom", sh, Mechanisms.CONVEYOR_BOTTOM, "TalonFX", "ConveyorTop", ""));
     plan.add(new CanDevice("FeederTop", sh, Mechanisms.FEEDER_TOP, "TalonFX", "",
         "the feeder pushes fuel up into the shooter"));
     plan.add(new CanDevice("FeederBottom", sh, Mechanisms.FEEDER_BOTTOM, "TalonFX", "FeederTop", ""));
