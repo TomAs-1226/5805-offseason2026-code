@@ -6,7 +6,9 @@ import com.ctre.phoenix6.configs.FeedbackConfigs;
 import com.ctre.phoenix6.configs.MotorOutputConfigs;
 import com.ctre.phoenix6.configs.SoftwareLimitSwitchConfigs;
 import com.ctre.phoenix6.controls.MotionMagicTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.MotionMagicVoltage;
 import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.PositionVoltage;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.mechanisms.DifferentialMechanism;
@@ -75,6 +77,11 @@ public class DifferentialLinearMechanism {
   private final MotionMagicTorqueCurrentFOC motionMagicRequest =
       new MotionMagicTorqueCurrentFOC(0).withSlot(0);
   private final PositionTorqueCurrentFOC differenceRequest = new PositionTorqueCurrentFOC(0).withSlot(1);
+  // The same three, in volts and without FOC, for motor controllers that have no Pro licence: Phoenix
+  // refuses a torque-current request on those, and the mechanism would sit still.
+  private final PositionVoltage positionVoltage = new PositionVoltage(0).withSlot(0).withEnableFOC(false);
+  private final MotionMagicVoltage motionMagicVoltage = new MotionMagicVoltage(0).withSlot(0).withEnableFOC(false);
+  private final PositionVoltage differenceVoltage = new PositionVoltage(0).withSlot(1).withEnableFOC(false);
   private final VoltageOut voltageRequest = new VoltageOut(0).withEnableFOC(false);
   private final VoltageOut voltageDifferenceRequest = new VoltageOut(0).withEnableFOC(false);
 
@@ -120,10 +127,8 @@ public class DifferentialLinearMechanism {
 
     // Prime both average-axis request objects with the firmware before settling to neutral, so the
     // first real setControl() doesn't stall. Ported from team581's Deploy constructor.
-    differentialMechanism.setControl(
-        positionRequest.withPosition(0), differenceRequest.withPosition(config.differenceHoldPosition));
-    differentialMechanism.setControl(
-        motionMagicRequest.withPosition(0), differenceRequest.withPosition(config.differenceHoldPosition));
+    command(0, 0, false);
+    command(0, 0, true);
     differentialMechanism.setNeutralOut();
 
     leaderPositionSignal = leaderMotor.getPosition(false);
@@ -216,10 +221,28 @@ public class DifferentialLinearMechanism {
     if (!isHomed()) {
       return;
     }
-    differentialMechanism.setControl(
-        positionRequest.withPosition(clamp(inches)).withSlot(0),
-        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+    command(clamp(inches), 0, false);
     simArrive(clamp(inches));
+  }
+
+  /** One request for the average axis and the pinned difference axis, in the units this mechanism runs in. */
+  private void command(double inches, int slot, boolean profiled) {
+    double hold = config.differenceHoldPosition;
+    if (config.torqueCurrent) {
+      if (profiled) {
+        differentialMechanism.setControl(
+            motionMagicRequest.withPosition(inches).withSlot(slot), differenceRequest.withPosition(hold).withSlot(1));
+      } else {
+        differentialMechanism.setControl(
+            positionRequest.withPosition(inches).withSlot(slot), differenceRequest.withPosition(hold).withSlot(1));
+      }
+    } else if (profiled) {
+      differentialMechanism.setControl(
+          motionMagicVoltage.withPosition(inches).withSlot(slot), differenceVoltage.withPosition(hold).withSlot(1));
+    } else {
+      differentialMechanism.setControl(
+          positionVoltage.withPosition(inches).withSlot(slot), differenceVoltage.withPosition(hold).withSlot(1));
+    }
   }
 
   /**
@@ -246,9 +269,7 @@ public class DifferentialLinearMechanism {
     if (!isHomed()) {
       return;
     }
-    differentialMechanism.setControl(
-        positionRequest.withPosition(inches).withSlot(0),
-        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+    command(inches, 0, false);
     if (RobotBase.isSimulation() && isHomed()) {
       leaderMotor.setPosition(inches);
       followerMotor.setPosition(inches);
@@ -263,9 +284,7 @@ public class DifferentialLinearMechanism {
     if (!isHomed()) {
       return;
     }
-    differentialMechanism.setControl(
-        motionMagicRequest.withPosition(clamp(inches)).withSlot(0),
-        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+    command(clamp(inches), 0, true);
     simArrive(clamp(inches));
   }
 
@@ -278,9 +297,7 @@ public class DifferentialLinearMechanism {
     if (!isHomed()) {
       return;
     }
-    differentialMechanism.setControl(
-        positionRequest.withPosition(clamp(inches)).withSlot(2),
-        differenceRequest.withPosition(config.differenceHoldPosition).withSlot(1));
+    command(clamp(inches), 2, false);
   }
 
   /** Hold both motors in neutral output (brake or coast per the motor config). Always allowed. */
@@ -498,8 +515,10 @@ public class DifferentialLinearMechanism {
     final double outwardHomingVoltage;
     final double outwardHomingCurrent;
     final double outwardHomingSeed;
+    final boolean torqueCurrent;
 
     private Config(Builder b) {
+      this.torqueCurrent = b.torqueCurrent;
       this.minInches = b.minInches;
       this.maxInches = b.maxInches;
       this.toleranceInches = b.toleranceInches;
@@ -527,6 +546,16 @@ public class DifferentialLinearMechanism {
       private double outwardHomingVoltage = 4.0;
       private double outwardHomingCurrent = 35.0;
       private double outwardHomingSeed = 0.0;
+      private boolean torqueCurrent = true;
+
+      /**
+       * Whether positions are held with torque current (needs a Pro licence on both motor controllers;
+       * gains in amps) or with voltage (needs none; gains in volts). Torque current unless said.
+       */
+      public Builder torqueCurrent(boolean torqueCurrent) {
+        this.torqueCurrent = torqueCurrent;
+        return this;
+      }
 
       /** Software clamp range for the average (length) axis, in inches. */
       public Builder range(double minInches, double maxInches) {

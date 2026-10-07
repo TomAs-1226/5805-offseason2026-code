@@ -117,7 +117,8 @@ class TravelSimTest {
     assertEquals("MEASURED", deploy.zeroFrom());
     // It was left 2.2 nominal inches from the inner end: 3.50 of the 9.0 rotations, 39% of the way.
     double share = (leftAt - inEnd) * NOMINAL_ROT_PER_IN / travelRot;
-    double span = (Deploy.MAX_LENGTH_INCHES + 0.15) - (Deploy.MIN_LENGTH_INCHES - 0.15);
+    // The lengths cover EXTEND_SHARE of the travel; the rest is kept clear at the outer stop.
+    double span = ((Deploy.MAX_LENGTH_INCHES + 0.15) - (Deploy.MIN_LENGTH_INCHES - 0.15)) / Deploy.EXTEND_SHARE;
     assertEquals(Deploy.MIN_LENGTH_INCHES - 0.15 + share * span, deploy.getLengthInches(), 0.05,
         "the code's lengths are laid over the measured travel");
 

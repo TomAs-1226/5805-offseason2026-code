@@ -74,8 +74,27 @@ public class Deploy {
   /** Where the carriage sits when it rests on its inner end: where the robot is switched on. */
   static final double REST_INCHES = MIN_LENGTH_INCHES - END_MARGIN_INCHES;
 
-  /** The outer end. */
+  /** As far out as it is ever sent or allowed: the nominal lengths end here. */
   static final double FAR_INCHES = MAX_LENGTH_INCHES + END_MARGIN_INCHES;
+
+  /**
+   * How much of the measured travel the lengths are laid over. The rest is kept clear at the outer end,
+   * so fully out stops this far short of the printed stop (about six rack teeth on Numbers). Asked for
+   * on the robot, 2026-10-06: the intake must not go all the way out.
+   */
+  public static final double EXTEND_SHARE = 0.85;
+
+  /** The outer stop itself, in the code's inches: beyond {@link #FAR_INCHES}, never commanded. */
+  static final double STOP_INCHES = REST_INCHES + (FAR_INCHES - REST_INCHES) / EXTEND_SHARE;
+
+  /**
+   * Whether both motor controllers carry a Pro licence. Without one Phoenix refuses torque-current
+   * control, so the extension runs on voltage, capped low, with gains in volts.
+   */
+  static final boolean PRO_LICENSED = false;
+
+  /** The most the voltage loop may apply either way, volts. First value on the robot: gentle. */
+  private static final double PEAK_VOLTS = 3.0;
 
   /**
    * The motor controllers' own limits: just outside the commanded range, and short of both ends. At
@@ -142,6 +161,11 @@ public class Deploy {
   private static final Slot2Configs DIFFERENCE_GAINS_FIX_DESYNC =
       new Slot2Configs().withKP(200.0).withKI(0).withKD(0.0).withKS(0.0).withKV(0.0);
 
+  // The same three in volts per inch, for the unlicensed case. 3 V an inch reaches the cap an inch out.
+  private static final Slot0Configs AVERAGE_GAINS_VOLTS = new Slot0Configs().withKP(3.0);
+  private static final Slot1Configs DIFFERENCE_GAINS_VOLTS = new Slot1Configs().withKP(3.0);
+  private static final Slot2Configs DIFFERENCE_GAINS_FIX_DESYNC_VOLTS = new Slot2Configs().withKP(30.0);
+
   /**
    * One side's configuration (581 DeployConfig.LEFT_MOTOR_CONFIG / RIGHT_MOTOR_CONFIG). The two sides
    * differ only in {@code inverted}: they face opposite ways on the same axis ({@link
@@ -162,9 +186,13 @@ public class Deploy {
             new TorqueCurrentConfigs().withPeakForwardTorqueCurrent(100).withPeakReverseTorqueCurrent(-35))
         .withMotionMagic(
             new MotionMagicConfigs().withMotionMagicCruiseVelocity(200.0).withMotionMagicAcceleration(50.0))
-        .withSlot0(AVERAGE_GAINS)
-        .withSlot1(DIFFERENCE_GAINS)
-        .withSlot2(DIFFERENCE_GAINS_FIX_DESYNC);
+        .withVoltage(PRO_LICENSED
+            ? new com.ctre.phoenix6.configs.VoltageConfigs()
+            : new com.ctre.phoenix6.configs.VoltageConfigs()
+                .withPeakForwardVoltage(PEAK_VOLTS).withPeakReverseVoltage(-PEAK_VOLTS))
+        .withSlot0(PRO_LICENSED ? AVERAGE_GAINS : AVERAGE_GAINS_VOLTS)
+        .withSlot1(PRO_LICENSED ? DIFFERENCE_GAINS : DIFFERENCE_GAINS_VOLTS)
+        .withSlot2(PRO_LICENSED ? DIFFERENCE_GAINS_FIX_DESYNC : DIFFERENCE_GAINS_FIX_DESYNC_VOLTS);
   }
 
   /** Which control request the average axis is driven with while homed. */
@@ -246,8 +274,11 @@ public class Deploy {
     boolean believable = travelMotorRotations >= LEAST_TRAVEL_MOTOR_ROTATIONS
         && travelMotorRotations <= MOST_TRAVEL_MOTOR_ROTATIONS;
     this.calibrated = calibrated && believable;
-    this.rotationsPerInch =
-        (this.calibrated ? travelMotorRotations : NOMINAL_TRAVEL_MOTOR_ROTATIONS) / (FAR_INCHES - REST_INCHES);
+    // A measured travel runs stop to stop, and the lengths cover EXTEND_SHARE of it. The nominal
+    // travel is 581's commanded range itself, with nothing beyond it to keep clear.
+    this.rotationsPerInch = this.calibrated
+        ? travelMotorRotations / (STOP_INCHES - REST_INCHES)
+        : NOMINAL_TRAVEL_MOTOR_ROTATIONS / (FAR_INCHES - REST_INCHES);
 
     // Phoenix's DifferentialMechanism builds these two Talons itself, so Catalyst's motor wrapper -
     // which claims its own ids - never sees them. Claimed here, before they exist, so a clash with
@@ -274,6 +305,7 @@ public class Deploy {
                 .range(MIN_LENGTH_INCHES, MAX_LENGTH_INCHES)
                 .tolerance(POSITION_TOLERANCE_INCHES)
                 .differenceHold(0.0)
+                .torqueCurrent(PRO_LICENSED)
                 .build());
   }
 
@@ -314,8 +346,8 @@ public class Deploy {
     double leader = mechanism.getLeaderPosition();
     double follower = mechanism.getFollowerPosition();
     boolean kept =
-        TravelGuard.bootZero(leader, REST_INCHES, FAR_INCHES, BOOT_SLACK_INCHES) == TravelGuard.Boot.KEEP_COUNT
-            && TravelGuard.bootZero(follower, REST_INCHES, FAR_INCHES, BOOT_SLACK_INCHES)
+        TravelGuard.bootZero(leader, REST_INCHES, STOP_INCHES, BOOT_SLACK_INCHES) == TravelGuard.Boot.KEEP_COUNT
+            && TravelGuard.bootZero(follower, REST_INCHES, STOP_INCHES, BOOT_SLACK_INCHES)
                 == TravelGuard.Boot.KEEP_COUNT
             && Math.abs(leader - follower) <= SIDES_AGREE_INCHES;
     if (kept) {
@@ -457,7 +489,7 @@ public class Deploy {
       return new HandResult(false, travel, refused);
     }
     double now = motorRotations();
-    rotationsPerInch = travel / (FAR_INCHES - REST_INCHES);
+    rotationsPerInch = travel / (STOP_INCHES - REST_INCHES);
     calibrated = true;
     saidUncalibrated = false;
     mechanism.setSensorToMechanismRatio(rotationsPerInch);
@@ -685,7 +717,8 @@ public class Deploy {
     CatalystLog.log("Deploy/ZeroFrom", zeroFrom);
     CatalystLog.log("Deploy/StalledExtending", stalledExtending());
     CatalystLog.log("Deploy/StallsInARow", (double) retry.stalls());
-    CatalystLog.log("Deploy/TravelMotorRotations", rotationsPerInch * (FAR_INCHES - REST_INCHES));
+    CatalystLog.log("Deploy/TravelMotorRotations",
+        rotationsPerInch * ((calibrated ? STOP_INCHES : FAR_INCHES) - REST_INCHES));
     CatalystLog.log("Deploy/MotorRotations", motorRotations());
   }
 
