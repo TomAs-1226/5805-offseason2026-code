@@ -1250,6 +1250,11 @@ public final class Numbers {
     driver.leftTrigger(Constants.Driving.TRIGGER_PRESSED)
         .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
+    // D-pad down: the same, for a pad whose triggers do not reach the robot (a PS5 DualSense on this
+    // Driver Station). Added on the robot 2026-10-06 to test the intake with one.
+    driver.dpadDown()
+        .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
+        .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
     // LB: intake and face while held - the intake runs and the intake end follows the left stick.
     driver.leftBumper()
         .onTrue(runOnceIgnoringDisable(() -> holdIntakeFacing(true)))
@@ -1270,6 +1275,10 @@ public final class Numbers {
     // RT: shoot at the hub. Outside our zone it waits and the screen says OUT OF ZONE; it never turns
     // into a shuttle by itself. RobotManager takes the FALLBACK pipeline when the pose cannot be trusted.
     driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED)
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdScore(true)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdScore(false)));
+    // D-pad up: the same shot, for a pad whose triggers do not reach the robot.
+    driver.dpadUp()
         .onTrue(runOnceIgnoringDisable(() -> robotManager.holdScore(true)))
         .onFalse(runOnceIgnoringDisable(() -> robotManager.holdScore(false)));
     // Y: shuttle toward our zone, from anywhere.
