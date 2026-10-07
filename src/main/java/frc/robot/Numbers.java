@@ -313,6 +313,12 @@ public final class Numbers {
   /** Set by a bring-up mode: the managers skip their loop and every mechanism is left neutral. */
   private volatile boolean managersPaused = false;
 
+  /** Whether the robot has been enabled since the code started: after that the heading is the driver's. */
+  private boolean enabledSinceStart = false;
+
+  /** The alliance the heading was last seeded for; null before the first loop. */
+  private Boolean headingSeededForRed = null;
+
   /** Whether the intake rests pulled in when no intake button is down. Menu switches it. */
   private boolean intakeRestsIn = true;
   private int guardedPlaceholderCount = -1;
@@ -524,6 +530,8 @@ public final class Numbers {
       Scheduler.getDefault().run();
       SystemCoreStatus.getInstance().publish();
     }
+
+    seedHeadingForAlliance();
 
     // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
     // tick, whether or not the robot is enabled (disabled, the outputs are neutral anyway).
@@ -1355,6 +1363,31 @@ public final class Numbers {
   void exitBringUp() {
     setup.holdForMode(false);
     managersPaused = false;
+  }
+
+  /**
+   * Until the first enable, keep the heading the way the driver is about to see it: the robot set down
+   * facing away from its own driver station. That is 0 deg on Blue and 180 deg on Red, and the pose
+   * starts at 0 whatever the alliance, so on Red the stick drove the robot backwards and mirrored until
+   * someone pressed reset heading (on the robot, 2026-10-06; the Driver Station defaults to Red 1).
+   * The alliance arrives after the code starts and can be changed on the Driver Station, so this follows
+   * it while the robot is disabled. From the first enable on it does nothing: an autonomous sets its own
+   * start pose, the cameras correct the heading, and reset heading is the driver's.
+   */
+  private void seedHeadingForAlliance() {
+    if (RobotState.isEnabled()) {
+      enabledSinceStart = true;
+      return;
+    }
+    if (enabledSinceStart) {
+      return;
+    }
+    boolean red = AllianceFlipUtil.shouldFlip();
+    if (headingSeededForRed == null || headingSeededForRed != red) {
+      headingSeededForRed = red;
+      drive.resetPose(new Pose2d(drive.getPose().getTranslation(),
+          org.wpilib.math.geometry.Rotation2d.fromDegrees(red ? 180.0 : 0.0)));
+    }
   }
 
   /** Find motor: the id on /Catalyst/Numbers/Setup/FindMotorId, read when the mode starts. */
