@@ -82,6 +82,10 @@ public class DifferentialLinearMechanism {
   private final PositionVoltage positionVoltage = new PositionVoltage(0).withSlot(0).withEnableFOC(false);
   private final MotionMagicVoltage motionMagicVoltage = new MotionMagicVoltage(0).withSlot(0).withEnableFOC(false);
   private final PositionVoltage differenceVoltage = new PositionVoltage(0).withSlot(1).withEnableFOC(false);
+  private final PositionVoltage followerPositionVoltage = new PositionVoltage(0).withSlot(0).withEnableFOC(false);
+  private final MotionMagicVoltage followerMotionMagicVoltage =
+      new MotionMagicVoltage(0).withSlot(0).withEnableFOC(false);
+  private final com.ctre.phoenix6.controls.NeutralOut neutralRequest = new com.ctre.phoenix6.controls.NeutralOut();
   private final VoltageOut voltageRequest = new VoltageOut(0).withEnableFOC(false);
   private final VoltageOut voltageDifferenceRequest = new VoltageOut(0).withEnableFOC(false);
 
@@ -237,12 +241,22 @@ public class DifferentialLinearMechanism {
             positionRequest.withPosition(inches).withSlot(slot), differenceRequest.withPosition(hold).withSlot(1));
       }
     } else if (profiled) {
-      differentialMechanism.setControl(
-          motionMagicVoltage.withPosition(inches).withSlot(slot), differenceVoltage.withPosition(hold).withSlot(1));
+      // Voltage, and each motor on its own loop to the same length. Not through the Phoenix
+      // mechanism: on the robot (2026-10-06) it accepted every request and moved neither motor, and
+      // it can hold itself disabled after a device reset until told otherwise. Two position loops on
+      // one carriage keep the sides together by each going to the same place.
+      leaderMotor.setControl(motionMagicVoltage.withPosition(inches).withSlot(slot));
+      followerMotor.setControl(followerMotionMagicVoltage.withPosition(inches).withSlot(slot));
     } else {
-      differentialMechanism.setControl(
-          positionVoltage.withPosition(inches).withSlot(slot), differenceVoltage.withPosition(hold).withSlot(1));
+      leaderMotor.setControl(positionVoltage.withPosition(inches).withSlot(slot));
+      followerMotor.setControl(followerPositionVoltage.withPosition(inches).withSlot(slot));
     }
+  }
+
+  /** The Phoenix mechanism's own verdict on itself, for the pit: OK, or why it is not driving. */
+  public String phoenixState() {
+    return differentialMechanism.getMechanismState() + " / disabled: " + differentialMechanism.getDisabledReason()
+        + " / needs: " + differentialMechanism.getRequiresUserReason();
   }
 
   /**
@@ -302,7 +316,12 @@ public class DifferentialLinearMechanism {
 
   /** Hold both motors in neutral output (brake or coast per the motor config). Always allowed. */
   public void neutral() {
-    differentialMechanism.setNeutralOut();
+    if (config.torqueCurrent) {
+      differentialMechanism.setNeutralOut();
+    } else {
+      leaderMotor.setControl(neutralRequest);
+      followerMotor.setControl(neutralRequest);
+    }
   }
 
   // --- Homing ---

@@ -712,6 +712,11 @@ public class Deploy {
     CatalystLog.log("Deploy/LengthInches", getLengthInches());
     CatalystLog.log("Deploy/GoalInches", goalInches);
     CatalystLog.log("Deploy/Homed", mechanism.isHomed());
+    CatalystLog.log("Deploy/PhoenixMechanism", mechanism.phoenixState());
+    CatalystLog.log("Deploy/LeaderInches", mechanism.getLeaderPosition());
+    CatalystLog.log("Deploy/FollowerInches", mechanism.getFollowerPosition());
+    CatalystLog.log("Deploy/LeaderAmps", mechanism.getLeaderStatorCurrent());
+    CatalystLog.log("Deploy/FollowerAmps", mechanism.getFollowerStatorCurrent());
     CatalystLog.log("Deploy/AtGoal", atGoal());
     CatalystLog.log("Deploy/Calibrated", calibrated);
     CatalystLog.log("Deploy/ZeroFrom", zeroFrom);
