@@ -119,7 +119,7 @@ public final class Constants {
    * <p>This was a CANivore's name. Numbers has no CANivore; see the class comment for what that
    * costs (odometry rate, not bandwidth).
    */
-  public static final String DRIVETRAIN_BUS = wiring("DRIVETRAIN_BUS", "can_s2");
+  public static final String DRIVETRAIN_BUS = "can_s2";
 
   /** Shooter, hood and feeder. Shares an SPI host with {@link #SENSOR_BUS}, which is nearly idle. */
   public static final String SHOOTER_BUS = wiring("SHOOTER_BUS", "can_s0");
@@ -144,28 +144,27 @@ public final class Constants {
   }
 
   /**
-   * On {@link #DRIVETRAIN_BUS}. The motor ids are 5805's, from the team's motor tracking sheet (drive
-   * 30-33, steer 34-37), in ascending order because the sheet does not say which motor is on which
-   * corner: Find motor confirms each. The Pigeon and the CANcoders are not on the sheet and are still
-   * 581's numbers.
+   * On {@link #DRIVETRAIN_BUS}. Read from the robot on 2026-10-06 (Phoenix diagnostics, all thirteen on
+   * {@code can_s2}); the names the team gave each device in Tuner X say which corner it is on, and those
+   * names and ids are the source of truth. Do not renumber the devices to suit the code.
    */
   public static final class Drivetrain {
     private Drivetrain() {}
 
-    public static final int PIGEON = wiring("Drivetrain.PIGEON", 2);
+    public static final int PIGEON = 23;
 
-    public static final int FL_DRIVE = wiring("Drivetrain.FL_DRIVE", 30);
-    public static final int FL_STEER = wiring("Drivetrain.FL_STEER", 34);
-    public static final int FL_ENCODER = wiring("Drivetrain.FL_ENCODER", 11);
-    public static final int FR_DRIVE = wiring("Drivetrain.FR_DRIVE", 31);
-    public static final int FR_STEER = wiring("Drivetrain.FR_STEER", 35);
-    public static final int FR_ENCODER = wiring("Drivetrain.FR_ENCODER", 12);
-    public static final int BL_DRIVE = wiring("Drivetrain.BL_DRIVE", 32);
-    public static final int BL_STEER = wiring("Drivetrain.BL_STEER", 36);
-    public static final int BL_ENCODER = wiring("Drivetrain.BL_ENCODER", 13);
-    public static final int BR_DRIVE = wiring("Drivetrain.BR_DRIVE", 33);
-    public static final int BR_STEER = wiring("Drivetrain.BR_STEER", 37);
-    public static final int BR_ENCODER = wiring("Drivetrain.BR_ENCODER", 14);
+    public static final int FL_DRIVE = 12;
+    public static final int FL_STEER = 11;
+    public static final int FL_ENCODER = 19;
+    public static final int FR_DRIVE = 15;
+    public static final int FR_STEER = 14;
+    public static final int FR_ENCODER = 16;
+    public static final int BL_DRIVE = 21;
+    public static final int BL_STEER = 20;
+    public static final int BL_ENCODER = 22;
+    public static final int BR_DRIVE = 18;
+    public static final int BR_STEER = 17;
+    public static final int BR_ENCODER = 13;
   }
 
   /**
