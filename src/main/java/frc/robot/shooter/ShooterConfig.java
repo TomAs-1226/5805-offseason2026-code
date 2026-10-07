@@ -111,7 +111,8 @@ public final class ShooterConfig {
   // Setpoint constants (RPM) — 581 ShooterConfig
   // ===========================================================================
   /** Warm-idle speed. 581's IDLE state spins the wheels at this rather than stopping them. */
-  public static final double IDLE_RPM = 750.0;
+  // 581 idles at 750. Off on the robot, 2026-10-06: the wheels stay still until a shot is asked for.
+  public static final double IDLE_RPM = 0.0;
 
   /** DS pit-mode override applied to BOTH shooting and feeding RPM after the distance lookup. */
   public static final double PIT_FUNCTIONALITY_RPM = 800.0;
