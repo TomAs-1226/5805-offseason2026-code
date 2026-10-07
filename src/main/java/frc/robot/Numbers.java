@@ -312,6 +312,9 @@ public final class Numbers {
   private boolean hasArmedHoming = false;
   /** Set by a bring-up mode: the managers skip their loop and every mechanism is left neutral. */
   private volatile boolean managersPaused = false;
+
+  /** Whether the intake rests pulled in when no intake button is down. Menu switches it. */
+  private boolean intakeRestsIn = true;
   private int guardedPlaceholderCount = -1;
   private DriveGuard.Verdict driveVerdict;
   private DriveGuard.Verdict calibrateVerdict;
@@ -553,6 +556,7 @@ public final class Numbers {
       hopperManager.periodic();
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
+    CatalystLog.log("Numbers/IntakeRestsIn", intakeRestsIn);
 
     power.setTurbo(overdriving);
     power.periodic();
@@ -1264,6 +1268,15 @@ public final class Numbers {
     driver.dpadLeft()
         .onTrue(runOnceIgnoringDisable(() -> holdIntakeOverdrive(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdIntakeOverdrive(false)));
+    // Menu (Options on a PS5 pad): the intake stays in, or stays out. 581's hopper rests with the
+    // intake deployed, so with no button down it would slide out the moment the robot is enabled.
+    // On the robot, 2026-10-06, it starts pulled in instead: an intake button still brings it out for
+    // as long as it is held, and this button switches between resting in and resting out.
+    hopperManager.setOperatorWantsStow(intakeRestsIn);
+    driver.start().onTrue(runOnceIgnoringDisable(() -> {
+      intakeRestsIn = !intakeRestsIn;
+      hopperManager.setOperatorWantsStow(intakeRestsIn);
+    }));
     // A: eject while held.
     driver.southFace()
         .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
