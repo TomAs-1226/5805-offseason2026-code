@@ -1,9 +1,13 @@
 # Numbers: the drive-team card
 
 One page, for printing. Written 2026-09-29 and brought up to date on 2026-10-04 for the single driver
-and the driver's own button map, from the code on the `systemcore` branch. The pad map is
-`NumbersControls.java`; the rumble is in `Numbers.bindControls`. Nothing here has been tried on the
-robot yet; it passes in simulation only.
+and the driver's own button map, from the code on the `systemcore` branch, and corrected on 2026-10-06
+after the first hardware day (the intake rests in; D-pad up and down are shoot and intake; the flywheel
+does not idle). The pad map is `NumbersControls.java`; the rumble and the Menu and D-pad buttons are in
+`Numbers.bindControls`. **On the robot so far:** the intake extends and retracts on its button, both
+sides together, and a PS5 pad's triggers reached it. Everything else here passes in simulation only. The
+shooter has not been tested under command and is not working yet; the drivetrain has not been driven
+on the floor.
 
 Numbers has **one driver, one pad, and no operator.**
 
@@ -18,20 +22,29 @@ Numbers has **one driver, one pad, and no operator.**
 3. **When anything is in doubt, run "Shoot and leave".** It shoots the preload and drives out. It uses
    only the aim and one drive leg.
 4. **Check the triggers before the robot drives. Shoot (RT) and intake (LT) are on them.** On this
-   Driver Station (2027 alpha-6) a PS5 DualSense's triggers never reached the robot (measured on another
-   robot, Catalyst X1, 2026-09-14). This Xbox-style pad's triggers have **not** been measured. With the
-   pad and laptop that will be used, pull each trigger and read these on NetworkTables:
+   Driver Station (2027 alpha-6) a PS5 DualSense's triggers never reached the robot when measured on
+   another robot (Catalyst X1, 2026-09-14), but on 2026-10-06 they did reach this one
+   (`Driver/TriggersSeen` true, L2 reading 0 to 1). This Xbox-style pad's triggers have **not** been
+   measured. It depends on the pad and the laptop, so with the ones that will be used, pull each
+   trigger and read these on NetworkTables:
    - `/Catalyst/Numbers/Driver/TriggersSeen` must be true.
    - `/Catalyst/Numbers/Driver/LeftTrigger` and `RightTrigger` must move from 0 toward 1. They read -1
      when the triggers are not delivered.
 
-   If they do not arrive, shoot and intake are dead and the driver must pick two other buttons. The free
-   ones are D-pad up, D-pad down, Menu and the stick clicks (avoid the clicks; drivers press them by
-   accident).
+   If they do not arrive, use the fallbacks: **D-pad down is intake and D-pad up is shoot, each while
+   held** (added on 2026-10-06 for exactly this). They work whether or not the triggers do. D-pad up and
+   down are not free buttons any more, and neither is Menu (rule 6); the only unbound ones left are the
+   stick clicks (avoid them; drivers press them by accident).
 5. **Switch the robot on with the intake fully stowed and the hood fully down.** That is where it takes
    its zero, with no motion. If it was switched on with either out of place, the pit puts them right and
    runs Bring-up > Zero intake here and Zero hood here; until then the intake or hood may stall and hold
-   instead of moving.
+   instead of moving. **After the pit changes the intake's measured travel, power-cycle the robot with
+   the intake tucked in**: the count the motors kept is in the old scale, and the intake can read
+   inches out while stowed.
+6. **The intake rests pulled in**, from the moment the robot is enabled, in every mode. An intake
+   button brings it out for as long as it is held. **Menu** (Options on a PS5 pad) switches it between
+   resting in and resting out; `/Catalyst/Numbers/IntakeRestsIn` says which. Press it once and the
+   intake will sit out with no button down: press it again to put it away.
 
 ## The pad
 
@@ -43,9 +56,9 @@ The map is the driver's own, chosen 2026-10-04.
 |---|---|
 | Left stick | Drive, field-centric |
 | Right stick | Turn. At rest, the robot holds its heading while you drive. Push it and the turn is yours at once. The aim takes over the turning while the robot shoots; at assist level FULL the bump assist squares it to a bump |
-| RT (hold) | Shoot at the hub, and only the hub. Outside our zone it waits and the screen says OUT OF ZONE; it never turns into a shuttle by itself. Let go and it stops |
+| RT (hold), or D-pad up (hold) | Shoot at the hub, and only the hub. D-pad up is the fallback for a pad whose triggers do not arrive. Outside our zone it waits and the screen says OUT OF ZONE; it never turns into a shuttle by itself. Let go and it stops |
 | Y (hold) | Shuttle toward our zone, from anywhere. It never turns into a hub shot by itself |
-| LT (hold) | Intake |
+| LT (hold), or D-pad down (hold) | Intake. D-pad down is the fallback for a pad whose triggers do not arrive |
 | LB (hold) | Intake and face: intake runs, and the intake end turns to wherever the left stick points. The robot turns about the intake, so the intake keeps the line you steer and the back swings round behind it. The turn stick still overrides |
 | D-pad left, or the small left bumper (hold) | Intake overdrive: the intake runs and gets the battery current the other mechanisms give up |
 | RB (hold) | Overdrive: more drive current, same top speed. Not while shooting |
@@ -53,12 +66,15 @@ The map is the driver's own, chosen 2026-10-04.
 | B, or the back-right paddle (tap) | Unjam for about a second, then it stops by itself. Tap again for another second |
 | X, or the back-left paddle (hold) | X-brake |
 | View (press) | Reset heading: forward becomes where the robot faces now |
+| Menu (press) | Switch the intake between resting pulled in (the start) and resting out |
 | D-pad right, or the small right bumper (hold) | Force a shot. Skips every safety check |
 
 While the robot shoots, the aim turns it and the left stick still translates, at most 1.5 m/s scoring
 and 4.0 m/s feeding. Let go of RT and the turn and the speed come back to you within about 40 ms.
-**The robot does not get ready for a shot by itself unless the assist level is FULL.** At OFF and
-LIGHT nothing spins, turns or slows until you hold RT; with a full hopper in our zone the cameras
+**The robot does not get ready for a shot by itself unless the assist level is FULL, and the flywheel
+never idles:** the wheels stay still until a shot is asked for (`ShooterConfig.IDLE_RPM` is 0, so the
+first shot waits for spin-up from a standstill). At OFF and LIGHT nothing spins, turns or slows until
+you hold RT; with a full hopper in our zone the cameras
 switch to the hub's tags early, which moves nothing. At FULL the robot warms up the way 581's does: a
 full hopper in our zone spins the shooter up with no button (nothing is fed), and that warm-up also
 aims and applies the 1.5 m/s cap, so letting go of RT there hands the turn back for a moment and the

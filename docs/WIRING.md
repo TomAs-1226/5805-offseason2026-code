@@ -53,7 +53,10 @@ Three ways out, in the order I'd try them:
 1. **Count the motors actually on Numbers.** The device list in `Constants.java` is team 581's comp
    bot copied wholesale as a proposal — the file says so itself. If Numbers has one intake roller
    instead of two, or two shooter wheels instead of four, the problem disappears. This costs five
-   minutes and is the first thing to do.
+   minutes and is the first thing to do. (Partly answered on 2026-10-06: 18 of the 21 motors showed
+   up on the buses, including all four shooter wheels and both deploy motors. The two intake rollers
+   and the hood did not answer, so the count on the robot is not known yet: it is between 18 and 21.
+   With the 2 MPM feeds that is 20 to 23 channels against the PDP's 16, so it is short either way.)
 2. **Double up the mechanically-coupled leader/follower pairs** on one channel each. Deploy, intake,
    conveyor and feeder are each a leader plus an opposed follower; the shooter is one leader plus
    three followers. Collapsing them saves 6 channels and brings the total to 17 — still 1 over.
@@ -236,7 +239,9 @@ the seven you are short.
 
 ### 4a. No CANivore — and the CAN FD question, settled in one line on the robot
 
-`Constants.DRIVETRAIN_BUS` is `"5805CANivore"`. There is no CANivore, so it becomes `can_s2`.
+`Constants.DRIVETRAIN_BUS` used to be `"5805CANivore"` (581's). There is no CANivore, so it is `can_s2`
+now, and the thirteen drivetrain devices answered on it on 2026-10-06 (§4c). Whether it came up FD was
+not recorded that day; §4a's check is still open.
 
 **The good news up front: the bus assignment in §4c is the same under every answer below.** Nothing in
 this section blocks wiring. What it changes is your odometry rate and how much headroom you have — not
@@ -299,6 +304,12 @@ because 49 of those 68 µs are already running at the nominal rate and no data-p
 them. Chasing 8 Mbit on an 8-byte payload is effort spent on a tenth of a problem.
 
 #### The numbers, worked both ways
+
+**These were worked for the bus plan as drawn, before the first hardware day, and have not been
+redone.** On 2026-10-06 the robot showed the conveyor on `can_s0` with the shooter and feeder, the
+deploy's two motors on `can_s3`, and nothing on `can_s4` (§4c). So the `can_s0`, `can_s3` and `can_s4`
+rows and the two controller rows below are the plan's, not the robot's; the drivetrain row is unchanged.
+(`TODO(verify)`: redo them with `CANBusPlanner` for the buses as found.)
 
 Drivetrain on `can_s2`: 8 TalonFX @ 250 f/s + 4 CANcoders @ 100 + Pigeon 2 @ 100 = **2500 frames/s**
 (CAN ID Planner's `FRAME_RATES`).
@@ -381,7 +392,12 @@ heaviest group first onto the **least-loaded controller** — and the point of t
 | shooter+intake / extender+CANrange | 29.0% | 8.1% | 29.0% |
 
 The conveyor rides with the intake rollers rather than the shooter: it sits between them physically,
-and it balances the two controllers (18.2 / 10.8 rather than 23.6 / 5.4).
+and it balances the two controllers (18.2 / 10.8 rather than 23.6 / 5.4). **That was the plan; the robot
+differs.** On 2026-10-06 the conveyor's two Talons (named "Top Floor" and "Bottom Floor") were on
+`can_s0`, the backpack, with the shooter and the feeder, and the deploy's two gearbox motors were on
+`can_s3`, so `can_s4` carries nothing. `Constants` follows the robot: `SHOOTER_BUS` holds the conveyor,
+`EXTENDER_BUS` is `can_s3`. The team's rule is that what Tuner X shows is the truth, so the pairing
+arithmetic above is history, and it no longer fixes which wire goes where.
 
 Every one of these is far under the tool's 60% per-bus and 100% per-pair targets, and every ratio above
 is unchanged if the bus turns out to be FD (both columns scale by the same factor). The pairing barely
@@ -390,56 +406,75 @@ wiring-length reasons without checking the arithmetic again.
 
 ### 4c. The table
 
-Ids are `Constants.java`'s: the motor ids are 5805's own, from the motor tracking sheet, and the Pigeon and CANcoder ids are still 581's. None is confirmed on the robot — see §8. Utilisation is the
-**CAN 2.0 at 1 Mbit** figure; halve it if §2c says the bus is FD. Either way the wiring is the same.
+Ids and buses are `Constants.java`'s, and since 2026-10-06 most of them were **read from the devices
+themselves**: the thirteen on `can_s2`, the eight Talons on `can_s0` (the backpack) and the two intake
+gearbox motors on `can_s3`. **The team's rule: the names and ids set in Tuner X are the source of truth,
+and devices are never renumbered to suit the code.** The rows marked *plan* did not answer on any bus
+that day and are still the plan's numbers: the intake rollers, the hood and the hopper CANrange (the
+three Limelights are not on CAN). `can_s1` and `can_s4` showed nothing at all. Utilisation is the
+**CAN 2.0 at 1 Mbit** figure from the plan before the first hardware day (§4a: not redone for the buses
+as found); halve it if §2c says the bus is FD. Either way the wiring is the same.
 
-**The chain order in this table was written before the ids changed on 2026-09-26, so check it against the robot before crimping.**
+**The chain order in this table is a proposal, not a record.** It was written before the ids were read
+off the robot, and the physical order was not recorded on 2026-10-06, so check the order and where the
+terminators sit against the harness before trusting either. The drivetrain's order is by
+corner, which the device names confirm; the other buses' rows were re-laid for the devices found.
 
-| Bus | SPI | Util | Device | Id | Type | Chain order | |
+| Bus | SPI | Util (plan) | Device | Id | Type | Chain order | |
 |---|---|---:|---|---:|---|---:|---|
 | **can_s2** | SPI3 alone | **33.8%** | | | | | **drivetrain + Pigeon** |
 | | | | *Systemcore can_s2* | | | — | **120 Ω** ⚠ only if it does not terminate itself — see below |
-| | | | Pigeon 2 | 2 | Pigeon2 | 1 | |
-| | | | Front-left drive | 30 | TalonFX | 2 | |
-| | | | Front-left steer | 34 | TalonFX | 3 | |
-| | | | Front-left CANcoder | 11 | CANcoder | 4 | |
-| | | | Front-right drive | 31 | TalonFX | 5 | |
-| | | | Front-right steer | 35 | TalonFX | 6 | |
-| | | | Front-right CANcoder | 12 | CANcoder | 7 | |
-| | | | Back-right drive | 33 | TalonFX | 8 | |
-| | | | Back-right steer | 37 | TalonFX | 9 | |
-| | | | Back-right CANcoder | 14 | CANcoder | 10 | |
-| | | | Back-left drive | 32 | TalonFX | 11 | |
-| | | | Back-left steer | 36 | TalonFX | 12 | |
-| | | | Back-left CANcoder | 13 | CANcoder | 13 | **120 Ω here** |
-| **can_s0** | SPI2 | **18.2%** | | | | | **shooter tower** |
+| | | | Pigeon 2 ("Gyro") | 23 | Pigeon2 | 1 | |
+| | | | Front-left drive | 12 | TalonFX | 2 | |
+| | | | Front-left steer | 11 | TalonFX | 3 | |
+| | | | Front-left CANcoder | 19 | CANcoder | 4 | |
+| | | | Front-right drive | 15 | TalonFX | 5 | |
+| | | | Front-right steer | 14 | TalonFX | 6 | |
+| | | | Front-right CANcoder | 16 | CANcoder | 7 | |
+| | | | Back-right drive | 18 | TalonFX | 8 | |
+| | | | Back-right steer | 17 | TalonFX | 9 | |
+| | | | Back-right CANcoder | 13 | CANcoder | 10 | |
+| | | | Back-left drive | 21 | TalonFX | 11 | |
+| | | | Back-left steer | 20 | TalonFX | 12 | |
+| | | | Back-left CANcoder | 22 | CANcoder | 13 | **120 Ω here** |
+| **can_s0** | SPI2 | **18.2%** | | | | | **the backpack: shooter, conveyor, feeder (hood is plan)** |
 | | | | *Systemcore can_s0* | | | — | **120 Ω** ⚠ |
-| | | | Feeder bottom | 41 | follower | 1 | |
-| | | | Feeder top | 40 | TalonFX | 2 | leads the feeder |
-| | | | Hood | 42 | TalonFX | 3 | |
-| | | | Shooter bottom-left | 20 | follower | 4 | |
-| | | | Shooter bottom-right | 21 | follower | 5 | |
-| | | | Shooter top-left | 22 | follower | 6 | |
-| | | | Shooter top-right | 23 | TalonFX | 7 | **leads the shooter**; **120 Ω here** |
-| **can_s1** | SPI2 | **2.7%** | | | | | **hopper CANrange** |
+| | | | Feeder bottom ("Bottom Transport") † | 27 | follower | 1 | |
+| | | | Feeder top ("Top Transport") † | 24 | TalonFX | 2 | leads the feeder |
+| | | | Conveyor bottom ("Bottom Floor") † | 25 | follower | 3 | |
+| | | | Conveyor top ("Top Floor") † | 26 | TalonFX | 4 | leads the conveyor |
+| | | | Hood — *plan* | 42 | TalonFX | 5 | did not answer |
+| | | | Shooter bottom-left ("left lower") | 31 | follower | 6 | |
+| | | | Shooter bottom-right ("right lower") | 32 | follower | 7 | |
+| | | | Shooter top-left ("left upper") | 30 | follower | 8 | |
+| | | | Shooter top-right ("right upper") | 33 | TalonFX | 9 | **leads the shooter**; **120 Ω here** |
+| **can_s1** | SPI2 | **2.7%** | | | | | **hopper CANrange — plan; nothing answered** |
 | | | | *Systemcore can_s1* | | | — | **120 Ω** ⚠ |
-| | | | Hopper CANrange | 43 | CANrange | 1 | **120 Ω here** |
-| **can_s3** | SPI1 | **10.8%** | | | | | **intake rollers + conveyor** |
+| | | | Hopper CANrange — *plan* | 43 | CANrange | 1 | **120 Ω here**; did not answer |
+| **can_s3** | SPI1 | **10.8%** | | | | | **intake: the deploy gearbox motors; the rollers are plan** |
 | | | | *Systemcore can_s3* | | | — | **120 Ω** ⚠ |
-| | | | Conveyor bottom | 25 | follower | 1 | |
-| | | | Conveyor top | 24 | TalonFX | 2 | leads the conveyor |
-| | | | Intake left | 26 | TalonFX | 3 | leads the intake |
-| | | | Intake right | 27 | follower | 4 | **120 Ω here** |
-| **can_s4** | SPI1 | **5.4%** | | | | | **intake extender (deploy)** |
-| | | | *Systemcore can_s4* | | | — | **120 Ω** ⚠ |
-| | | | Deploy leader | 38 | TalonFX | 1 | |
-| | | | Deploy follower | 39 | follower | 2 | **120 Ω here** |
+| | | | Intake left — *plan* | 26 | TalonFX | 1 | leads the intake; did not answer |
+| | | | Intake right — *plan* | 27 | follower | 2 | did not answer |
+| | | | Deploy leader ("Right Intake Gearbox") ‡ | 38 | TalonFX | 3 | |
+| | | | Deploy follower ("Right Intake Gearbox") ‡ | 39 | follower | 4 | **120 Ω here** |
+| **can_s4** | SPI1 | **5.4%** | | | | | **nothing: no device on it** |
+| | | | *Systemcore can_s4* | | | — | no device, so no chain and no terminator needed |
 
-Controllers: SPI2 = 20.9%, SPI3 = 33.8%, SPI1 = 16.2%. All under the tool's targets.
+† The Talons are named by what they do, and **the code reads Floor as its conveyor and Transport as its
+feeder.** That is the programmer's reading of the names, not yet confirmed by the team.
+
+‡ Both gearbox motors carry the same name in Tuner X, so which is the left and which the right is not
+known, and `Constants` calls 38 the leader and 39 the follower by id alone. They are Kraken X44s and
+are **not Pro-licensed** (`docs/BRING_UP.md`, step 10). Ids 26 and 27 are on both `can_s0` (conveyor
+top, feeder bottom) and `can_s3` (the planned intake rollers): legal, since each bus is its own id
+space, and a trap for anything that takes an id alone, Find motor included.
+
+Controllers, from the plan's figures and not redone for the buses as found (§4a): SPI2 = 20.9%,
+SPI3 = 33.8%, SPI1 = 16.2%. All under the tool's targets.
 
 **Terminators.** The Wiring Planner's rule: *"Daisy-chain CANH/CANL device to device — it is a chain,
-not a rail with taps. 120 Ω at both ends of every bus."* Five buses in use, so **five far-end
-terminators** at the last device in each chain above.
+not a rail with taps. 120 Ω at both ends of every bus."* Four buses have devices on them (`can_s4` has
+none), so **four far-end terminators** at the last device in each chain above.
 
 ⚠ **The Systemcore end is an open question and the tool says so.** From
 `advanced/systemcore.md`, under *Facts we could not verify*:
@@ -461,21 +496,23 @@ too. Do this once, for one port, before wiring five buses.
 
 ### 4d. Duplicate-id check
 
-Redone by hand on 2026-10-05 for the ids now in `Constants.java` (`CanPlanTest` is what enforces it in
+Redone by hand on 2026-10-06 for the ids now in `Constants.java` (`CanPlanTest` is what enforces it in
 code). Ids only have to be unique within a bus:
 
 | Bus | Ids | Devices |
 |---|---|---:|
-| `can_s2` | 2 (Pigeon), 30-33 (drive), 34-37 (steer), 11-14 (CANcoder) | 13 |
-| `can_s0` | 20-23 (shooter), 40-41 (feeder), 42 (hood) | 7 |
-| `can_s1` | 43 (CANrange) | 1 |
-| `can_s3` | 24-25 (conveyor), 26-27 (intake) | 4 |
-| `can_s4` | 38-39 (deploy) | 2 |
+| `can_s2` | 23 (Pigeon), 12, 15, 18, 21 (drive), 11, 14, 17, 20 (steer), 19, 16, 13, 22 (CANcoder) | 13 |
+| `can_s0` | 30-33 (shooter), 25-26 (conveyor), 24 and 27 (feeder), 42 (hood, plan) | 9 |
+| `can_s1` | 43 (CANrange, plan) | 1 |
+| `can_s3` | 38-39 (deploy), 26-27 (intake rollers, plan) | 4 |
+| `can_s4` | none | 0 |
 
-27 devices, no id repeated on any bus. The motor ids are also all different from each other across
-the robot, and the CANrange's 43 is clear of every motor id (27 would have matched the intake right
-motor on the sheet's "Num Floor"). The earlier run of `catalyst_can_conflicts` was on 581's ids and is
-no longer the check.
+27 devices in the plan, no id repeated on any bus. **The motor ids are no longer all different across
+the robot:** 26 and 27 are each used twice, on `can_s0` (conveyor top, feeder bottom) and on `can_s3`
+(the planned intake rollers). That is legal, and it follows from the team's rule that the ids in Tuner X
+are never changed to suit the code; if the intake rollers turn up with other ids, the code takes theirs.
+The CANrange's 43 is clear of every motor id. The earlier run of `catalyst_can_conflicts` was on 581's
+ids and is no longer the check.
 
 ---
 
@@ -497,8 +534,9 @@ expects a CANrange and has no beam-break anywhere:
 `SmartIo.TOWER_SENSOR` is a separate sensor (581's tower sensor, moved from DIO 9 to SmartIO 0) and is
 not the hopper's.
 
-**So: only the bus assignment moves.** `HOPPER_CANRANGE` goes from `MECHANISM_BUS` to the new
-`SENSOR_BUS` (`can_s1`). No logic change, no new device, nothing to unwire.
+**So: only the bus assignment moved.** `HOPPER_CANRANGE` is on `SENSOR_BUS` (`can_s1`) in the code now.
+No logic change, no new device, nothing to unwire. It did **not** answer on 2026-10-06: id 43 and
+`can_s1` are still the plan (`placeholder(...)` in `Constants`), and nothing answered on `can_s1`.
 
 ---
 
@@ -528,18 +566,33 @@ something downstream. Do them before anyone crimps.**
    yellow/green; 120 Ω at the far end. Ring the chain out end to end before you plug it into
    Systemcore.
 11. **Then the other four buses.** Do not start bus two until bus one enumerates.
-12. **Apply the code changes** in §7 — nothing is on the right bus in code yet.
-13. **Find motor mode** (`docs/BRING_UP.md`) on every bus, and replace each id in `Constants.java`
-    with the number the robot actually reported. The robot refuses to drive until the drivetrain ids
-    and wheel zeros stop being placeholders; that is `DriveGuard` doing its job, not a fault.
+12. **The code changes** in §7 are applied (2026-10-06): every device is on the bus the robot showed.
+13. **Read the ids off the devices** (`docs/BRING_UP.md`, step 3: Tuner X, or `curl
+    "http://10.58.5.2:1250/?action=getdevices"`), and put in `Constants.java` the numbers the robot
+    actually reported; never renumber a device to suit the code. Done for the drivetrain and ten of the
+    thirteen mechanism motors; the intake rollers, the hood and the CANrange are still to find. The robot
+    refuses to drive until the drivetrain ids and wheel zeros stop being placeholders; that is
+    `DriveGuard` doing its job, not a fault, and it was clear at the end of the day.
 
 ---
 
 ## 7. The code changes
 
-**Not applied.** The diff is here and it is correct, but §2a may change the mechanism device list, and
-writing four new bus constants into code before the device list is confirmed writes the wrong plan
-down in a second place. Apply it at step 11, after the robot is wired.
+**Applied.** The bus constants, `canPlan()` and the call sites below are in the code now. The diff is
+kept as the record of what was planned, and the code differs from it in these places, because the robot
+differed from the plan on 2026-10-06 (§4b, §4c):
+
+- `DRIVETRAIN_BUS` and `SHOOTER_BUS` are plain literals (`"can_s2"`, `"can_s0"`), no longer `wiring(...)`
+  or `placeholder(...)`. `SENSOR_BUS` (`can_s1`) and `INTAKE_BUS` (`can_s3`) are still
+  `placeholder(...)`.
+- `EXTENDER_BUS` is `"can_s3"`, not `can_s4`: the deploy's two motors are on the intake's bus.
+  `can_s4` is in `allBuses()` but has no device.
+- The conveyor is on `SHOOTER_BUS`, not `INTAKE_BUS` (`Conveyor.java`), because the conveyor Talons
+  were on `can_s0`.
+- `Power.PDH_ID` is 1 and `PDH_BUS_INDEX` is 1 in the code, not the 0 the diff proposes; `PDH_PRESENT`
+  is false, so nothing reads them.
+- The call-site table's line numbers are from before the change; `grep -rn "_BUS" src/main/java` gives
+  the current ones.
 
 ### `Constants.java` — the buses
 
@@ -667,19 +720,22 @@ Every guess in this document, named.
    left; if it is 8–15, swap the MPMs and the front motors in §3.
 3. Which mechanisms count as "the shooter" — I put the four shooter motors, the hood and the feeder
    pair on `can_s0`, and the conveyor with the intake rollers on `can_s3`. Your five-bus list left
-   the hood, feeder and conveyor unassigned.
+   the hood, feeder and conveyor unassigned. The robot settled it differently on 2026-10-06: the
+   conveyor is on `can_s0` too, and `can_s3` carries the deploy (§4b, §4c).
 
 **CAN ids — all of them**
 
-4. **The motor ids in §4c are 5805's own, from the team's motor tracking sheet, and none has been seen
-   on Numbers.** Still guesses: the Pigeon and CANcoder ids (581's; the sheet tracks motors only);
-   which motor is on which corner or side (the sheet gives a pool of ids per role, so they are in
-   ascending order); and whether the hood and the two feeder motors exist at all at 40-42 (the sheet
-   does not list them). `Constants.java` marks all 13 drivetrain ids `wiring(...)` and all 14 mechanism
-   ids `placeholder(...)` precisely because of this. Confirm each with Find motor mode
-   (`docs/BRING_UP.md`) and replace the call with the bare number. **Wiring to a wrong id is an
-   afternoon lost.**
-5. The oddity of `DEPLOY_FOLLOWER` being id 30 among 15–27 is gone: it is 39 now, beside the leader's 38.
+4. **The CAN ids are now the robot's own for 23 of the 27 planned devices, and the rest are guesses.**
+   On 2026-10-06 the thirteen drivetrain devices, the eight Talons on `can_s0` and the two deploy
+   motors were read from the devices (Tuner X names and ids; the team's rule is that they are the
+   source of truth and are never renumbered for the code). Still guesses, because they did not answer
+   on any bus: the intake rollers (26 and 27 on `can_s3`), the hood (42 on `can_s0`) and the hopper
+   CANrange (43 on `can_s1`); also `INTAKE_BUS` and `SENSOR_BUS`, which only they sit on. They remain
+   `placeholder(...)` in `Constants.java`. **Wiring to a wrong id is an afternoon lost.**
+5. Unconfirmed readings of the names: that "Floor" is the code's conveyor and "Transport" its feeder
+   (the programmer's reading, not yet the team's), and which of the two gearbox motors named "Right
+   Intake Gearbox" is the left or right one (unknown; `Constants` calls 38 the leader by id alone).
+   `DEPLOY_FOLLOWER` is 39, beside the leader's 38.
 
 **Power**
 
