@@ -669,10 +669,14 @@ public final class Numbers {
    * robot set down 20 cm off its mark. Otherwise, for a routine that names a start (581's four), the
    * pose is reset to it: the routines drive to field coordinates, and a pose vision never placed is
    * wherever the robot last was, or the origin. ResetPoseForAuto off leaves the pose alone.
+   *
+   * <p>A routine that starts where no camera can see a tag (the trench ones, with the one shooter camera
+   * facing the guardrail) takes its start pose whatever the level says: a HEALTHY there can only be left
+   * over from before the robot was carried to its mark, and the trench has 19 cm to spare each side.
    */
   private void seedAutoStart(String name) {
     String from = "VISION";
-    if (!localization.healthy()) {
+    if (!localization.healthy() || autos.startsBlind(name)) {
       var start = autos.startPoseFor(name);
       if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
         drive.resetPose(start.get());
@@ -1383,10 +1387,15 @@ public final class Numbers {
       return;
     }
     boolean red = AllianceFlipUtil.shouldFlip();
-    if (headingSeededForRed == null || headingSeededForRed != red) {
-      headingSeededForRed = red;
-      drive.resetPose(new Pose2d(drive.getPose().getTranslation(),
-          org.wpilib.math.geometry.Rotation2d.fromDegrees(red ? 180.0 : 0.0)));
+    // The pose starts as Blue's, so the first look only acts on Red; after that, every change of
+    // alliance. A half turn added to the heading there is, not a heading written over it: a pose
+    // something else set, or a robot turned by hand since, keeps what it had.
+    boolean was = headingSeededForRed != null && headingSeededForRed;
+    headingSeededForRed = red;
+    if (red != was) {
+      Pose2d pose = drive.getPose();
+      drive.resetPose(new Pose2d(pose.getTranslation(),
+          pose.getRotation().plus(org.wpilib.math.geometry.Rotation2d.fromDegrees(180.0))));
     }
   }
 
