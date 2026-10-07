@@ -168,7 +168,7 @@ public class TunerConstants {
    * says what the worn tread really rolls.
    */
   public static final Distance kWheelRadius =
-      Inches.of(Constants.calibration("TunerConstants.WHEEL_RADIUS_IN", 2.0));
+      Inches.of(1.97); // nominal 2.0; 1.97 on Numbers, given by the team 2026-10-06
 
   // Theoretical free speed (m/s) at 12 V applied output, from the X60's FOC free speed through the
   // drive ratio to the wheel - so it follows the two placeholders it is made from.

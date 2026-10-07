@@ -55,7 +55,7 @@ class PlaceholdersTest {
     // measured. If one of these was replaced by a bare number, it was measured - or someone skipped
     // a step, which is what this test is for. The drivetrain ids and its bus left this list on
     // 2026-10-06: read from the robot, named per corner in Tuner X.
-    for (String n : List.of("SENSOR_BUS", "INTAKE_BUS", "TunerConstants.WHEEL_RADIUS_IN")) {
+    for (String n : List.of("SENSOR_BUS", "INTAKE_BUS")) {
       assertTrue(names.contains(n), n + " is no longer a placeholder - was it measured on the robot?");
     }
   }
