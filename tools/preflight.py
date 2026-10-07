@@ -35,7 +35,7 @@ FIELD_CENTRE = (8.2705, 4.0345)
 RED_HUB_TAGS = {2, 3, 4, 5, 8, 9, 10, 11}
 BLUE_HUB_TAGS = {18, 19, 20, 21, 24, 25, 26, 27}
 # Constants.Vision: 581's three tag cameras, their names and (placeholder) static addresses.
-CAMERAS = {"limelight-shooter": "10.58.5.11", "limelight-left": "10.58.5.12", "limelight-right": "10.58.5.13"}
+CAMERAS = {"limelight-shooter": "10.58.5.11"}  # the one camera fitted (2026-10-07); Constants.Vision.ALL
 NUMBERS = "/Catalyst/Numbers/"
 
 results = []

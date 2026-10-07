@@ -421,8 +421,13 @@ public final class Constants {
     public static final Camera RIGHT = placeholder("Vision.RIGHT",
         new Camera("limelight-right", "10.58.5.13", from581(-7.5111, 13.9087, 16.5995, 15.0, -90.0, 0.0)));
 
-    /** Every pose camera, in the order VisionSubsystem is given them. */
-    public static final List<Camera> ALL = List.of(SHOOTER, LEFT, RIGHT);
+    /**
+     * Every pose camera on the robot, in the order VisionSubsystem is given them. Numbers runs the
+     * shooter camera alone (the team, 2026-10-07); LEFT and RIGHT stay defined for the day they are
+     * fitted, and go back in this list then. A camera listed and absent is a standing error on the
+     * Driver Station and a failed line in the system check.
+     */
+    public static final List<Camera> ALL = List.of(SHOOTER);
 
     /** Camera CPU temperature at which vision health calls it hot. LL4s throttle above ~85 C. */
     public static final double CAMERA_HOT_CELSIUS = 80.0;

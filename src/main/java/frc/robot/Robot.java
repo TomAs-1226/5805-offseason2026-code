@@ -147,6 +147,24 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Trench out bump in, left", group = "Numbers",
+              description = "Depot side: trench out, two sweeps, bump in to shoot")
+  public static class TrenchBumpLeft extends CommandOpMode {
+    public TrenchBumpLeft() {
+      super(() -> ROBOT.autonomous("Trench out bump in, left", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.TRENCH_BUMP_LEFT)));
+    }
+  }
+
+  @Autonomous(name = "Trench out bump in, right", group = "Numbers",
+              description = "Outpost side: trench out, two sweeps, bump in to shoot")
+  public static class TrenchBumpRight extends CommandOpMode {
+    public TrenchBumpRight() {
+      super(() -> ROBOT.autonomous("Trench out bump in, right", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.TRENCH_BUMP_RIGHT)));
+    }
+  }
+
   // ------------------------------------------------------------------ bring-up (docs/BRING_UP.md)
 
   /**

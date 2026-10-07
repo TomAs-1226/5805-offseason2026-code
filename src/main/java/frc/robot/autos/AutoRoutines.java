@@ -200,6 +200,147 @@ public final class AutoRoutines {
     /** red (8.5, 4.4, -90 deg). */
     private static final Pose2d RIGHT_SPECIAL_RETURN_NEAR = bluePose(8.5, 4.4, -90);
 
+    // --- Trench out, bump in: two sweeps of the neutral-zone Fuel toward the middle (5805's own) -----
+    //
+    // Out through the trench, where the floor is flat and the wheels keep their count, so the robot
+    // knows where it is when it reaches the Fuel. Back over the bump, the short way to the shot, where
+    // the count may slip - and then the shooter's camera, which faces the hub from there, puts it right.
+    //
+    // Left is the depot side: the blue driver's left, high y. Right is the outpost side and is the left
+    // path reflected across the field's long centre line, point for point.
+    //
+    // The numbers the points are built from (RebuiltField, the 2026 welded layout):
+    //   trench, bump and hub share x = 4.626; a trench runs x 4.03 to 5.22 and is 1.243 m wide
+    //   the depot trench is y 6.826 to 8.069; the barrier beside it y 6.521 to 6.826; the bump y 4.667 to 6.521
+    //   the Fuel in the neutral zone lies x 7.36 to 9.18, y 1.42 to 6.65, the field's middle at y 4.03
+    //   Numbers over its bumpers is 0.864 long by 0.902 wide, and the intake reaches 0.17 past the front
+
+    /**
+     * In the trench and sideways on, the intake toward the field, as 581 starts - and stowed. The y is
+     * the middle of the trench's width for the robot over its bumpers: 19 cm clear on each side. The
+     * intake stays in until the robot is out of the trench (see {@link #INTAKE_OUT_AT}), because with
+     * it out the clearance on that side is 2 cm, and after a bump crossing the pose is not that good.
+     * (581 start 15 cm nearer the guardrail.)
+     */
+    private static final double TRENCH_Y = 7.45;
+
+    /** The point of each outward path where the robot is clear of the trench and the intake comes out. */
+    private static final int INTAKE_OUT_AT_SWEEP_1 = 1;
+    private static final int INTAKE_OUT_AT_SWEEP_2 = 4;
+
+    /** The bump is crossed square on, front first, 13 cm toward the hub from its centre as 581 does. */
+    private static final double BUMP_Y = 5.464;
+
+    /** Where it shoots from: 581's spot behind the bump, 2.2 m from the hub. */
+    private static final double SHOT_X = 2.964;
+
+    /** The heading there that puts the shooter, on the back, on the hub: the aim then has little to do. */
+    private static final double SHOT_HEADING_DEG = 139.0;
+
+    private static final double TRENCH_SPEED = 2.5;
+    private static final double OPEN_SPEED = 3.2;
+    private static final double SWEEP_SPEED = 2.0;
+    private static final double BUMP_SPEED = 1.8;
+
+    /** The first sweep's lane: the half of the Fuel nearest our side. */
+    private static final double LANE_1_X = 7.75;
+
+    /** The second sweep's lane, beside the first: what the first pass did not reach. */
+    private static final double LANE_2_X = 8.40;
+
+    /** A sweep starts above the Fuel and ends this far toward the middle: about a hopper's worth. */
+    private static final double SWEEP_START_Y = 6.80;
+    private static final double SWEEP_END_Y = 4.80;
+
+    private static final Pose2d TRENCH_BUMP_LEFT_START =
+            new Pose2d(4.44, TRENCH_Y, Rotation2d.fromDegrees(-90));
+
+    /** Start, out of the trench, onto the first lane, and down it toward the middle. */
+    static List<PathPoint> trenchBumpLeftSweep1() {
+        return List.of(
+                new PathPoint(4.44, TRENCH_Y, -90, TRENCH_SPEED),
+                new PathPoint(5.80, TRENCH_Y, -90, TRENCH_SPEED),
+                new PathPoint(7.05, 7.35, -90, OPEN_SPEED),
+                new PathPoint(LANE_1_X, SWEEP_START_Y, -90, SWEEP_SPEED),
+                new PathPoint(LANE_1_X, SWEEP_END_Y, -90, SWEEP_SPEED));
+    }
+
+    /** From the end of a lane: square up to the bump, over it front first, and to the shot. */
+    static List<PathPoint> trenchBumpLeftReturn(double laneX) {
+        return List.of(
+                new PathPoint(laneX, SWEEP_END_Y, -90, SWEEP_SPEED),
+                new PathPoint(6.85, 5.30, -180, OPEN_SPEED),
+                new PathPoint(6.00, BUMP_Y, -180, OPEN_SPEED),
+                new PathPoint(5.35, BUMP_Y, -180, BUMP_SPEED),
+                new PathPoint(3.90, BUMP_Y, -180, BUMP_SPEED),
+                new PathPoint(SHOT_X, BUMP_Y, SHOT_HEADING_DEG, 2.0));
+    }
+
+    /** From the shot: round to the trench's mouth, sideways on again, through it, and down the second lane. */
+    static List<PathPoint> trenchBumpLeftSweep2() {
+        return List.of(
+                new PathPoint(SHOT_X, BUMP_Y, SHOT_HEADING_DEG, OPEN_SPEED),
+                // Slow and short, so the 130 degree turn to sideways-on is finished well before the trench:
+                // the robot is wider corner to corner than the trench, and may not turn inside it.
+                new PathPoint(2.90, 6.70, -90, 1.8),
+                // Onto the trench's line at a shallow angle and a robot length before its mouth, so it
+                // enters straight.
+                new PathPoint(3.05, 7.36, -90, 1.4),
+                new PathPoint(3.45, TRENCH_Y, -90, 1.8),
+                new PathPoint(5.80, TRENCH_Y, -90, TRENCH_SPEED),
+                new PathPoint(7.55, 7.40, -90, OPEN_SPEED),
+                new PathPoint(LANE_2_X, SWEEP_START_Y, -90, SWEEP_SPEED),
+                new PathPoint(LANE_2_X, SWEEP_END_Y, -90, SWEEP_SPEED));
+    }
+
+    static List<PathPoint> mirrored(List<PathPoint> left) {
+        return left.stream().map(PathPoint::mirroredAcrossField).toList();
+    }
+
+    /** Where the intake comes out on each outward path: the index of the point just past the trench. */
+    static int[] trenchBumpIntakeOutAt() {
+        return new int[] {INTAKE_OUT_AT_SWEEP_1, INTAKE_OUT_AT_SWEEP_2};
+    }
+
+    /** Every path of the trench-and-bump routine, in the order it is driven; {@code right} for the outpost side. */
+    static List<List<PathPoint>> trenchBumpPaths(boolean right) {
+        List<List<PathPoint>> left = List.of(
+                trenchBumpLeftSweep1(), trenchBumpLeftReturn(LANE_1_X),
+                trenchBumpLeftSweep2(), trenchBumpLeftReturn(LANE_2_X));
+        return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
+    }
+
+    private static final double PATH_TIMEOUT_S = 7.0;
+
+    /**
+     * Trench out, bump in, twice. The intake comes out as the robot leaves the trench and runs down the
+     * lane; it stops as the lane ends, the shooter warms up on the way back, and the shot is aimed from
+     * behind the bump. The second shot is the last thing in the routine, so if the clock runs out it is
+     * the shot that is cut short and never the driving.
+     */
+    static List<RoutineStep> trenchBumpSteps(boolean right) {
+        List<List<PathPoint>> p = trenchBumpPaths(right);
+        List<RoutineStep> steps = new ArrayList<>();
+        steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
+        steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
+        steps.addAll(sweepCycle("Sweep 1", p.get(0), INTAKE_OUT_AT_SWEEP_1, p.get(1), PowerState.AUTO_FIRST_SEGMENT));
+        steps.addAll(sweepCycle("Sweep 2", p.get(2), INTAKE_OUT_AT_SWEEP_2, p.get(3), PowerState.PRIORITIZE_INTAKE));
+        return List.copyOf(steps);
+    }
+
+    private static List<RoutineStep> sweepCycle(
+            String label, List<PathPoint> out, int intakeOutAt, List<PathPoint> back, PowerState intakePower) {
+        return List.of(
+                new RoutineStep.Power(intakePower),
+                new RoutineStep.DrivePath(label + " out", out, PATH_TIMEOUT_S, intakeOutAt, RobotRequest.START_INTAKE),
+                new RoutineStep.Request(RobotRequest.STOP_INTAKE),
+                new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
+                new RoutineStep.DrivePath(label + " back", back, PATH_TIMEOUT_S),
+                new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
+                new RoutineStep.AimedShot(SHOT_MIN_S, SHOT_MAX_S),
+                new RoutineStep.Request(RobotRequest.IDLE));
+    }
+
     /** DoNothingAuto's own starting point is already blue in 581's source: {@code Point.ofBlue(kZero)}. */
     private static final Pose2d DO_NOTHING_START = Pose2d.kZero;
 
@@ -342,6 +483,7 @@ public final class AutoRoutines {
             commands.add(
                     switch (step) {
                         case RoutineStep.DriveTo d -> driveCommand(d, ctx.drive(), ctx.red());
+                        case RoutineStep.DrivePath p -> pathCommand(p, ctx);
                         case RoutineStep.Request r -> Commands.runOnce(requestAction(r.request(), ctx.robotManager()))
                                 .withName(r.request().name());
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
@@ -363,6 +505,60 @@ public final class AutoRoutines {
         return drive.driveToPose(() -> mirrored(step.blueTarget(), red), TRANSLATION_KP, POSE_TOLERANCE_M)
                 .withTimeout(step.timeoutSeconds())
                 .withName(step.label());
+    }
+
+    /** How hard the heading is pulled to the path's, and the most it may turn, while a path is followed. */
+    private static final double PATH_HEADING_KP = 5.0;
+    private static final double PATH_MAX_TURN_RADPS = 4.5;
+
+    /**
+     * Follow a path with {@link PathFollower}. The points are mirrored for Red as the leg starts, so one
+     * built before the alliance was known still drives the right way.
+     */
+    private static CatalystCommand pathCommand(RoutineStep.DrivePath step, AutoContext ctx) {
+        SwerveSubsystem drive = ctx.drive();
+        BooleanSupplier red = ctx.red();
+        PathFollower[] follower = new PathFollower[1];
+        double[] last = new double[1];
+        boolean[] arrived = new boolean[1];
+        boolean[] asked = new boolean[1];
+        return drive.run(() -> {
+                    double now = org.wpilib.system.Timer.getTimestamp();
+                    double dt = Math.clamp(now - last[0], 0.0, 0.1);
+                    last[0] = now;
+                    Pose2d pose = drive.getPose();
+                    PathFollower.Output out = follower[0].update(pose.getX(), pose.getY(), dt);
+                    double error = Math.toRadians(
+                            Math.IEEEremainder(out.headingDeg() - pose.getRotation().getDegrees(), 360.0));
+                    double turn = Math.clamp(PATH_HEADING_KP * error, -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS);
+                    arrived[0] = out.arrived();
+                    if (!asked[0] && step.request() != null
+                            && out.progressM() >= follower[0].distanceAt(step.requestAtPoint())) {
+                        asked[0] = true;
+                        requestAction(step.request(), ctx.robotManager()).run();
+                    }
+                    drive.driveFieldAbsolute(out.vx(), out.vy(), turn);
+                })
+                .beforeStarting(() -> {
+                    boolean flip = red.getAsBoolean();
+                    List<PathPoint> points = step.bluePoints().stream()
+                            .map(p -> flip ? flipped(p) : p)
+                            .toList();
+                    follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
+                    last[0] = org.wpilib.system.Timer.getTimestamp();
+                    arrived[0] = false;
+                    asked[0] = false;
+                })
+                .untilTrue(() -> arrived[0])
+                .finallyDo(interrupted -> drive.driveFieldAbsolute(0, 0, 0))
+                .withTimeout(step.timeoutSeconds())
+                .withName(step.label());
+    }
+
+    /** A blue point on Red: the field turned half a turn about its centre, as AllianceFlipUtil does a pose. */
+    static PathPoint flipped(PathPoint blue) {
+        Pose2d p = AllianceFlipUtil.flip(new Pose2d(blue.x(), blue.y(), Rotation2d.fromDegrees(blue.headingDeg())));
+        return new PathPoint(p.getX(), p.getY(), p.getRotation().getDegrees(), blue.maxSpeedMps());
     }
 
     /** {@code AllianceFlipUtil.flip} always flips; gate it on the routine's own {@code red}, not RobotState. */
@@ -421,7 +617,12 @@ public final class AutoRoutines {
         LEFT_NORMAL("Left normal", LEFT_START, AutoRoutines::leftNormal),
         RIGHT_NORMAL("Right normal", RIGHT_START, AutoRoutines::rightNormal),
         LEFT_SPECIAL("Left special", LEFT_SPECIAL_START, AutoRoutines::leftSpecial),
-        RIGHT_SPECIAL("Right special", RIGHT_SPECIAL_START, AutoRoutines::rightSpecial);
+        RIGHT_SPECIAL("Right special", RIGHT_SPECIAL_START, AutoRoutines::rightSpecial),
+        TRENCH_BUMP_LEFT("Trench out bump in, left", TRENCH_BUMP_LEFT_START, AutoRoutines::trenchBumpLeft),
+        TRENCH_BUMP_RIGHT("Trench out bump in, right",
+                new Pose2d(TRENCH_BUMP_LEFT_START.getX(), RebuiltField.FIELD_WIDTH_Y - TRENCH_BUMP_LEFT_START.getY(),
+                        Rotation2d.fromDegrees(90)),
+                AutoRoutines::trenchBumpRight);
 
         /** Dashboard/DS-facing name. */
         public final String label;
@@ -460,6 +661,16 @@ public final class AutoRoutines {
     public static CatalystCommand leftSpecial(AutoContext ctx) {
         configureField();
         return toCommand(leftSpecialSteps(), ctx).withName(Routine.LEFT_SPECIAL.label);
+    }
+
+    public static CatalystCommand trenchBumpLeft(AutoContext ctx) {
+        configureField();
+        return toCommand(trenchBumpSteps(false), ctx).withName(Routine.TRENCH_BUMP_LEFT.label);
+    }
+
+    public static CatalystCommand trenchBumpRight(AutoContext ctx) {
+        configureField();
+        return toCommand(trenchBumpSteps(true), ctx).withName(Routine.TRENCH_BUMP_RIGHT.label);
     }
 
     public static CatalystCommand rightSpecial(AutoContext ctx) {

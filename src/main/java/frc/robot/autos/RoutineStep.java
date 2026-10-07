@@ -16,6 +16,22 @@ public sealed interface RoutineStep {
     /** Drive to {@code blueTarget} (blue frame) with {@code SwerveSubsystem.driveToPose}. */
     record DriveTo(String label, Pose2d blueTarget, double timeoutSeconds) implements RoutineStep {}
 
+    /**
+     * Drive through {@code bluePoints} (blue frame) without stopping at each one, with {@link PathFollower}:
+     * the first point is where the leg starts, and the heading turns along it as the points say.
+     *
+     * <p>{@code request}, if there is one, is issued once as the robot passes point {@code
+     * requestAtPoint} without slowing for it: the intake comes out as the robot clears the trench.
+     */
+    record DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds,
+            int requestAtPoint, RobotRequest request) implements RoutineStep {
+
+        /** A path that asks for nothing on the way. */
+        public DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds) {
+            this(label, bluePoints, timeoutSeconds, -1, null);
+        }
+    }
+
     /** Issue one of RobotManager's public requests (see {@link RobotRequest}); fires once, does not block. */
     record Request(RobotRequest request) implements RoutineStep {}
 

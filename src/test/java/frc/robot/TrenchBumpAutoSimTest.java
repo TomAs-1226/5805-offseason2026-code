@@ -1,0 +1,98 @@
+package frc.robot;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import frc.robot.autos.AutoRoutines;
+import org.junit.jupiter.api.Test;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.Scheduler;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.simulation.DriverStationSim;
+
+/**
+ * The trench-out, bump-in routine through the whole robot in simulation: the real commands, the real
+ * managers and Phoenix's simulated drivetrain. {@code SweepPathsTest} says where the plan puts the
+ * robot; this says the robot code drives the plan, and how long the simulated drivetrain takes over it.
+ */
+class TrenchBumpAutoSimTest {
+
+  @Test
+  void theLeftRoutineDrivesBothSweepsAndComesBackToTheShot() throws Exception {
+    assert HAL.initialize(500, 0);
+    DriverStationSim.setDsAttached(true);
+    DriverStationSim.setAllianceStationId(org.wpilib.hardware.hal.AllianceStationID.BLUE_1);
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.AUTONOMOUS);
+    DriverStationSim.notifyNewData();
+    Thread.sleep(100);
+
+    Numbers robot = new Numbers();
+    for (int i = 0; i < 10; i++) {
+      robot.periodic();
+      Thread.sleep(20);
+    }
+
+    Command auto = robot.autonomous("Trench out bump in, left", true,
+        () -> robot.autos.routine(AutoRoutines.Routine.TRENCH_BUMP_LEFT));
+    System.out.println("[auto sim] pose from: " + org.wpilib.networktables.NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/Numbers/Auto/PoseFrom").getString("?") + ", start " + robot.autos.startPoseFor("Trench out bump in, left")
+        + ", pose now " + robot.drive.getPose());
+    Scheduler.getDefault().schedule(auto);
+
+    double shotX = 2.964;
+    double shotY = 5.464;
+    double furthestX = 0;
+    int visitsToShot = 0;
+    boolean away = true;
+    double firstShotAt = -1;
+    double secondShotAt = -1;
+    double finishedAt = -1;
+    int loops = 0;
+    // The robot code runs on the real clock, and a simulated loop takes about 60 ms, not 20: time is
+    // read from the clock the commands use, not counted in loops.
+    double startedAt = org.wpilib.system.Timer.getTimestamp();
+    java.util.Set<String> statesAtShot = new java.util.TreeSet<>();
+    // 26 s: long enough to see how late it is, if it is.
+    for (; loops < 900 && Scheduler.getDefault().isScheduledOrRunning(auto); loops++) {
+      robot.periodic();
+      Thread.sleep(20);
+      Pose2d pose = robot.drive.getPose();
+      double t = org.wpilib.system.Timer.getTimestamp() - startedAt;
+      furthestX = Math.max(furthestX, pose.getX());
+      double toShot = Math.hypot(pose.getX() - shotX, pose.getY() - shotY);
+      if (away && toShot < 0.25) {
+        away = false;
+        visitsToShot++;
+        if (visitsToShot == 1) {
+          firstShotAt = t;
+        } else if (visitsToShot == 2) {
+          secondShotAt = t;
+        }
+      } else if (toShot > 1.5) {
+        away = true;
+      }
+      if (toShot < 0.25) {
+        statesAtShot.add(robot.robotManager.getState().toString());
+      }
+      if (loops % 10 == 0) {
+        System.out.printf("[auto sim] t=%5.2f  (%.2f, %.2f) heading %6.1f  %s / %s%n", t, pose.getX(), pose.getY(),
+            pose.getRotation().getDegrees(), robot.robotManager.getState(), robot.hopperManager.getState());
+      }
+    }
+    if (!Scheduler.getDefault().isScheduledOrRunning(auto)) {
+      finishedAt = org.wpilib.system.Timer.getTimestamp() - startedAt;
+    }
+    System.out.printf("[auto sim] reached the first shot at %.2f s, the second at %.2f s, finished at %.2f s; furthest x %.2f%n",
+        firstShotAt, secondShotAt, finishedAt, furthestX);
+    System.out.println("[auto sim] RobotManager states at the shot: " + statesAtShot);
+
+    assertTrue(furthestX > 8.2, "it reached the second lane in the Fuel: furthest x " + furthestX);
+    assertTrue(visitsToShot >= 2, "it came back to the shot twice, got " + visitsToShot);
+    assertTrue(finishedAt > 0, "the routine ended by itself");
+    assertTrue(firstShotAt < 8.0, "the first sweep was back at the shot in " + firstShotAt + " s");
+
+    Scheduler.getDefault().cancelAll();
+    HAL.shutdown();
+  }
+}

@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover - depends on the laptop
     sys.exit("record needs pyntcore: pip install pyntcore")
 
 # Constants.Vision: 581's three tag cameras.
-CAMERAS = ["limelight-shooter", "limelight-left", "limelight-right"]
+CAMERAS = ["limelight-shooter"]  # the one camera fitted (2026-10-07)
 CORE = [
     "/FMSInfo/ControlWord",
     "/Catalyst/Swerve/HeadingDeg", "/Catalyst/Physics/PoseArray", "/Catalyst/Swerve/Pose",

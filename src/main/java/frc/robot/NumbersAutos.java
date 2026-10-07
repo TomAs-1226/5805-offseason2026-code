@@ -36,7 +36,9 @@ public final class NumbersAutos {
   /** 581's comp-bot autos, in the chooser's order. (Their Do nothing is this class's.) */
   static final List<AutoRoutines.Routine> FROM_581 = List.of(
       AutoRoutines.Routine.LEFT_NORMAL, AutoRoutines.Routine.RIGHT_NORMAL,
-      AutoRoutines.Routine.LEFT_SPECIAL, AutoRoutines.Routine.RIGHT_SPECIAL);
+      AutoRoutines.Routine.LEFT_SPECIAL, AutoRoutines.Routine.RIGHT_SPECIAL,
+      // 5805's own, listed with them so the chooser and the start check treat them alike.
+      AutoRoutines.Routine.TRENCH_BUMP_LEFT, AutoRoutines.Routine.TRENCH_BUMP_RIGHT);
 
   private final SwerveSubsystem drive;
   private final AutoRoutines.AutoContext context;
@@ -89,6 +91,16 @@ public final class NumbersAutos {
     String name = starts.containsKey(opModeName) ? opModeName : selector.getSelectedName();
     return Optional.ofNullable(starts.get(name))
         .map(p -> context.red().getAsBoolean() ? AllianceFlipUtil.flip(p) : p);
+  }
+
+  /**
+   * Whether a routine starts where the cameras cannot see a tag, so its start pose is the only pose
+   * worth having as it begins: the two that start sideways-on in a trench.
+   */
+  boolean startsBlind(String opModeName) {
+    String name = starts.containsKey(opModeName) ? opModeName : selector.getSelectedName();
+    return AutoRoutines.Routine.TRENCH_BUMP_LEFT.label.equals(name)
+        || AutoRoutines.Routine.TRENCH_BUMP_RIGHT.label.equals(name);
   }
 
   private String currentAutoName() {
