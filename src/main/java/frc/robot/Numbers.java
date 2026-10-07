@@ -400,6 +400,9 @@ public final class Numbers {
             // 581's tower sensor reads FALSE when fuel is present (pull-up); de-polarised here so the
             // managers speak in "fuel present" terms, gated by the DS toggle.
             () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
+    // From the first loop, not from the Drive mode's start: an autonomous or a bring-up mode that
+    // leaves the managers running would otherwise slide the intake out with no button down.
+    hopperManager.setOperatorWantsStow(intakeRestsIn);
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
 
     // The battery and the shot, as 581 has them for this robot (frc.robot.power, frc.robot.aiming):
