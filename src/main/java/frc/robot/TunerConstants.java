@@ -228,8 +228,9 @@ public class TunerConstants {
 
   // ------------------------------------------------------------------ the four modules
   //
-  // Encoder offsets are measured on the robot: wheels lined up forward by hand, bevel gears all on
-  // the robot's left, then the Zero wheels here mode reads each CANcoder, writes the magnet offset
+  // Encoder offsets are measured on the robot: wheels lined up forward by hand, bevel gears facing
+  // inside (toward the robot's centreline: how Numbers was zeroed on 2026-10-06, and the wheel
+  // directions passed that way with the inversions below), then the Zero wheels here mode reads each CANcoder, writes the magnet offset
   // that makes it read zero, and stores it in /home/systemcore/numbers-setup.properties. The 0.0
   // here is only the fallback for a robot that has never been zeroed - and a robot in that state
   // will not drive (DriveGuard).

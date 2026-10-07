@@ -22,23 +22,17 @@ import org.wpilib.math.geometry.Translation3d;
  *
  * <h2>The CAN plan</h2>
  *
- * <p><b>The motor ids come from 5805's own motor tracking sheet</b> (<em>5805 Motor Tracking</em>,
- * the "Num" column), not from 581 any more. The sheet allocates a pool per role - 30-33 drive,
- * 34-37 steer, 20-23 shooter, 24-25 transport (this code's conveyor), 26-27 floor (the intake
- * rollers), 38-39 intake pivot (the deploy) - so the ids within each group are in ascending order
- * here and <em>which motor went to which corner or side is still unknown</em>. That is what Find
- * motor mode settles (docs/BRING_UP.md); until it has, the drivetrain ids keep their {@code
- * wiring(...)} mark and {@link DriveGuard} refuses to drive. Then replace the call with the bare
- * number.
+ * <p><b>The ids are the robot's own</b>, read from the devices on 2026-10-06 (the first hardware
+ * day), where the team had named each one in Tuner X. Those names and ids are the source of truth:
+ * a device is never renumbered to suit this file. {@link Drivetrain} and {@link Mechanisms} list
+ * them; an id still inside a {@code placeholder(...)} belongs to a device that did not answer that
+ * day (the intake rollers, the hood, the hopper CANrange) and is still the plan.
  *
- * <p>The CANcoder ids and the Pigeon's are <b>not</b> on that sheet - it tracks motors - so those
- * are still 581's numbers and still guesses.
- *
- * <p><b>The sheet allocates no hood motor and no feeder motors to Numbers.</b> 581's robot had
- * three that this one does not appear to: {@code HOOD}, {@code FEEDER_TOP} and {@code
- * FEEDER_BOTTOM}. They are still declared, moved to 40-42 so they cannot collide with the real
- * shooter ids, and they will read as absent on the robot. Deciding whether Numbers has them is a
- * question for a person; deleting the subsystems on a spreadsheet's silence is not.
+ * <p><b>One reading is not settled.</b> The backpack carries "Top/Bottom Floor" (26, 25) and
+ * "Top/Bottom Transport" (24, 27). This file takes Floor as the conveyor and Transport as the
+ * feeder. The team's motor tracking sheet used the same two words the other way about - transport
+ * for the conveyor, floor for the intake rollers - so ask a person which rollers each pair turns
+ * before trusting either.
  *
  * <p><b>Five buses, one constant each</b>, so moving any of them is a one-line change. There is no
  * CANivore on Numbers, so all five are Systemcore's own:
