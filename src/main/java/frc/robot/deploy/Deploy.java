@@ -262,8 +262,9 @@ public class Deploy {
                 .withLeaderId(Constants.Mechanisms.DEPLOY_LEADER)
                 .withFollowerId(Constants.Mechanisms.DEPLOY_FOLLOWER)
                 .withAlignment(MotorAlignmentValue.Opposed)
-                .withLeaderInitialConfigs(motorConfig(InvertedValue.Clockwise_Positive, rotationsPerInch))
-                .withFollowerInitialConfigs(motorConfig(InvertedValue.CounterClockwise_Positive, rotationsPerInch))
+                // Swapped on the robot 2026-10-06: the hand measurement counted down as the intake came out.
+                .withLeaderInitialConfigs(motorConfig(InvertedValue.CounterClockwise_Positive, rotationsPerInch))
+                .withFollowerInitialConfigs(motorConfig(InvertedValue.Clockwise_Positive, rotationsPerInch))
                 .withFollowerUsesCommonLeaderConfigs(true));
 
     mechanism =
