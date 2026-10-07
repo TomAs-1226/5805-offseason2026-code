@@ -467,7 +467,9 @@ public final class Numbers {
         ShotSteadiness.DEFAULT_THRESHOLD_MPS2)));
 
     autos = new NumbersAutos(drive,
-        new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot));
+        new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot,
+            // A camera fix accepted in the last three seconds: the wheels have had no time to wander.
+            () -> localization.secondsSinceFix(Timer.getTimestamp()) < 3.0));
     startCheck = autos.startCheck(drive::getPose).tolerances(0.30, 10.0);
     checks = NumbersChecks.preDrive(this);
     HealthMonitor.systemCoreChecks();

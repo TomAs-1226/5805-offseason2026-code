@@ -2,6 +2,7 @@ package frc.robot.autos;
 
 import frc.lib.catalyst.command.CatalystCommand;
 import frc.lib.catalyst.command.Commands;
+import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.lib.catalyst.util.AllianceFlipUtil;
 import frc.robot.field.RebuiltField;
@@ -237,6 +238,20 @@ public final class AutoRoutines {
     /** The heading there that puts the shooter, on the back, on the hub: the aim then has little to do. */
     private static final double SHOT_HEADING_DEG = 139.0;
 
+    /** How near the trench's line the robot must be, and (PathFollower) square, before it goes in. */
+    private static final double TRENCH_GATE_M = 0.10;
+
+    /** The same for a bump, which is twice the robot's width. */
+    private static final double BUMP_GATE_M = 0.30;
+
+    /**
+     * The second sweep is only begun this early in auto. It takes about 8 s out and back and 2 s to
+     * shoot, so started later than this it ends with the robot out in the Fuel, holding what it picked
+     * up, when teleop begins - which is not a bad place to be, but the Fuel already in the hopper from
+     * a first sweep that ran long is better spent shooting.
+     */
+    private static final double SWEEP_2_LATEST_START_S = 11.0;
+
     private static final double TRENCH_SPEED = 2.5;
     private static final double OPEN_SPEED = 3.2;
     private static final double SWEEP_SPEED = 2.0;
@@ -271,7 +286,10 @@ public final class AutoRoutines {
                 new PathPoint(laneX, SWEEP_END_Y, -90, SWEEP_SPEED),
                 new PathPoint(6.85, 5.30, -180, OPEN_SPEED),
                 new PathPoint(6.00, BUMP_Y, -180, OPEN_SPEED),
-                new PathPoint(5.35, BUMP_Y, -180, BUMP_SPEED),
+                // The bump's edge: not onto it until square and within its width. It is 1.85 m wide and
+                // the robot 0.9, so the gate is loose - but a robot knocked sideways out in the Fuel
+                // must not climb it at an angle or half on the barrier.
+                new PathPoint(5.35, BUMP_Y, -180, BUMP_SPEED).gated(BUMP_GATE_M),
                 new PathPoint(3.90, BUMP_Y, -180, BUMP_SPEED),
                 new PathPoint(SHOT_X, BUMP_Y, SHOT_HEADING_DEG, 2.0));
     }
@@ -286,12 +304,32 @@ public final class AutoRoutines {
                 // Onto the trench's line at a shallow angle and a robot length before its mouth, so it
                 // enters straight.
                 new PathPoint(3.05, 7.36, -90, 1.4),
-                new PathPoint(3.45, TRENCH_Y, -90, 1.8),
+                // The trench's mouth: not into it until on its line and sideways-on.
+                new PathPoint(3.45, TRENCH_Y, -90, 1.8).gated(TRENCH_GATE_M),
                 new PathPoint(5.80, TRENCH_Y, -90, TRENCH_SPEED),
                 new PathPoint(7.55, 7.40, -90, OPEN_SPEED),
                 new PathPoint(LANE_2_X, SWEEP_START_Y, -90, SWEEP_SPEED),
                 new PathPoint(LANE_2_X, SWEEP_END_Y, -90, SWEEP_SPEED));
     }
+
+    /**
+     * The second sweep's other way out: over the bump, backwards, and round to the second lane. The
+     * trench has 19 cm to spare each side and the bump 47, so this is the way out when no camera has
+     * placed the robot since it last crossed the bump - a pose the wheels alone have kept.
+     */
+    static List<PathPoint> trenchBumpLeftSweep2OverBump() {
+        return List.of(
+                new PathPoint(SHOT_X, BUMP_Y, SHOT_HEADING_DEG, 2.0),
+                new PathPoint(3.90, BUMP_Y, -180, BUMP_SPEED).gated(BUMP_GATE_M),
+                new PathPoint(5.35, BUMP_Y, -180, BUMP_SPEED),
+                new PathPoint(6.30, 6.00, -135, OPEN_SPEED),
+                new PathPoint(7.55, 7.25, -90, OPEN_SPEED),
+                new PathPoint(LANE_2_X, SWEEP_START_Y, -90, SWEEP_SPEED),
+                new PathPoint(LANE_2_X, SWEEP_END_Y, -90, SWEEP_SPEED));
+    }
+
+    /** Where the intake comes out on that path: past the bump. */
+    private static final int INTAKE_OUT_AT_SWEEP_2_OVER_BUMP = 3;
 
     static List<PathPoint> mirrored(List<PathPoint> left) {
         return left.stream().map(PathPoint::mirroredAcrossField).toList();
@@ -299,14 +337,18 @@ public final class AutoRoutines {
 
     /** Where the intake comes out on each outward path: the index of the point just past the trench. */
     static int[] trenchBumpIntakeOutAt() {
-        return new int[] {INTAKE_OUT_AT_SWEEP_1, INTAKE_OUT_AT_SWEEP_2};
+        return new int[] {INTAKE_OUT_AT_SWEEP_1, INTAKE_OUT_AT_SWEEP_2, INTAKE_OUT_AT_SWEEP_2_OVER_BUMP};
     }
 
-    /** Every path of the trench-and-bump routine, in the order it is driven; {@code right} for the outpost side. */
+    /**
+     * Every path of the trench-and-bump routine, in the order it is driven, and last the second
+     * sweep's other way out; {@code right} for the outpost side.
+     */
     static List<List<PathPoint>> trenchBumpPaths(boolean right) {
         List<List<PathPoint>> left = List.of(
                 trenchBumpLeftSweep1(), trenchBumpLeftReturn(LANE_1_X),
-                trenchBumpLeftSweep2(), trenchBumpLeftReturn(LANE_2_X));
+                trenchBumpLeftSweep2(), trenchBumpLeftReturn(LANE_2_X),
+                trenchBumpLeftSweep2OverBump());
         return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
     }
 
@@ -323,16 +365,28 @@ public final class AutoRoutines {
         List<RoutineStep> steps = new ArrayList<>();
         steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
         steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
-        steps.addAll(sweepCycle("Sweep 1", p.get(0), INTAKE_OUT_AT_SWEEP_1, p.get(1), PowerState.AUTO_FIRST_SEGMENT));
-        steps.addAll(sweepCycle("Sweep 2", p.get(2), INTAKE_OUT_AT_SWEEP_2, p.get(3), PowerState.PRIORITIZE_INTAKE));
+        steps.addAll(sweepCycle("Sweep 1",
+                new RoutineStep.DrivePath("Sweep 1 out", p.get(0), PATH_TIMEOUT_S, INTAKE_OUT_AT_SWEEP_1,
+                        RobotRequest.START_INTAKE),
+                p.get(1), PowerState.AUTO_FIRST_SEGMENT));
+        // The second sweep: only with the time for it, through the trench only on a pose a camera has
+        // just placed (it has: the robot shot with its back, and the camera, to the hub) and over the
+        // bump otherwise.
+        steps.add(new RoutineStep.OnlyIfBefore(SWEEP_2_LATEST_START_S, sweepCycle("Sweep 2",
+                new RoutineStep.DrivePathEither(
+                        new RoutineStep.DrivePath("Sweep 2 out by the trench", p.get(2), PATH_TIMEOUT_S,
+                                INTAKE_OUT_AT_SWEEP_2, RobotRequest.START_INTAKE),
+                        new RoutineStep.DrivePath("Sweep 2 out over the bump", p.get(4), PATH_TIMEOUT_S,
+                                INTAKE_OUT_AT_SWEEP_2_OVER_BUMP, RobotRequest.START_INTAKE)),
+                p.get(3), PowerState.PRIORITIZE_INTAKE)));
         return List.copyOf(steps);
     }
 
     private static List<RoutineStep> sweepCycle(
-            String label, List<PathPoint> out, int intakeOutAt, List<PathPoint> back, PowerState intakePower) {
+            String label, RoutineStep out, List<PathPoint> back, PowerState intakePower) {
         return List.of(
                 new RoutineStep.Power(intakePower),
-                new RoutineStep.DrivePath(label + " out", out, PATH_TIMEOUT_S, intakeOutAt, RobotRequest.START_INTAKE),
+                out,
                 new RoutineStep.Request(RobotRequest.STOP_INTAKE),
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
                 new RoutineStep.DrivePath(label + " back", back, PATH_TIMEOUT_S),
@@ -478,12 +532,38 @@ public final class AutoRoutines {
     // ============================================================================================
 
     private static CatalystCommand toCommand(List<RoutineStep> steps, AutoContext ctx) {
+        double[] startedAt = {Double.NaN};
+        List<Command> commands = new ArrayList<>();
+        commands.add(Commands.runOnce(() -> startedAt[0] = org.wpilib.system.Timer.getTimestamp())
+                .withName("Start the routine's clock"));
+        commands.addAll(toCommands(steps, ctx, startedAt));
+        return Commands.sequence(commands.toArray(Command[]::new));
+    }
+
+    private static List<Command> toCommands(List<RoutineStep> steps, AutoContext ctx, double[] startedAt) {
         List<Command> commands = new ArrayList<>();
         for (RoutineStep step : steps) {
             commands.add(
                     switch (step) {
                         case RoutineStep.DriveTo d -> driveCommand(d, ctx.drive(), ctx.red());
                         case RoutineStep.DrivePath p -> pathCommand(p, ctx);
+                        case RoutineStep.DrivePathEither e -> Commands.either(
+                                        pathCommand(e.whenPoseIsFresh(), ctx),
+                                        pathCommand(e.otherwise(), ctx),
+                                        () -> {
+                                            boolean fresh = ctx.poseIsFresh() == null || ctx.poseIsFresh().getAsBoolean();
+                                            CatalystLog.log("Numbers/Auto/Chose",
+                                                    (fresh ? e.whenPoseIsFresh() : e.otherwise()).label());
+                                            return fresh;
+                                        })
+                                .withName(e.whenPoseIsFresh().label() + " or " + e.otherwise().label());
+                        case RoutineStep.OnlyIfBefore o -> Commands.either(
+                                        Commands.sequence(toCommands(o.steps(), ctx, startedAt).toArray(Command[]::new)),
+                                        Commands.runOnce(() -> CatalystLog.log("Numbers/Auto/Skipped",
+                                                "no time left for the rest: " + String.format("%.1f",
+                                                        org.wpilib.system.Timer.getTimestamp() - startedAt[0]) + " s gone")),
+                                        () -> org.wpilib.system.Timer.getTimestamp() - startedAt[0] < o.beforeSeconds())
+                                .withName("Only before " + o.beforeSeconds() + " s");
                         case RoutineStep.Request r -> Commands.runOnce(requestAction(r.request(), ctx.robotManager()))
                                 .withName(r.request().name());
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
@@ -498,7 +578,7 @@ public final class AutoRoutines {
                                 .withName("Power " + p.state().name());
                     });
         }
-        return Commands.sequence(commands.toArray(Command[]::new));
+        return commands;
     }
 
     private static CatalystCommand driveCommand(RoutineStep.DriveTo step, SwerveSubsystem drive, BooleanSupplier red) {
@@ -522,12 +602,14 @@ public final class AutoRoutines {
         double[] last = new double[1];
         boolean[] arrived = new boolean[1];
         boolean[] asked = new boolean[1];
+        Unstick unstick = new Unstick();
         return drive.run(() -> {
                     double now = org.wpilib.system.Timer.getTimestamp();
                     double dt = Math.clamp(now - last[0], 0.0, 0.1);
                     last[0] = now;
                     Pose2d pose = drive.getPose();
-                    PathFollower.Output out = follower[0].update(pose.getX(), pose.getY(), dt);
+                    PathFollower.Output out = follower[0].update(
+                            pose.getX(), pose.getY(), pose.getRotation().getDegrees(), dt);
                     double error = Math.toRadians(
                             Math.IEEEremainder(out.headingDeg() - pose.getRotation().getDegrees(), 360.0));
                     double turn = Math.clamp(PATH_HEADING_KP * error, -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS);
@@ -537,7 +619,14 @@ public final class AutoRoutines {
                         asked[0] = true;
                         requestAction(step.request(), ctx.robotManager()).run();
                     }
-                    drive.driveFieldAbsolute(out.vx(), out.vy(), turn);
+                    double[] v = unstick.adjust(out.vx(), out.vy(), pose.getX(), pose.getY(), now, out.holdingAtGate());
+                    CatalystLog.log("Numbers/Auto/Path", step.label());
+                    CatalystLog.log("Numbers/Auto/OffPathM", out.offPathM());
+                    CatalystLog.log("Numbers/Auto/Rejoining", out.rejoining());
+                    CatalystLog.log("Numbers/Auto/HoldingAtGate", out.holdingAtGate());
+                    CatalystLog.log("Numbers/Auto/BackingOff", unstick.backingOff());
+                    CatalystLog.log("Numbers/Auto/TimesBlocked", (long) unstick.timesBlocked());
+                    drive.driveFieldAbsolute(v[0], v[1], turn);
                 })
                 .beforeStarting(() -> {
                     boolean flip = red.getAsBoolean();
@@ -548,6 +637,7 @@ public final class AutoRoutines {
                     last[0] = org.wpilib.system.Timer.getTimestamp();
                     arrived[0] = false;
                     asked[0] = false;
+                    unstick.reset();
                 })
                 .untilTrue(() -> arrived[0])
                 .finallyDo(interrupted -> drive.driveFieldAbsolute(0, 0, 0))
@@ -555,10 +645,84 @@ public final class AutoRoutines {
                 .withName(step.label());
     }
 
+    /**
+     * What to do when the robot is being asked to move and is not: something is in the way, most likely
+     * another robot. Pushing harder at it gets nowhere and digs the wheels in, so after a moment the
+     * robot backs straight off the way it came for a moment and then goes again - by which time the
+     * follower is steering from where it now is, which is usually round whatever it was.
+     *
+     * <p>Plain arithmetic on what it is told, so a test can pin a robot and watch.
+     */
+    static final class Unstick {
+        private static final double ASKED_MPS = 0.8;
+        private static final double MOVING_MPS = 0.15;
+        private static final double BLOCKED_FOR_S = 0.6;
+        private static final double BACK_OFF_FOR_S = 0.45;
+        private static final double BACK_OFF_MPS = 1.0;
+
+        private double lastX = Double.NaN;
+        private double lastY = Double.NaN;
+        private double lastTime = Double.NaN;
+        private double speed = 0.0;
+        private double slowSince = Double.NaN;
+        private double backOffUntil = Double.NaN;
+        private double backX;
+        private double backY;
+        private int timesBlocked = 0;
+
+        void reset() {
+            lastX = Double.NaN;
+            slowSince = Double.NaN;
+            backOffUntil = Double.NaN;
+            speed = 0.0;
+        }
+
+        boolean backingOff() {
+            return !Double.isNaN(backOffUntil);
+        }
+
+        int timesBlocked() {
+            return timesBlocked;
+        }
+
+        /** The velocity to send: what was asked, or for a moment its opposite. */
+        double[] adjust(double vx, double vy, double x, double y, double now, boolean meantToBeStill) {
+            if (!Double.isNaN(lastX) && now > lastTime) {
+                double measured = Math.hypot(x - lastX, y - lastY) / (now - lastTime);
+                speed += 0.3 * (measured - speed);
+            }
+            lastX = x;
+            lastY = y;
+            lastTime = now;
+            if (backingOff()) {
+                if (now < backOffUntil) {
+                    return new double[] {backX, backY};
+                }
+                backOffUntil = Double.NaN;
+                slowSince = Double.NaN;
+            }
+            double asked = Math.hypot(vx, vy);
+            if (meantToBeStill || asked < ASKED_MPS || speed > MOVING_MPS) {
+                slowSince = Double.NaN;
+                return new double[] {vx, vy};
+            }
+            if (Double.isNaN(slowSince)) {
+                slowSince = now;
+            } else if (now - slowSince > BLOCKED_FOR_S) {
+                timesBlocked++;
+                backX = -vx / asked * BACK_OFF_MPS;
+                backY = -vy / asked * BACK_OFF_MPS;
+                backOffUntil = now + BACK_OFF_FOR_S;
+                return new double[] {backX, backY};
+            }
+            return new double[] {vx, vy};
+        }
+    }
+
     /** A blue point on Red: the field turned half a turn about its centre, as AllianceFlipUtil does a pose. */
     static PathPoint flipped(PathPoint blue) {
         Pose2d p = AllianceFlipUtil.flip(new Pose2d(blue.x(), blue.y(), Rotation2d.fromDegrees(blue.headingDeg())));
-        return new PathPoint(p.getX(), p.getY(), p.getRotation().getDegrees(), blue.maxSpeedMps());
+        return new PathPoint(p.getX(), p.getY(), p.getRotation().getDegrees(), blue.maxSpeedMps(), blue.gateM());
     }
 
     /** {@code AllianceFlipUtil.flip} always flips; gate it on the routine's own {@code red}, not RobotState. */
@@ -584,14 +748,23 @@ public final class AutoRoutines {
 
     /**
      * What a routine drives and asks: the swerve, RobotManager, the power manager (null: no power
-     * requests), the alliance, and the aimed shot (null: a plain wait of the longest shot).
+     * requests), the alliance, the aimed shot (null: a plain wait of the longest shot), and whether a
+     * camera has placed the robot in the last few seconds (null: taken as yes).
      */
     public record AutoContext(
             SwerveSubsystem drive,
             RobotManager robotManager,
             PowerManager power,
             BooleanSupplier red,
-            AimedShot aimedShot) {}
+            AimedShot aimedShot,
+            BooleanSupplier poseIsFresh) {
+
+        /** A context with no word on the pose: it is taken as fresh. */
+        public AutoContext(SwerveSubsystem drive, RobotManager robotManager, PowerManager power,
+                BooleanSupplier red, AimedShot aimedShot) {
+            this(drive, robotManager, power, red, aimedShot, null);
+        }
+    }
 
     /**
      * A command that holds the robot where it is and lets the aim turn it onto the shot: for {@code

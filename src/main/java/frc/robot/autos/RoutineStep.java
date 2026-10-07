@@ -32,6 +32,20 @@ public sealed interface RoutineStep {
         }
     }
 
+    /**
+     * One of two paths, chosen as the step starts: {@code whenPoseIsFresh} if a camera has placed the
+     * robot in the last few seconds, {@code otherwise} if not. The first may thread somewhere narrow;
+     * the second is the way to the same place that forgives a pose that has drifted.
+     */
+    record DrivePathEither(DrivePath whenPoseIsFresh, DrivePath otherwise) implements RoutineStep {}
+
+    /**
+     * Do {@code steps} only if the routine has been running for less than {@code beforeSeconds} when it
+     * gets here; otherwise skip them all. A routine thrown off its timing does the part it has time
+     * for, instead of starting something the end of auto will cut in half out on the field.
+     */
+    record OnlyIfBefore(double beforeSeconds, java.util.List<RoutineStep> steps) implements RoutineStep {}
+
     /** Issue one of RobotManager's public requests (see {@link RobotRequest}); fires once, does not block. */
     record Request(RobotRequest request) implements RoutineStep {}
 

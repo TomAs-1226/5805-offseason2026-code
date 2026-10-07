@@ -14,8 +14,21 @@ import frc.robot.field.RebuiltField;
  * @param y metres from the right-hand guardrail, seen from the blue driver station
  * @param headingDeg the front's direction, degrees anticlockwise from +x; the intake is the front
  * @param maxSpeedMps the speed cap on the leg that ends here
+ * @param gateM zero for an ordinary point. Above zero this point is the mouth of somewhere narrow, and
+ *     the robot does not pass it until it is within this many metres of the path and facing the way the
+ *     point says: it waits here and lines up. See {@link PathFollower}.
  */
-public record PathPoint(double x, double y, double headingDeg, double maxSpeedMps) {
+public record PathPoint(double x, double y, double headingDeg, double maxSpeedMps, double gateM) {
+
+    /** An ordinary point: no gate. */
+    public PathPoint(double x, double y, double headingDeg, double maxSpeedMps) {
+        this(x, y, headingDeg, maxSpeedMps, 0.0);
+    }
+
+    /** This point as the mouth of somewhere narrow. */
+    public PathPoint gated(double withinM) {
+        return new PathPoint(x, y, headingDeg, maxSpeedMps, withinM);
+    }
 
     /**
      * The same point for the routine on the other side of the field: reflected across the field's long
@@ -23,6 +36,6 @@ public record PathPoint(double x, double y, double headingDeg, double maxSpeedMp
      * drift apart.
      */
     public PathPoint mirroredAcrossField() {
-        return new PathPoint(x, RebuiltField.FIELD_WIDTH_Y - y, -headingDeg, maxSpeedMps);
+        return new PathPoint(x, RebuiltField.FIELD_WIDTH_Y - y, -headingDeg, maxSpeedMps, gateM);
     }
 }

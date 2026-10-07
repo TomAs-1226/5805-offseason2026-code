@@ -18,6 +18,18 @@ import java.util.List;
  * leg's own cap, what the next corners and the end allow given how hard the robot may brake, and what
  * it may have accelerated to since the last loop.
  *
+ * <p><b>When it is knocked off.</b> It has no schedule to fall behind, only a position, so a shove
+ * costs the distance it was shoved and nothing else:
+ *
+ * <ul>
+ *   <li>Further than {@link #OFF_PATH_M} from the path, it stops steering ahead and comes straight
+ *       back to the nearest point of what is left, slowly, then carries on from there.
+ *   <li>A point with a {@link PathPoint#gateM() gate} is the mouth of somewhere narrow. The robot does
+ *       not pass it until it is on the line and square; until then it holds at the gate and lines up.
+ *       Cutting back onto the path diagonally is fine in the open and is how a robot meets a trench
+ *       post.
+ * </ul>
+ *
  * <p>Everything is in the frame the points are in. The caller mirrors the points for Red first.
  */
 public final class PathFollower {
@@ -33,8 +45,21 @@ public final class PathFollower {
         public static final Limits DEFAULT = new Limits(3.0, 3.0, 0.7, 0.07);
     }
 
-    /** What to do this loop. */
-    public record Output(double vx, double vy, double headingDeg, boolean arrived, double progressM) {}
+    /**
+     * What to do this loop, and what it is doing.
+     *
+     * @param offPathM how far the robot is from the path
+     * @param rejoining it is far enough off to be coming straight back
+     * @param holdingAtGate it is waiting at the mouth of somewhere narrow until it is lined up
+     */
+    public record Output(double vx, double vy, double headingDeg, boolean arrived, double progressM,
+            double offPathM, boolean rejoining, boolean holdingAtGate) {}
+
+    /** Further off the path than this and it comes straight back rather than steering ahead. */
+    public static final double OFF_PATH_M = 0.35;
+
+    /** How fast it comes back. */
+    private static final double REJOIN_SPEED_MPS = 1.6;
 
     private static final double LOOKAHEAD_BASE_M = 0.25;
     private static final double LOOKAHEAD_PER_MPS_S = 0.18;
@@ -42,8 +67,11 @@ public final class PathFollower {
     /** Inside this of the end the speed is proportional to what is left, so it settles instead of orbiting. */
     private static final double END_ZONE_M = 0.35;
     private static final double END_KP = 3.5;
-    /** How far ahead of the last known progress the nearest point is searched for. */
+    /** How far ahead of the last known progress the nearest point is searched for, while on the path. */
     private static final double SEARCH_AHEAD_M = 1.2;
+    /** A tight gate (a trench) wants the heading this close; a loose one (a bump) twice it. */
+    private static final double GATE_HEADING_DEG = 5.0;
+    private static final double TIGHT_GATE_M = 0.15;
 
     private final List<PathPoint> points;
     private final Limits limits;
@@ -96,14 +124,16 @@ public final class PathFollower {
     /**
      * @param x the robot's centre, same frame as the points
      * @param y likewise
+     * @param headingDeg which way its front faces now
      * @param dtSeconds since the last call
      */
-    public Output update(double x, double y, double dtSeconds) {
-        progress = nearestProgress(x, y);
+    public Output update(double x, double y, double headingDeg, double dtSeconds) {
+        double offPath = locate(x, y);
         int leg = legAt(progress);
         PathPoint end = points.get(points.size() - 1);
         double toEnd = Math.hypot(end.x() - x, end.y() - y);
         double remaining = lengthM() - progress;
+        boolean rejoining = offPath > OFF_PATH_M;
 
         double allowed = points.get(leg + 1).maxSpeedMps();
         for (int i = leg + 1; i < points.size(); i++) {
@@ -112,21 +142,47 @@ public final class PathFollower {
             // time is braking for every cap further on as well.
             allowed = Math.min(allowed, Math.sqrt(speedAt[i] * speedAt[i] + 2 * limits.decelMps2 * gap));
         }
+        if (rejoining) {
+            allowed = Math.min(allowed, REJOIN_SPEED_MPS);
+        }
         commanded = Math.min(allowed, commanded + limits.accelMps2 * Math.max(0.0, dtSeconds));
+
+        // The next gate not yet passed, and whether the robot is lined up for it.
+        int gate = nextGate(leg);
+        boolean holding = false;
+        double aheadLimit = lengthM();
+        if (gate >= 0) {
+            PathPoint g = points.get(gate);
+            double headingOff = Math.abs(Math.IEEEremainder(g.headingDeg() - headingDeg, 360.0));
+            double headingTol = g.gateM() <= TIGHT_GATE_M ? GATE_HEADING_DEG : 2 * GATE_HEADING_DEG;
+            boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol;
+            if (!linedUp) {
+                // Nothing beyond the gate is steered at until the robot is lined up for it.
+                aheadLimit = at[gate];
+                holding = at[gate] - progress < 0.05;
+            }
+        }
 
         double speed = commanded;
         double tx;
         double ty;
+        double headingTarget = headingAt(progress);
         if (remaining < END_ZONE_M) {
             tx = end.x();
             ty = end.y();
             speed = Math.min(speed, END_KP * toEnd);
         } else {
-            double ahead = Math.min(lengthM(),
-                    progress + Math.min(LOOKAHEAD_MAX_M, LOOKAHEAD_BASE_M + LOOKAHEAD_PER_MPS_S * commanded));
+            double reach = rejoining ? 0.10
+                    : Math.min(LOOKAHEAD_MAX_M, LOOKAHEAD_BASE_M + LOOKAHEAD_PER_MPS_S * commanded);
+            double ahead = Math.min(aheadLimit, Math.min(lengthM(), progress + reach));
             double[] p = pointAt(ahead);
             tx = p[0];
             ty = p[1];
+            if (aheadLimit < lengthM() && aheadLimit - progress < END_ZONE_M) {
+                // Coming up to a gate it may not pass yet: settle on it, and face the way it asks.
+                speed = Math.min(speed, END_KP * Math.hypot(tx - x, ty - y));
+                headingTarget = points.get(gate).headingDeg();
+            }
         }
         double dx = tx - x;
         double dy = ty - y;
@@ -135,7 +191,8 @@ public final class PathFollower {
         double vy = d > 1e-6 ? speed * dy / d : 0.0;
 
         boolean arrived = toEnd < limits.endToleranceM && remaining < END_ZONE_M;
-        return new Output(arrived ? 0.0 : vx, arrived ? 0.0 : vy, headingAt(progress), arrived, progress);
+        return new Output(arrived ? 0.0 : vx, arrived ? 0.0 : vy, headingTarget, arrived, progress,
+                offPath, rejoining, holding);
     }
 
     /** The heading the path asks for at a distance along it, degrees. */
@@ -167,6 +224,16 @@ public final class PathFollower {
         return at.length - 2;
     }
 
+    /** The first gate at or beyond the end of this leg that the robot has not reached, or -1. */
+    private int nextGate(int leg) {
+        for (int i = leg + 1; i < points.size(); i++) {
+            if (points.get(i).gateM() > 0.0 && at[i] > progress + 1e-6) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /**
      * A corner is taken slower the sharper it is: nearly the leg's speed for a gentle bend, the floor
      * for a reversal. The lookahead rounds the corner, so this is the speed through that rounding.
@@ -183,11 +250,31 @@ public final class PathFollower {
         return Math.max(limits.cornerFloorMps, leg * keep * keep + limits.cornerFloorMps * (1 - keep * keep));
     }
 
-    /** The nearest point on the path at or just ahead of the last known progress: it never goes back. */
-    private double nearestProgress(double x, double y) {
+    /**
+     * Moves the progress to the nearest point of the path at or ahead of where it was, and says how far
+     * from the path the robot is. It looks a short way ahead; a robot that turns out to be far from that
+     * stretch has been knocked off, and then the whole of what is left is looked at - never what is
+     * behind, so it does not go back for a part of the path it has done. It also never looks past a
+     * gate it has not reached: a robot shoved alongside a trench must not decide it is already through.
+     */
+    private double locate(double x, double y) {
+        double limit = Math.min(lengthM(), progress + SEARCH_AHEAD_M);
+        double[] near = nearest(x, y, limit);
+        if (near[1] > OFF_PATH_M) {
+            int gate = nextGate(legAt(progress));
+            double[] wide = nearest(x, y, gate >= 0 ? at[gate] : lengthM());
+            if (wide[1] < near[1]) {
+                near = wide;
+            }
+        }
+        progress = near[0];
+        return near[1];
+    }
+
+    /** {nearest progress, its distance from the robot} over the path from the current progress to a limit. */
+    private double[] nearest(double x, double y, double limit) {
         double best = progress;
         double bestDist = Double.MAX_VALUE;
-        double limit = Math.min(lengthM(), progress + SEARCH_AHEAD_M);
         for (int i = 0; i < at.length - 1; i++) {
             if (at[i + 1] < progress || at[i] > limit) {
                 continue;
@@ -199,7 +286,7 @@ public final class PathFollower {
                 continue;
             }
             double t = ((x - a.x()) * (b.x() - a.x()) + (y - a.y()) * (b.y() - a.y())) / (len * len);
-            double s = Math.clamp(at[i] + Math.clamp(t, 0.0, 1.0) * len, progress, limit);
+            double s = Math.clamp(at[i] + Math.clamp(t, 0.0, 1.0) * len, progress, Math.max(progress, limit));
             double[] p = pointAt(s);
             double dist = Math.hypot(p[0] - x, p[1] - y);
             if (dist < bestDist) {
@@ -207,6 +294,6 @@ public final class PathFollower {
                 best = s;
             }
         }
-        return best;
+        return new double[] {best, bestDist == Double.MAX_VALUE ? 0.0 : bestDist};
     }
 }
