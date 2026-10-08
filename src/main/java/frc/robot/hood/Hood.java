@@ -71,8 +71,12 @@ public class Hood {
   /** 581's travel above the stop: what an unmeasured hood is taken to have. */
   public static final double NOMINAL_TRAVEL_DEG = MAX_ANGLE_DEG - ANGLE_FROM_HORIZONTAL_DEG;
 
-  /** How far short of its measured top the hood stops, deg. */
-  private static final double TOP_MARGIN_DEG = 1.0;
+  /**
+   * How far short of its measured top the hood stops, deg. With the motor controller's own limit half a
+   * degree above that, nothing drives it nearer than 1.5 deg to the hard stop: pressed on the stop
+   * the motor draws its whole current limit.
+   */
+  private static final double TOP_MARGIN_DEG = 2.0;
 
   /** A count within this of the stop, as a hand travel begins, is a hood that is down. */
   private static final double STARTS_DOWN_DEG = 3.5;

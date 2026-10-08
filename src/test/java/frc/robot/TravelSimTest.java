@@ -268,7 +268,7 @@ class TravelSimTest {
     assertTrue(top.ok(), top.message());
     assertEquals(28.0, top.travelDeg(), 0.3);
     assertTrue(hood.isMeasured());
-    assertEquals(11.0 + 28.0 - 1.0, hood.maxAngleDeg(), 0.3, "a degree short of its own top stop");
+    assertEquals(11.0 + 28.0 - 2.0, hood.maxAngleDeg(), 0.3, "two degrees short of its own top stop");
     assertTrue(hood.hasHomed());
     assertEquals("MEASURED", hood.zeroFrom());
     ask(hood, 45.0);
