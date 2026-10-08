@@ -184,8 +184,11 @@ public class RobotManager {
 
       case IDLE -> autoWarmupCondition() ? RobotManagerState.WARMUP_SCORE : currentState;
 
-      // Perfectly symmetric with the IDLE rule — no hysteresis (581).
-      case WARMUP_SCORE -> autoWarmupCondition() ? currentState : RobotManagerState.IDLE;
+      // Perfectly symmetric with the IDLE rule — no hysteresis (581). In auto a warm-up is the
+      // routine's own request and stands until the routine asks for something else: the driver's
+      // assist level, which autoWarmupCondition answers with, has nothing to say about it.
+      case WARMUP_SCORE ->
+          (autoWarmupCondition() || RobotState.isAutonomous()) ? currentState : RobotManagerState.IDLE;
 
       case PREPARE_FALLBACK_SCORE, FALLBACK_SCORE -> {
         // In pit functionality we don't care about anything but raw mechanism state.
@@ -460,7 +463,7 @@ public class RobotManager {
   }
 
   /** What is holding the current state back from shooting, for the driver's screen; "" when nothing is. */
-  String blockedBy() {
+  public String blockedBy() {
     String blocker = switch (state) {
       case PREPARE_SCORE -> isInAllianceZone() ? scoreBlocker() : "OUT OF ZONE";
       case PREPARE_FEED -> feedBlocker();

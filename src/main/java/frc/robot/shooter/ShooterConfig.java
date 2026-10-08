@@ -125,6 +125,22 @@ public final class ShooterConfig {
    * someone measures a different one on the robot. It does not account for a different squeeze on the
    * ball or a different exit angle; that is what {@link #rpmTrim()} is for.
    */
+  //
+  // The rollers on Numbers' shooter, weighed and measured by the team (2026-10-07): one large, 4 in
+  // across and 3.249 lb; two medium, 2 in and 0.813 lb each; three small, 1.5 in and 0.603 lb each. The
+  // large one is the flywheel the ball leaves from, and it is 581's size, so the tables stand as they
+  // are. What the weights say is how much the wheel slows for each ball, which the tables do not:
+  //
+  //   taken as solid cylinders (I = m r^2 / 2): large 0.0019 kg m^2, medium 0.00012 each, small 0.00005
+  //   each. If the smaller ones are geared to the large one's surface speed they turn 2 and 2.67 times as
+  //   fast and count 4 and 7.1 times as much: about 0.0039 kg m^2 in all at the flywheel. (A hollow
+  //   roller of the same weight is up to twice this.)
+  //   At 1600 RPM that is about 55 J stored. A Fuel leaving at 7 m/s carries about 5.5 J, and more with
+  //   spin: each ball takes roughly a tenth of it, 5 to 6 percent of the speed, and four abreast a
+  //   fifth - unless the motors put it back first, which is what FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD
+  //   is for. A volley that falls short on its later balls wants more feedforward, not more RPM.
+  public static final double FLYWHEEL_INERTIA_KG_M2 = 0.0039;
+
   public static final double REFERENCE_FLYWHEEL_DIAMETER_IN = 4.0;
   public static final double FLYWHEEL_DIAMETER_IN = 4.0;
 

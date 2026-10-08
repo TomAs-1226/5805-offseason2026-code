@@ -319,6 +319,9 @@ public final class Numbers {
   /** The alliance the heading was last seeded for; null before the first loop. */
   private Boolean headingSeededForRed = null;
 
+  /** The field velocity an autonomous shooting leg is asking for, blue origin; null outside one. */
+  private volatile double[] autoShotVelocity = null;
+
   /** Defend mode is on: mechanisms stopped and deaf, the drive on overdrive. The driver's A. */
   private boolean defend = false;
 
@@ -479,7 +482,19 @@ public final class Numbers {
         new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot,
             // A camera fix accepted in the last three seconds: the wheels have had no time to wander.
             () -> localization.secondsSinceFix(Timer.getTimestamp()) < 3.0,
-            () -> deploy.isFullyStowed()));
+            () -> deploy.isFullyStowed(),
+            new AutoRoutines.MovingAim() {
+              @Override
+              public boolean drive(double vxMps, double vyMps) {
+                autoShotVelocity = new double[] {vxMps, vyMps};
+                return aiming.drive(drivetrain);
+              }
+
+              @Override
+              public void end() {
+                autoShotVelocity = null;
+              }
+            }));
     startCheck = autos.startCheck(drive::getPose).tolerances(0.30, 10.0);
     checks = NumbersChecks.preDrive(this);
     HealthMonitor.systemCoreChecks();
@@ -1102,6 +1117,11 @@ public final class Numbers {
    * the shared control and the acceleration limit; nothing outside teleop. The aim leads its shot by it.
    */
   private double[] driverFieldVelocity() {
+    double[] auto = autoShotVelocity;
+    if (auto != null && RobotState.isEnabled()) {
+      // An autonomous shot on the move: the path's velocity stands where the sticks' would.
+      return auto;
+    }
     if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
       return new double[] {0.0, 0.0};
     }

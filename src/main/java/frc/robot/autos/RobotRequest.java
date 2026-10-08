@@ -21,8 +21,14 @@ public enum RobotRequest {
     /** {@link RobotManager#startIntake()} - 581's {@code intakeAutoRequest()}. */
     START_INTAKE,
 
-    /** {@link RobotManager#stopIntake()} - 581's {@code cancelIntakeRequest()}. */
+    /** {@link RobotManager#stopIntake()} - 581's {@code cancelIntakeRequest()}. The intake stays out. */
     STOP_INTAKE,
+
+    /**
+     * {@link RobotManager#stowDeployRequest()} - pull the intake in, as the driver's retract button
+     * does. It stays in until the next {@link #START_INTAKE}. Nothing shoots while it is in.
+     */
+    STOW_INTAKE,
 
     /**
      * {@link RobotManager#warmupScoreRequest()} - spins the shooter with the hood down while still

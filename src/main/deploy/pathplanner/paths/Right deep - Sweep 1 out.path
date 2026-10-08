@@ -1,28 +1,24 @@
 {
   "version": "2025.0",
   "waypoints": [
-    {"anchor": {"x": 3.6000, "y": 0.6190}, "prevControl": null, "nextControl": {"x": 3.8500, "y": 0.6190}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 5.7500, "y": 0.6190}, "prevControl": {"x": 5.5004, "y": 0.6046}, "nextControl": {"x": 5.9996, "y": 0.6334}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 6.2000, "y": 0.7690}, "prevControl": {"x": 5.9779, "y": 0.6541}, "nextControl": {"x": 6.4221, "y": 0.8839}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 7.2000, "y": 1.3690}, "prevControl": {"x": 6.9962, "y": 1.2242}, "nextControl": {"x": 7.4038, "y": 1.5138}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 8.1000, "y": 2.1190}, "prevControl": {"x": 8.0100, "y": 1.8857}, "nextControl": {"x": 8.1900, "y": 2.3523}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 7.7400, "y": 2.7690}, "prevControl": {"x": 7.9234, "y": 2.5991}, "nextControl": {"x": 7.5566, "y": 2.9389}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 7.0200, "y": 3.1190}, "prevControl": {"x": 7.2448, "y": 3.0097}, "nextControl": null, "isLocked": false, "linkedName": null}
+    {"anchor": {"x": 4.4300, "y": 0.6190}, "prevControl": null, "nextControl": {"x": 4.6800, "y": 0.6190}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 5.8000, "y": 0.6190}, "prevControl": {"x": 5.5506, "y": 0.6016}, "nextControl": {"x": 6.0494, "y": 0.6364}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 7.3000, "y": 0.8190}, "prevControl": {"x": 7.0560, "y": 0.7648}, "nextControl": {"x": 7.5440, "y": 0.8732}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 8.5000, "y": 1.2190}, "prevControl": {"x": 8.5111, "y": 0.9692}, "nextControl": {"x": 8.4889, "y": 1.4688}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 7.2144, "y": 2.7511}, "prevControl": {"x": 7.3751, "y": 2.5596}, "nextControl": null, "isLocked": false, "linkedName": null}
   ],
   "rotationTargets": [
-    {"waypointRelativePos": 1.0, "rotationDegrees": -180.0},
-    {"waypointRelativePos": 2.0, "rotationDegrees": 165.0},
-    {"waypointRelativePos": 3.0, "rotationDegrees": 55.0},
-    {"waypointRelativePos": 4.0, "rotationDegrees": 90.0},
-    {"waypointRelativePos": 5.0, "rotationDegrees": 125.0}
+    {"waypointRelativePos": 1.0, "rotationDegrees": 90.0},
+    {"waypointRelativePos": 2.0, "rotationDegrees": 130.0},
+    {"waypointRelativePos": 3.0, "rotationDegrees": 130.0}
   ],
   "constraintZones": [],
   "pointTowardsZones": [],
   "eventMarkers": [],
   "globalConstraints": {"maxVelocity": 3.2, "maxAcceleration": 3.0, "maxAngularVelocity": 258.0, "maxAngularAcceleration": 720.0, "nominalVoltage": 12.0, "unlimited": false},
-  "goalEndState": {"velocity": 0, "rotation": 150.0},
+  "goalEndState": {"velocity": 0, "rotation": 130.0},
   "reversed": false,
   "folder": "Trench out bump in",
-  "idealStartingState": {"velocity": 0, "rotation": -180.0},
+  "idealStartingState": {"velocity": 0, "rotation": 90.0},
   "useDefaultConstraints": false
 }

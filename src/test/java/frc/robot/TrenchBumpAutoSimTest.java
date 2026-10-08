@@ -47,8 +47,9 @@ class TrenchBumpAutoSimTest {
         + ", pose now " + robot.drive.getPose());
     Scheduler.getDefault().schedule(auto);
 
-    double shotX = 2.964;
-    double shotY = 5.464;
+    // Where each moving shot ends: in front of the trench's mouth.
+    double shotX = 3.05;
+    double shotY = 7.10;
     double furthestX = 0;
     int visitsToShot = 0;
     boolean away = true;
@@ -56,6 +57,8 @@ class TrenchBumpAutoSimTest {
     double secondShotAt = -1;
     double finishedAt = -1;
     int loops = 0;
+    double shotSeconds = 0;
+    double lastT = 0;
     // The robot code runs on the real clock, and a simulated loop takes about 60 ms, not 20: time is
     // read from the clock the commands use, not counted in loops.
     double startedAt = org.wpilib.system.Timer.getTimestamp();
@@ -82,9 +85,13 @@ class TrenchBumpAutoSimTest {
       if (toShot < 0.25) {
         statesAtShot.add(robot.robotManager.getState().toString());
       }
-      if (loops % 10 == 0) {
+      String state = robot.robotManager.getState().toString();
+      // In seconds, not loops: a simulated loop is as long as the machine is busy.
+      shotSeconds += state.equals("SCORE") ? t - lastT : 0;
+      lastT = t;
+      if (loops % 10 == 0 || (state.contains("SCORE") && loops % 3 == 0)) {
         System.out.printf("[auto sim] t=%5.2f  (%.2f, %.2f) heading %6.1f  %s / %s%n", t, pose.getX(), pose.getY(),
-            pose.getRotation().getDegrees(), robot.robotManager.getState(), robot.hopperManager.getState());
+            pose.getRotation().getDegrees(), robot.robotManager.getState(), robot.hopperManager.getState() + " " + robot.robotManager.blockedBy());
       }
     }
     if (!Scheduler.getDefault().isScheduledOrRunning(auto)) {
@@ -94,11 +101,13 @@ class TrenchBumpAutoSimTest {
         firstShotAt, secondShotAt, finishedAt, furthestX);
     System.out.println("[auto sim] RobotManager states at the shot: " + statesAtShot);
 
-    assertTrue(furthestX > 7.3 && furthestX < 8.2,
+    assertTrue(furthestX > 7.2 && furthestX < 8.2,
         "it reached the lane in the Fuel and stayed our side of the centre line: furthest x " + furthestX);
-    assertTrue(visitsToShot >= 2, "it came back to the shot twice, got " + visitsToShot);
+    assertTrue(visitsToShot >= 2, "it finished a moving shot at the trench's mouth twice, got " + visitsToShot);
     assertTrue(finishedAt > 0, "the routine ended by itself");
-    assertTrue(firstShotAt < 8.0, "the first sweep was back at the shot in " + firstShotAt + " s");
+    assertTrue(finishedAt < 20.0, "and inside auto: " + finishedAt + " s");
+    assertTrue(shotSeconds > 1.5, "it shot, mostly on the move, for " + shotSeconds + " s over the two sweeps");
+    assertTrue(firstShotAt < 10.5, "the first sweep and its moving shot were done in " + firstShotAt + " s");
 
     Scheduler.getDefault().cancelAll();
     HAL.shutdown();

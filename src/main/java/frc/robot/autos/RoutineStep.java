@@ -22,13 +22,22 @@ public sealed interface RoutineStep {
      *
      * <p>{@code request}, if there is one, is issued once as the robot passes point {@code
      * requestAtPoint} without slowing for it: the intake comes out as the robot clears the trench.
+     *
+     * <p>From the point {@code shootFromPoint} on (-1: never) the path is driven while RobotManager
+     * shoots: the path gives the way over the field and the aim, not the path, turns the robot.
      */
     record DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds,
-            int requestAtPoint, RobotRequest request) implements RoutineStep {
+            int requestAtPoint, RobotRequest request, int shootFromPoint) implements RoutineStep {
 
         /** A path that asks for nothing on the way. */
         public DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds) {
-            this(label, bluePoints, timeoutSeconds, -1, null);
+            this(label, bluePoints, timeoutSeconds, -1, null, -1);
+        }
+
+        /** A path with a request on the way, and no shooting. */
+        public DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds,
+                int requestAtPoint, RobotRequest request) {
+            this(label, bluePoints, timeoutSeconds, requestAtPoint, request, -1);
         }
     }
 

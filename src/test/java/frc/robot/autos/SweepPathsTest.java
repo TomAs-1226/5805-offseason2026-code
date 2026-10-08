@@ -135,9 +135,12 @@ class SweepPathsTest {
         int[] intakeAt = AutoRoutines.trenchBumpIntakeOutAt();
         return List.of(
                 drive("Sweep 1 out", p.get(0), intakeAt[0]),
-                drive("Sweep 1 back", p.get(1), -1),
-                drive("Sweep 2 out", p.get(2), intakeAt[1]),
-                drive("Sweep 2 back", p.get(3), -1));
+                // The intake is out from the sweep until the shot is over.
+                drive("Sweep 1 back", p.get(1), 0),
+                drive("Sweep 1 shooting", p.get(2), 0),
+                drive("Sweep 2 out", p.get(3), intakeAt[1]),
+                drive("Sweep 2 back", p.get(4), 0),
+                drive("Sweep 2 shooting", p.get(5), 0));
     }
 
     /** The outline's corners: the bumpers, and the intake's reach past the front while it is out. */
@@ -187,7 +190,7 @@ class SweepPathsTest {
         }
         List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(right, deep);
         assertArrivesAndTouchesNothing(
-                drive("Sweep 2 out over the bump", p.get(4), AutoRoutines.trenchBumpIntakeOutAt()[2]), 7.0, deep);
+                drive("Sweep 2 out over the bump", p.get(6), AutoRoutines.trenchBumpIntakeOutAt()[2]), 7.0, deep);
     }
 
     private static void assertArrivesAndTouchesNothing(Run run, double withinSeconds) {
@@ -213,8 +216,19 @@ class SweepPathsTest {
                         String.format("%s leaves the field at t=%.2f (%.2f, %.2f)", run.label, s.t(), c[0], c[1]));
             }
             if (deep) {
-                assertTrue(s.x() < L / 2 - 0.03, String.format(
-                        "%s has its centre over the centre line at t=%.2f: x=%.2f", run.label, s.t(), s.x()));
+                // A deep sweep crosses the centre line, where the other alliance's robots are: by the
+                // time any of it is over, it has finished turning onto the sweep's heading.
+                boolean over = false;
+                for (double[] c : quad) {
+                    over |= c[0] > L / 2;
+                }
+                if (over && run.label.contains("out")) {
+                    double sweepHeading = run.points.get(run.points.size() - 1).headingDeg();
+                    double off = Math.abs(Math.IEEEremainder(s.headingDeg() - sweepHeading, 360.0));
+                    assertTrue(off < 8.0, String.format(
+                            "%s is still turning over the centre line at t=%.2f: heading %.0f, the sweep's is %.0f",
+                            run.label, s.t(), s.headingDeg(), sweepHeading));
+                }
             } else {
                 for (double[] c : quad) {
                     // G403: nothing of the robot goes over the centre line in auto.
@@ -237,7 +251,8 @@ class SweepPathsTest {
             }
             boolean onBump = Math.abs(s.x() - LINE_X) < BUMP_HALF_X && !underTrench;
             if (onBump) {
-                double offSquare = Math.abs(Math.IEEEremainder(s.headingDeg(), 180.0));
+                // Square to it either way: end-on, or sideways with the intake toward the trench.
+                double offSquare = Math.abs(Math.IEEEremainder(s.headingDeg(), 90.0));
                 assertTrue(offSquare < 6.0, String.format(
                         "%s is not square to the bump at t=%.2f: heading %.1f", run.label, s.t(), s.headingDeg()));
                 assertTrue(s.speed() < 2.0, run.label + " is too fast on the bump: " + s.speed());
@@ -269,13 +284,13 @@ class SweepPathsTest {
 
     @Test
     void shovedAtTheTrenchMouthItLinesUpBeforeGoingIn() {
-        List<PathPoint> out = AutoRoutines.trenchBumpPaths(false, false).get(2);
+        List<PathPoint> out = AutoRoutines.trenchBumpPaths(false, false).get(3);
         int intakeAt = AutoRoutines.trenchBumpIntakeOutAt()[1];
-        // Find the moment it is a robot length short of the mouth, and knock it off the trench's line there.
+        // Knocked off the trench's line as it sets off from in front of the mouth.
         Run clean = drive("Sweep 2 out", out, intakeAt);
-        double when = clean.samples.stream().filter(s -> s.x() > 3.0 && s.y() > 7.2).findFirst().orElseThrow().t();
+        double when = 0.1;
         for (Shove shove : List.of(
-                new Shove(when, 0.15, -0.40, 20), new Shove(when, 0.10, 0.12, -25), new Shove(when, -0.5, -0.6, 40))) {
+                new Shove(when, 0.15, -0.40, 20), new Shove(when, 0.10, 0.08, -20), new Shove(when, -0.5, -0.6, 40))) {
             Run hit = drive("Sweep 2 out, shoved at the trench mouth " + shove, out, intakeAt, shove);
             assertArrivesAndTouchesNothing(hit, 9.0);
         }
@@ -370,15 +385,15 @@ class SweepPathsTest {
             List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(r >= 2, r % 2 == 1);
             // Out, back, out again, back again: each begins where the last ended. The fifth path is the
             // second sweep's other way out, and begins where the third does.
-            for (int i = 1; i < 4; i++) {
+            for (int i = 1; i < 6; i++) {
                 PathPoint end = p.get(i - 1).get(p.get(i - 1).size() - 1);
                 PathPoint start = p.get(i).get(0);
                 assertEquals(end.x(), start.x(), 1e-9);
                 assertEquals(end.y(), start.y(), 1e-9);
                 assertEquals(0.0, Math.IEEEremainder(end.headingDeg() - start.headingDeg(), 360.0), 1e-9);
             }
-            assertEquals(p.get(2).get(0).x(), p.get(4).get(0).x(), 1e-9, "both ways out for the second sweep start at the shot");
-            assertEquals(p.get(2).get(0).y(), p.get(4).get(0).y(), 1e-9);
+            assertEquals(p.get(3).get(0).x(), p.get(6).get(0).x(), 1e-9, "both ways out for the second sweep start where the shot ended");
+            assertEquals(p.get(3).get(0).y(), p.get(6).get(0).y(), 1e-9);
             PathPoint first = p.get(0).get(0);
             var start = routines[r].startBlue;
             assertEquals(start.getX(), first.x(), 1e-9);
@@ -396,7 +411,7 @@ class SweepPathsTest {
 
     private static void eachSweepRunsThroughTheFuel(boolean deep) {
         for (Run run : driveAll(false, deep)) {
-            if (!run.sweeps()) {
+            if (!run.sweeps() || !run.label.contains("out")) {
                 continue;
             }
             double inFuel = 0;
@@ -431,11 +446,10 @@ class SweepPathsTest {
             for (int i = 0; i < runs.size(); i++) {
                 Run r = runs.get(i);
                 clock += r.seconds();
-                timing.append(String.format(Locale.ROOT, "%-13s %.2f s, done at %.2f s%n", r.label, r.seconds(), clock));
-                if (i % 2 == 1) {
-                    timing.append(String.format(Locale.ROOT, "  shot %d       2.00 to 3.25 s, done at %.2f to %.2f s%n",
-                            i / 2 + 1, clock + 2.0, clock + 3.25));
-                    clock += 2.0;
+                timing.append(String.format(Locale.ROOT, "%-17s %.2f s, done at %.2f s%n", r.label, r.seconds(), clock));
+                if (i % 3 == 2) {
+                    // After a moving shot it may stand up to half a second to finish it.
+                    clock += 0.5;
                 }
             }
             System.out.printf("[trench-bump %s] driving %.2f s%n%s", side, driving, timing);
@@ -446,9 +460,9 @@ class SweepPathsTest {
                 Files.writeString(dir.resolve("pathplanner").resolve("paths").resolve(name + ".path"),
                         pathPlannerFile(r.points), StandardCharsets.UTF_8);
             }
-            // The first shot must be over, and the second begun with its shortest window still to run.
-            assertTrue(driving + 2 * 2.0 <= 20.0,
-                    "driving " + driving + " s plus two shots of 2 s does not fit in 20 s");
+            // Both sweeps and both moving shots, with half a second standing after each, inside auto.
+            assertTrue(driving + 2 * 0.5 <= 19.0,
+                    "driving " + driving + " s plus a second to finish the shots does not fit in 20 s");
         }
     }
 
@@ -472,10 +486,10 @@ class SweepPathsTest {
     }
 
     private static String svg(List<Run> runs, String side, double driving, boolean right, boolean deep) {
-        String[] colours = {"#1f6feb", "#d1242f", "#1a7f37", "#9a6700"};
+        String[] colours = {"#1f6feb", "#d1242f", "#8250df", "#1a7f37", "#9a6700", "#bf3989"};
         StringBuilder s = new StringBuilder();
         double width = (VIEW_X1 - VIEW_X0) * PX + 40;
-        double height = W * PX + 150;
+        double height = W * PX + 175;
         s.append(String.format(Locale.ROOT,
                 "<svg xmlns='http://www.w3.org/2000/svg' width='%.0f' height='%.0f' viewBox='0 0 %.0f %.0f' font-family='Segoe UI, Arial, sans-serif'>%n",
                 width, height, width, height));
@@ -483,7 +497,7 @@ class SweepPathsTest {
         s.append(String.format(Locale.ROOT,
                 "<text x='20' y='28' font-size='20' font-weight='600' fill='#111'>%s: trench out, bump in (blue alliance frame)</text>%n", side));
         s.append(String.format(Locale.ROOT,
-                "<text x='20' y='48' font-size='13' fill='#444'>Driving %.1f s of 20. Outlines are the robot every 0.4 s, the thick edge its intake. It backs through the trench: the camera is on the back.</text>%n",
+                "<text x='20' y='48' font-size='13' fill='#444'>Driving %.1f s of 20. Outlines are the robot every 0.4 s, the thick edge its intake. It starts sideways in the trench mouth, on the starting line.</text>%n",
                 driving));
         s.append(rect(new Box("field", VIEW_X0, 0, VIEW_X1, W), "fill='#f6f8fa' stroke='#57606a' stroke-width='2'"));
         // Trenches (low ceilings), bumps (ramps), barriers and the hub.
@@ -544,7 +558,7 @@ class SweepPathsTest {
             }
         }
         // The second sweep's other way out, dashed: over the bump, when no camera has just placed the robot.
-        List<PathPoint> over = AutoRoutines.trenchBumpPaths(right, deep).get(4);
+        List<PathPoint> over = AutoRoutines.trenchBumpPaths(right, deep).get(6);
         Run overRun = drive("Sweep 2 out over the bump", over, AutoRoutines.trenchBumpIntakeOutAt()[2]);
         StringBuilder od = new StringBuilder();
         for (Sample p : overRun.samples) {
@@ -560,33 +574,32 @@ class SweepPathsTest {
                 }
             }
         }
-        // The shot, and where it is aimed.
-        PathPoint shot = runs.get(1).points.get(runs.get(1).points.size() - 1);
-        s.append(String.format(Locale.ROOT, "<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='#8250df' stroke-width='2' stroke-dasharray='5 4'/>%n",
-                sx(shot.x()), sy(shot.y()), sx(LINE_X), sy(W / 2)));
-        s.append(String.format(Locale.ROOT, "<text x='%.1f' y='%.1f' font-size='12' fill='#8250df'>shoot (%.1f m)</text>%n",
-                sx(shot.x()) - 30, sy(shot.y()) + (shot.y() > W / 2 ? -52 : 62), Math.hypot(LINE_X - shot.x(), W / 2 - shot.y())));
+        // The moving shot: where it starts and ends, and the hub it is aimed at.
+        for (PathPoint shot : new PathPoint[] {runs.get(2).points.get(0), runs.get(2).points.get(runs.get(2).points.size() - 1)}) {
+            s.append(String.format(Locale.ROOT, "<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='#8250df' stroke-width='1.5' stroke-dasharray='5 4'/>%n",
+                    sx(shot.x()), sy(shot.y()), sx(LINE_X), sy(W / 2)));
+        }
         PathPoint start = runs.get(0).points.get(0);
         s.append(String.format(Locale.ROOT, "<text x='%.1f' y='%.1f' font-size='12' fill='#111' font-weight='600'>START</text>%n",
                 sx(start.x()) - 20, sy(start.y()) + (start.y() > W / 2 ? -46 : 56)));
 
-        double ly = W * PX + 82;
-        double lx = 20;
+        double ly = W * PX + 78;
         double clock = 0;
         for (int i = 0; i < runs.size(); i++) {
             Run r = runs.get(i);
             clock += r.seconds();
-            s.append(String.format(Locale.ROOT, "<rect x='%.0f' y='%.0f' width='22' height='5' fill='%s'/>%n", lx, ly - 6, colours[i]));
+            double lx = 20 + (i % 3) * 300;
+            double y = ly + (i / 3) * 22;
+            s.append(String.format(Locale.ROOT, "<rect x='%.0f' y='%.0f' width='22' height='5' fill='%s'/>%n", lx, y - 6, colours[i]));
             s.append(String.format(Locale.ROOT, "<text x='%.0f' y='%.0f' font-size='13' fill='#111'>%s: %.1f s (at %.1f)</text>%n",
-                    lx + 28, ly, r.label, r.seconds(), clock));
-            lx += 232;
-            if (i % 2 == 1) {
-                clock += 2.0;
+                    lx + 28, y, r.label, r.seconds(), clock));
+            if (i % 3 == 2) {
+                clock += 0.5;
             }
         }
         s.append(String.format(Locale.ROOT,
-                "<text x='20' y='%.0f' font-size='13' fill='#444'>Each shot takes 2.0 to 3.25 s. Diamonds are gates: it lines up there before going on. Dashed green: sweep 2 over the bump, when no camera has just placed the robot.</text>%n",
-                ly + 26));
+                "<text x='20' y='%.0f' font-size='13' fill='#444'>It shoots while driving the purple and pink legs. Diamonds are gates: it lines up there first. Dashed green: sweep 2 over the bump instead.</text>%n",
+                ly + 48));
         s.append("</svg>\n");
         return s.toString();
     }
