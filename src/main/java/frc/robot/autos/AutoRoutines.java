@@ -442,6 +442,10 @@ public final class AutoRoutines {
     /** After a moving shot, how long the robot may stand to finish it. */
     private static final double SHOT_FINISH_S = 1.0;
 
+    /** With no camera pose the whole shot is made standing at the end of the leg: at least and at most. */
+    private static final double BLIND_SHOT_SHORTEST_S = 1.5;
+    private static final double BLIND_SHOT_LONGEST_S = 3.0;
+
     /**
      * Trench out, sweep back toward the hub, bump in, shoot on the move to the trench's mouth; twice.
      * The second moving shot is the last thing in the routine, so if the clock runs out it is the shot
@@ -452,6 +456,9 @@ public final class AutoRoutines {
         List<RoutineStep> steps = new ArrayList<>();
         steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
         steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
+        // It starts in a trench: the intake is asked in, whatever teleop left asked for before this
+        // (run after a practice teleop with no restart between, it slid out at the enable).
+        steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
         steps.addAll(sweepCycle("Sweep 1",
                 new RoutineStep.DrivePath("Sweep 1 out", p.get(0), PATH_TIMEOUT_S, INTAKE_OUT_AT_SWEEP_1,
                         RobotRequest.START_INTAKE),
@@ -489,7 +496,11 @@ public final class AutoRoutines {
                 // shot is asked for, and from there the aim has the heading.
                 new RoutineStep.DrivePath(label + " back and shooting", backAndShooting, PATH_TIMEOUT_S,
                         back.size() - 1, RobotRequest.PREPARE_SCORE, back.size() - 1),
-                new RoutineStep.AimedShot(0.0, SHOT_FINISH_S),
+                new RoutineStep.AimedShotEither(
+                        new RoutineStep.AimedShot(0.0, SHOT_FINISH_S),
+                        // No camera: nothing was shot on the way here (the fallback shot is made
+                        // standing still), so this is all of it - the hood has to come up first.
+                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, BLIND_SHOT_LONGEST_S)),
                 new RoutineStep.Request(RobotRequest.IDLE));
     }
 
@@ -634,20 +645,34 @@ public final class AutoRoutines {
         List<Command> commands = new ArrayList<>();
         commands.add(Commands.runOnce(() -> startedAt[0] = org.wpilib.system.Timer.getTimestamp())
                 .withName("Start the routine's clock"));
-        commands.addAll(toCommands(steps, ctx, startedAt));
+        boolean[] lost = {false};
+        commands.add(Commands.runOnce(() -> lost[0] = false).withName("Start the routine"));
+        commands.addAll(toCommands(steps, ctx, startedAt, lost));
         return Commands.sequence(commands.toArray(Command[]::new));
     }
 
-    private static List<Command> toCommands(List<RoutineStep> steps, AutoContext ctx, double[] startedAt) {
+    /**
+     * A path that ran out of time without arriving has left the robot somewhere the rest of the routine
+     * was not written for - held in a trench by another robot, say, where the next path would turn it
+     * round. From then on every step is skipped: the intake and the shooter are stopped once, and the
+     * robot stays where it is until teleop.
+     */
+    private static Command unlessLost(Command step, boolean[] lost) {
+        return Commands.either(step, Commands.runOnce(() -> { }).withName("Skipped: the routine lost its way"),
+                () -> !lost[0]).withName(step.name());
+    }
+
+    private static List<Command> toCommands(
+            List<RoutineStep> steps, AutoContext ctx, double[] startedAt, boolean[] lost) {
         List<Command> commands = new ArrayList<>();
         for (RoutineStep step : steps) {
-            commands.add(
+            commands.add(unlessLost(
                     switch (step) {
                         case RoutineStep.DriveTo d -> driveCommand(d, ctx.drive(), ctx.red());
-                        case RoutineStep.DrivePath p -> pathCommand(p, ctx);
+                        case RoutineStep.DrivePath p -> pathCommand(p, ctx, lost);
                         case RoutineStep.DrivePathEither e -> Commands.either(
-                                        pathCommand(e.whenPoseIsFresh(), ctx),
-                                        pathCommand(e.otherwise(), ctx),
+                                        pathCommand(e.whenPoseIsFresh(), ctx, lost),
+                                        pathCommand(e.otherwise(), ctx, lost),
                                         () -> {
                                             boolean fresh = ctx.poseIsFresh() == null || ctx.poseIsFresh().getAsBoolean();
                                             CatalystLog.log("Numbers/Auto/Chose",
@@ -656,7 +681,7 @@ public final class AutoRoutines {
                                         })
                                 .withName(e.whenPoseIsFresh().label() + " or " + e.otherwise().label());
                         case RoutineStep.OnlyIfBefore o -> Commands.either(
-                                        Commands.sequence(toCommands(o.steps(), ctx, startedAt).toArray(Command[]::new)),
+                                        Commands.sequence(toCommands(o.steps(), ctx, startedAt, lost).toArray(Command[]::new)),
                                         Commands.runOnce(() -> CatalystLog.log("Numbers/Auto/Skipped",
                                                 "no time left for the rest: " + String.format("%.1f",
                                                         org.wpilib.system.Timer.getTimestamp() - startedAt[0]) + " s gone")),
@@ -665,18 +690,27 @@ public final class AutoRoutines {
                         case RoutineStep.Request r -> Commands.runOnce(requestAction(r.request(), ctx.robotManager()))
                                 .withName(r.request().name());
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
-                        case RoutineStep.AimedShot a -> ctx.aimedShot() != null
-                                ? ctx.aimedShot().shoot(a.minSeconds(), a.maxSeconds())
-                                : Commands.waitSeconds(a.maxSeconds());
+                        case RoutineStep.AimedShot a -> aimedShotCommand(a, ctx);
+                        case RoutineStep.AimedShotEither e -> Commands.either(
+                                        aimedShotCommand(e.whenPoseIsFresh(), ctx),
+                                        aimedShotCommand(e.otherwise(), ctx),
+                                        () -> ctx.poseIsFresh() == null || ctx.poseIsFresh().getAsBoolean())
+                                .withName("Aimed shot, by the pose");
                         case RoutineStep.Power p -> Commands.runOnce(() -> {
                                     if (ctx.power() != null) {
                                         ctx.power().request(p.state());
                                     }
                                 })
                                 .withName("Power " + p.state().name());
-                    });
+                    }, lost));
         }
         return commands;
+    }
+
+    private static Command aimedShotCommand(RoutineStep.AimedShot a, AutoContext ctx) {
+        return ctx.aimedShot() != null
+                ? ctx.aimedShot().shoot(a.minSeconds(), a.maxSeconds())
+                : Commands.waitSeconds(a.maxSeconds());
     }
 
     private static CatalystCommand driveCommand(RoutineStep.DriveTo step, SwerveSubsystem drive, BooleanSupplier red) {
@@ -693,7 +727,7 @@ public final class AutoRoutines {
      * Follow a path with {@link PathFollower}. The points are mirrored for Red as the leg starts, so one
      * built before the alliance was known still drives the right way.
      */
-    private static CatalystCommand pathCommand(RoutineStep.DrivePath step, AutoContext ctx) {
+    private static CatalystCommand pathCommand(RoutineStep.DrivePath step, AutoContext ctx, boolean[] lost) {
         SwerveSubsystem drive = ctx.drive();
         BooleanSupplier red = ctx.red();
         PathFollower[] follower = new PathFollower[1];
@@ -761,6 +795,13 @@ public final class AutoRoutines {
                         ctx.movingAim().end();
                     }
                     drive.driveFieldAbsolute(0, 0, 0);
+                    if (!arrived[0] && !lost[0]) {
+                        // Out of time, or auto ended, short of the path's end.
+                        lost[0] = true;
+                        CatalystLog.log("Numbers/Auto/Lost", step.label());
+                        ctx.robotManager().stopIntake();
+                        ctx.robotManager().idleRequest();
+                    }
                 })
                 .withTimeout(step.timeoutSeconds())
                 .withName(step.label());

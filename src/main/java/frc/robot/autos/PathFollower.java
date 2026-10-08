@@ -119,7 +119,19 @@ public final class PathFollower {
     public void reset() {
         progress = 0.0;
         commanded = 0.0;
+        gateCleared = -1;
     }
+
+    /**
+     * The last gate the robot went through lined up. A gate is passed by being lined up at it, not by
+     * the progress getting past it: held at one, the pose sits on the gate's own point, and the first
+     * few millimetres of noise along the path put the progress beyond it - which used to let the robot
+     * through a trench's mouth in a second or two with its intake still out.
+     */
+    private int gateCleared = -1;
+
+    /** Reached: this near the gate along the path, m. */
+    private static final double GATE_REACHED_M = 0.05;
 
     /**
      * @param x the robot's centre, same frame as the points
@@ -157,7 +169,7 @@ public final class PathFollower {
         commanded = Math.min(allowed, commanded + limits.accelMps2 * Math.max(0.0, dtSeconds));
 
         // The next gate not yet passed, and whether the robot is lined up for it.
-        int gate = nextGate(leg);
+        int gate = nextGate();
         boolean holding = false;
         double aheadLimit = lengthM();
         if (gate >= 0) {
@@ -166,6 +178,9 @@ public final class PathFollower {
             double headingTol = g.gateM() <= TIGHT_GATE_M ? GATE_HEADING_DEG : 2 * GATE_HEADING_DEG;
             boolean tight = g.gateM() <= TIGHT_GATE_M;
             boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol && (tightGatesOpen || !tight);
+            if (linedUp && at[gate] - progress < GATE_REACHED_M) {
+                gateCleared = gate;
+            }
             if (!linedUp) {
                 // Nothing beyond the gate is steered at until the robot is lined up for it.
                 aheadLimit = at[gate];
@@ -234,10 +249,10 @@ public final class PathFollower {
         return at.length - 2;
     }
 
-    /** The first gate at or beyond the end of this leg that the robot has not reached, or -1. */
-    private int nextGate(int leg) {
-        for (int i = leg + 1; i < points.size(); i++) {
-            if (points.get(i).gateM() > 0.0 && at[i] > progress + 1e-6) {
+    /** The first gate the robot has not gone through lined up, or -1. */
+    private int nextGate() {
+        for (int i = gateCleared + 1; i < points.size(); i++) {
+            if (points.get(i).gateM() > 0.0) {
                 return i;
             }
         }
@@ -268,11 +283,12 @@ public final class PathFollower {
      * gate it has not reached: a robot shoved alongside a trench must not decide it is already through.
      */
     private double locate(double x, double y) {
-        double limit = Math.min(lengthM(), progress + SEARCH_AHEAD_M);
+        int gate = nextGate();
+        double furthest = gate >= 0 ? at[gate] : lengthM();
+        double limit = Math.min(furthest, progress + SEARCH_AHEAD_M);
         double[] near = nearest(x, y, limit);
         if (near[1] > OFF_PATH_M) {
-            int gate = nextGate(legAt(progress));
-            double[] wide = nearest(x, y, gate >= 0 ? at[gate] : lengthM());
+            double[] wide = nearest(x, y, furthest);
             if (wide[1] < near[1]) {
                 near = wide;
             }

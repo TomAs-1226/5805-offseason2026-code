@@ -96,6 +96,17 @@ public final class NumbersAiming implements AimingStatus {
         this.field = field;
     }
 
+    private java.util.function.BooleanSupplier posePlaced = () -> true;
+
+    /**
+     * Whether the pose has ever been placed (by a camera, or an auto's start). While it has not, the robot
+     * is taken to be in its own alliance zone: that is where it is set down, and the origin it boots at is
+     * outside Red's, which turned the driver's shot into a feed.
+     */
+    public void setPosePlaced(java.util.function.BooleanSupplier posePlaced) {
+        this.posePlaced = posePlaced;
+    }
+
     /**
      * The shot's time of flight by distance, m to s: into the hub when scoring, to the feed location when feeding
      * (ShooterConfig's DISTANCE_TO_SCORE_TOF and DISTANCE_TO_FEED_TOF). Null leads nothing: aims at the goal itself.
@@ -224,6 +235,9 @@ public final class NumbersAiming implements AimingStatus {
 
     @Override
     public boolean inAllianceZone() {
+        if (!posePlaced.getAsBoolean()) {
+            return true;
+        }
         return field != null && Double.isFinite(x) ? field.inAllianceZone(x, y) : STUBS.inAllianceZone();
     }
 

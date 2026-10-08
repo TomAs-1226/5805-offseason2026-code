@@ -108,44 +108,10 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  // 581's comp-bot autos (frc.robot.autos.AutoRoutines). The names match the chooser's, which is how
-  // the auto start check knows where each expects the robot set down.
-
-  @Autonomous(name = "Left normal", group = "Numbers",
-              description = "581's depot side: three intake-and-shoot cycles")
-  public static class LeftNormal extends CommandOpMode {
-    public LeftNormal() {
-      super(() -> ROBOT.autonomous("Left normal", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_NORMAL)));
-    }
-  }
-
-  @Autonomous(name = "Right normal", group = "Numbers",
-              description = "581's outpost side: three intake-and-shoot cycles")
-  public static class RightNormal extends CommandOpMode {
-    public RightNormal() {
-      super(() -> ROBOT.autonomous("Right normal", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_NORMAL)));
-    }
-  }
-
-  @Autonomous(name = "Left special", group = "Numbers",
-              description = "581's left special: over the midline and back, one shot")
-  public static class LeftSpecial extends CommandOpMode {
-    public LeftSpecial() {
-      super(() -> ROBOT.autonomous("Left special", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_SPECIAL)));
-    }
-  }
-
-  @Autonomous(name = "Right special", group = "Numbers",
-              description = "581's right special: over the midline and back, one shot")
-  public static class RightSpecial extends CommandOpMode {
-    public RightSpecial() {
-      super(() -> ROBOT.autonomous("Right special", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_SPECIAL)));
-    }
-  }
+  // 581's four routines (Left/Right normal, Left/Right special) are not offered. Their splines were
+  // ported as single straight legs and never run: each leaves its start inside the trench on a
+  // diagonal, into the trench's inner wall within the first second (worked out 2026-10-08). The
+  // step lists stay in AutoRoutines for whoever gives them real paths.
 
   @Autonomous(name = "Left shallow 2-sweep", group = "Numbers",
               description = "Depot side, our side of the line: trench out, bump in")

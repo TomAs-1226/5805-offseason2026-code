@@ -18,6 +18,23 @@ except where it says so.
 
 Good: `robot runs <commit>` matches `git log -1`, and the recorder says `recording each enable`.
 
+Then, once, copy the robot's stored measurements to the laptop. That one file holds the wheel zeros and
+the intake and hood travel; without it the robot refuses to drive until the wheels are zeroed again.
+
+    scp systemcore@10.58.5.2:/home/systemcore/numbers-setup.properties docs/numbers-setup.backup.properties
+
+Do not leave `tools/record.py` running on the laptop that goes to the field.
+
+## 1b. Tower sensor (2 min)
+
+The code expects a Fuel sensor in the tower, on SmartIO port 0. Watch
+`/Catalyst/HopperManager/TowerSensorDebounced` and put a hand, then a Fuel, in front of it.
+
+- It changes with the hand: good, nothing to do.
+- There is no sensor, or it never changes: tell Claude. The default has to be switched off in code
+  (a Driver Station switch goes back to its default at every restart). Left on with no sensor, the
+  feeder either creeps Fuel into the idling flywheel or never stages any.
+
 ## 2. Flywheel (20 min) — the one untested change
 
 The speed loop's gain went from 14 to 3 and its current from 200 A to 80 A, from arithmetic, not from
@@ -27,19 +44,28 @@ the robot.
 - Stand still, hold RT for 5 s. Good: the wheels reach the shot speed and stay within 50 RPM of it, the
   state reads `FALLBACK_SCORE` (or `SCORE` once the camera works) without blinking, battery stays
   above 11 V.
-- If it sits below speed and the screen says `SPIN-UP`: the gain is too low. Raise
-  `Tuning/Shooter/kP` to 5, then 7.
-- If it hunts again: lower it to 2.
+- Read `Shooter/VelocityRPS` minus `Shooter/SetpointRPS` while it holds. Within 0.8 (that is 50 RPM)
+  either way is good.
+- Outside that, the screen says `SPIN-UP` and it will not shoot. It is more likely to sit **above** the
+  speed than below. The cure is the feedforward, not the gain: change `KS` in `ShooterConfig` by 3 times
+  the error (sitting 1.0 high: lower `KS` by 3) and deploy. There is no live knob for the flywheel.
+- If it hunts again: lower `KP` to 2 and deploy.
 
 ## 3. Intake shuffle with Fuel (10 min)
 
-Hold RT with Fuel in the hopper. Three numbers under `Tuning/HopperManager/`, all live:
+Hold RT with Fuel in the hopper. Four numbers under `/Catalyst/Numbers/Hopper/`, all live, and back at
+these values when the robot code restarts (so the ones that work go into the code before leaving):
 
 | Number | Now | Meaning |
 |---|---|---|
 | `ShuffleInInches` | 7.5 | how far in it comes every stroke (5.0 is fully in) |
 | `ShuffleShrinkPerStroke` | 0.75 | each stroke out is this much of the last |
-| `CompactionShuffleInterval` | 1.0 s | time per stroke |
+| `ShuffleSecondsPerStroke` | 1.0 | time per stroke; 0 holds it in |
+| `FuelAboardBelowMeters` | 0.55 | the hopper sensor reading under which there is Fuel aboard |
+
+With Fuel in the hopper, press D-pad up. Good: the intake stops at 7.5 in and
+`HopperManager/StowHeldOffFuel` reads true. If it goes all the way in, read
+`Numbers/Hopper/CanRangeMeters` and set `FuelAboardBelowMeters` just above it.
 
 ## 4. Shooter Limelight (45-60 min)
 
@@ -72,6 +98,11 @@ only shoots the fixed-distance fallback shot, standing still.
 No field tags at the shop: one printed 36h11 tag with the right id at the right height is enough for
 the taped-spot check.
 
+**If the camera is not proven by the end of the session, it gets switched off in code before the
+robot leaves** (`UseTagLimelights`; a Driver Station switch does not survive a restart). A camera with a
+wrong mount moves the robot's idea of where it is to the wrong place, mid-match, and the aim and the
+autos follow it. Without a camera the robot still plays: see "No camera" below.
+
 ## 5. Shots with a pose (30 min)
 
 From about 2 m, 3 m and 4 m in front of the hub, hold RT. One number to adjust:
@@ -89,9 +120,29 @@ Only after step 4. Order: **Left shallow** on Blue, then Right shallow, then a d
   design.
 - Shallow takes about 18 s. Deep takes about 20 s: its last second of shooting is cut off.
 
+## No camera: what the robot does
+
+- **RT** is one fixed shot, standing still: 2.79 m from the centre of the hub to the centre of the
+  robot. Find that spot on the practice field and give the driver a landmark for it. After a sweep
+  auto it uses the distance the wheels have kept instead, which drifts as the match goes on.
+- **Sweep autos** start from their mark, so set the robot down exactly, square to the trench. They make
+  each shot standing at the end of the leg (1.5 to 3 s) instead of on the move, the second pass goes
+  over the bump, and it is dropped if the first took too long.
+- **D-pad right**, held, is the shot that ignores every check.
+
 ## 7. Driver time
 
 Whatever is left. The pad map is `docs/controller-map.png`.
+
+## At the event
+
+- Power on with the hood down, the intake in, and the robot where it will start.
+- **Only the four sweep autos, Leave, Shoot and leave, and Do nothing are offered.** The other team's four
+  routines are gone from the list: as ported they drove into the trench wall.
+- **Leave drives 1.5 m the way the intake points.** Never from the sweep placement (sideways in a
+  trench): it goes into the wall. Shoot and leave is for a robot set down with its back to the hub.
+- An auto that is held up (a path takes over 7 s) stops where it is and waits for teleop.
+- Run `python tools/preflight.py` before each match. `drive guard` must PASS.
 
 ## Still to settle
 

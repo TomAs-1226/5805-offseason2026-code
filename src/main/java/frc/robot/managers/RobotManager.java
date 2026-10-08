@@ -70,6 +70,9 @@ public class RobotManager {
   private RobotManagerState state = RobotManagerState.IDLE;
   private double lastTransitionTimestamp = Timer.getTimestamp();
 
+  /** When the flywheel was last asked for a different speed (by more than the shooting tolerance). */
+  private double commandedRpmChangedAt = Double.NEGATIVE_INFINITY;
+
   private double scoringDistanceMeters = DEFAULT_SCORING_DISTANCE_METERS;
   private double feedingDistanceMeters = DEFAULT_FEEDING_DISTANCE_METERS;
 
@@ -150,7 +153,13 @@ public class RobotManager {
             : shooterToleranceRpmForState();
     boolean rawAtSpeed =
         commandedRpm > 0.0 && Math.abs(shooter.getVelocityRps() * 60.0 - commandedRpm) <= toleranceRpm;
-    shooterAtSpeedDebounced = shooterAtSpeedDebouncer.calculate(rawAtSpeed);
+    // The debounce rides through a ball's dip at one speed. Across a change of speed it would carry
+    // the old speed's answer - "at 250 RPM" for three loops after the shot asks for 1700 - and a
+    // gate with nothing else to wait for fed Fuel into an idling wheel.
+    boolean sameSpeedLongEnough =
+        Timer.getTimestamp() - commandedRpmChangedAt >= ShooterConfig.AT_GOAL_DEBOUNCE_SECONDS;
+    shooterAtSpeedDebounced =
+        shooterAtSpeedDebouncer.calculate(rawAtSpeed) && (rawAtSpeed || sameSpeedLongEnough);
   }
 
   // ==========================================================================================
@@ -234,12 +243,11 @@ public class RobotManager {
           yield scoreHeld ? RobotManagerState.PREPARE_SCORE : currentState;
         }
         // Continuous re-check: stay in SCORE only while the re-check holds (or the cancel flag is
-        // off), AND never near the trench, AND never with the deploy stowed. The last two are OUTSIDE
-        // the CANCEL_IN_PROGRESS_SHOT toggle — they ALWAYS abort a shot even with the flag off.
+        // off), AND never near the trench - which is OUTSIDE the CANCEL_IN_PROGRESS_SHOT toggle
+        // and always aborts a shot, even with the flag off.
         boolean stay =
             (!FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean() || scoreRecheck())
-                && !nearTrench()
-                && !hopperManager.deploy.isFullyStowed();
+                && !nearTrench();
         yield stay ? currentState : RobotManagerState.PREPARE_SCORE;
       }
 
@@ -274,6 +282,11 @@ public class RobotManager {
     // survive. The hopper is "controlled separately" — never touched in afterTransition, only in
     // whileInState — exactly as 581 does.
     requestPower(newState);
+    // The feeder-current feedforward belongs to the shooting states, which set it every loop. Left
+    // standing when a shot drops back to PREPARE it holds the wheel above its speed - 10 to 27 A is
+    // 200 to 540 RPM at this robot's gain - and the 50 RPM gate then never opens again while the
+    // button is held.
+    shooter.setFeedforwardAmps(0.0);
     switch (newState) {
       case IDLE -> {
         idleShooterAndHood();
@@ -446,8 +459,9 @@ public class RobotManager {
     if (!localizationTrustworthy()) return "POSE NOT TRUSTED";
     if (!hubActive()) return "HUB OFF";
     if (nearTrench()) return "NEAR TRENCH";
-    // Task-added, not 581's: never shoot with the deploy stowed.
-    if (hopperManager.deploy.isFullyStowed()) return "DEPLOY STOWED";
+    // No "deploy stowed" term. There was one, from when the intake rested out; since it rests in
+    // (2026-10-06) it could never clear: PREPARE leaves the hopper idle, the idle hopper keeps the
+    // intake in, and only SCORE - which this gate was holding - brings it out.
     return null;
   }
 
@@ -485,8 +499,7 @@ public class RobotManager {
 
   /**
    * The SCORE-stay re-check: the 8 gate terms that live inside the CANCEL_IN_PROGRESS_SHOT toggle
-   * (581). {@code !nearTrench()} and {@code !deploy.isFullyStowed()} are checked by the caller
-   * OUTSIDE the toggle, so they always abort.
+   * (581). {@code !nearTrench()} is checked by the caller OUTSIDE the toggle, so it always aborts.
    */
   private boolean scoreRecheck() {
     return swerveAtGoal()
@@ -589,11 +602,15 @@ public class RobotManager {
     // 581's tables are for 581's roller; the size of ours and the hand trim come in here, once, so
     // every state that asks for a table speed gets them and the tables stay as 581 measured them.
     double commanded = ShooterConfig.onThisRobot(rpm);
-    if (DSOptions.PIT_FUNCTIONALITY.get()) {
+    // Never on a field: left on from the pit it is an 800 RPM shot all match.
+    if (DSOptions.PIT_FUNCTIONALITY.get() && !RobotState.isFMSAttached()) {
       // A cap, not an override: a state that wants the wheels stopped still gets them stopped.
       commanded = Math.min(commanded, ShooterConfig.PIT_FUNCTIONALITY_RPM);
     }
     commanded = Math.min(commanded, ShooterConfig.MAX_SAFE_RPM);
+    if (Math.abs(commanded - commandedRpm) > ShooterConfig.RPM_TOLERANCE_ACTIVELY_SHOOTING) {
+      commandedRpmChangedAt = Timer.getTimestamp();
+    }
     commandedRpm = commanded;
     shooter.setTarget(commanded / 60.0);
   }

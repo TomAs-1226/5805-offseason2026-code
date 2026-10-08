@@ -50,7 +50,8 @@ final class TravelSetup {
 
   /** Once a loop, enabled or not. */
   void periodic() {
-    boolean wanted = request.get(false);
+    // Not on a field: measuring lets the intake and the hood go loose and forgets their zeros.
+    boolean wanted = request.get(false) && !(RobotState.isFMSAttached() && !measuring);
     boolean enabled = RobotState.isEnabled();
     if (!measuring && wanted) {
       if (enabled) {

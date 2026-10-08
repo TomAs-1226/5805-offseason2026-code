@@ -169,7 +169,7 @@ The driver can fix these:
 
 The rest mean **keep holding the button**; the robot is working on it: HEADING, ROBOT BUMPED, SPIN-UP,
 HOOD, POSE NOT TRUSTED, HUB OFF (the hub is off in this shift; it will shoot when it comes on, if RT is
-still held), DEPLOY STOWED, FEED PATH BLOCKED, POSE LOST.
+still held), FEED PATH BLOCKED, POSE LOST.
 
 **`Numbers/Localization/Level`**: how far the pose can be trusted.
 

@@ -156,8 +156,12 @@ public final class Numbers {
    * The CANrange reads 0.62 to 0.66 m to the floor of the empty hopper (on the robot, 2026-10-07) and
    * a Fuel is 0.15 m across, so anything nearer than this is Fuel. Not yet checked with Fuel in it.
    */
-  private final frc.lib.catalyst.util.TunableNumber fuelAboardBelowMeters =
-      new frc.lib.catalyst.util.TunableNumber("Numbers/Hopper/FuelAboardBelowMeters", 0.55);
+  private static final double FUEL_ABOARD_BELOW_METERS = 0.55;
+
+  /** Live on {@code /Catalyst/Numbers/Hopper/FuelAboardBelowMeters}; back at the value above on a restart. */
+  private final org.wpilib.networktables.NetworkTableEntry fuelAboardBelowMeters =
+      org.wpilib.networktables.NetworkTableInstance.getDefault()
+          .getEntry("/Catalyst/Numbers/Hopper/FuelAboardBelowMeters");
 
   // ------------------------------------------------------------------ hardware
   public final SwerveDrivetrain<TalonFX, TalonFX, CANcoder> drivetrain;
@@ -329,6 +333,13 @@ public final class Numbers {
   /** The field velocity an autonomous shooting leg is asking for, blue origin; null outside one. */
   private volatile double[] autoShotVelocity = null;
 
+  /**
+   * Whether anything has ever said where the robot is: a camera, or an auto's start mark. Until then
+   * the pose is the origin it boots at, and a shot worked out from it is at a distance of 6 m on Blue
+   * and 12 m on Red, from a robot that on Red is "outside its zone" and feeds instead of scoring.
+   */
+  private boolean posePlaced = false;
+
   /** Defend mode is on: mechanisms stopped and deaf, the drive on overdrive. The driver's A. */
   private boolean defend = false;
 
@@ -427,9 +438,11 @@ public final class Numbers {
             () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
     // A sensor that is not answering reads 0 m; that is no Fuel, and the stow goes all the way in as
     // it always did.
+    fuelAboardBelowMeters.setDefaultDouble(FUEL_ABOARD_BELOW_METERS);
     hopperManager.setFuelAboard(() -> frc.robot.config.DSOptions.USE_CANRANGE.get()
         && hopperCanRange.isConnected()
-        && hopperCanRange.getDistance().getValueAsDouble() < fuelAboardBelowMeters.get());
+        && hopperCanRange.getDistance().getValueAsDouble()
+            < Math.clamp(fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8));
     // From the first loop, not from the Drive mode's start: an autonomous or a bring-up mode that
     // leaves the managers running would otherwise slide the intake out with no button down.
     hopperManager.setOperatorWantsStow(intakeRestsIn);
@@ -445,6 +458,7 @@ public final class Numbers {
             new AimDriveShaper.Config().maxModuleSpeed(drive.getMaxSpeedMPS()), wheelPositions())),
         new AimedDrive());
     aiming.setField(new RebuiltFieldAnswers(Numbers::red));
+    aiming.setPosePlaced(() -> posePlaced);
     aiming.setTimeOfFlightTables(
         ShooterConfig.DISTANCE_TO_SCORE_TOF::get, ShooterConfig.DISTANCE_TO_FEED_TOF::get);
     robotManager.setAimingStatus(aiming);
@@ -662,6 +676,10 @@ public final class Numbers {
     armHomingOnFirstEnable();
     hubActivity.teleopInit();
     robotManager.teleopInit();
+    // An auto the clock cut off between its START_INTAKE and its STOP_INTAKE leaves the request
+    // standing: teleop began intaking with no button down, and D-pad up could not pull it in.
+    hopperManager.setDriverWantsIntake(false);
+    hopperManager.setDriverWantsEject(false);
     DriveGuard.Verdict v = guard(DriveGuard.Use.DRIVE);
     if (v.allowed()) {
       drive.setDefaultCommand(teleopDrive());
@@ -737,6 +755,7 @@ public final class Numbers {
     } else if (seeingATag || !localization.healthy() || autos.startsBlind(name)) {
       if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
         drive.resetPose(start.get());
+        posePlaced = true;
         from = seeingATag ? "START POSE (the heading was not the routine's)" : "START POSE";
       } else {
         from = start.isPresent() ? "NOTHING (ResetPoseForAuto off)" : "NOTHING (routine needs none)";
@@ -1083,6 +1102,10 @@ public final class Numbers {
     if (groundTruth) {
       localization.recordFix(now, 0.0);
     }
+    if (groundTruth || vision.isSeeded()) {
+      posePlaced = true;
+    }
+    CatalystLog.log("Numbers/Localization/PosePlaced", posePlaced);
     LocalizationStatus.Level level = localization.update(now,
         frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), groundTruth || vision.isSeeded(), onField,
         physics.analyze().isSlipping());
@@ -1121,12 +1144,14 @@ public final class Numbers {
     aiming.update(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
         pose.getRotation().getRadians(), Math.toRadians(pigeon.getYawRate()), asked[0], asked[1],
         drive.getCurrentSpeed());
+    // From a pose nothing has placed, no distance: RobotManager keeps its own (2.79 m to the hub),
+    // which is the shot to make from a known spot when the robot does not know where it is.
     double scoring = aiming.scoringDistanceM();
-    if (Double.isFinite(scoring)) {
+    if (posePlaced && Double.isFinite(scoring)) {
       robotManager.setScoringDistanceMeters(scoring);
     }
     double feeding = aiming.feedingDistanceM();
-    if (Double.isFinite(feeding)) {
+    if (posePlaced && Double.isFinite(feeding)) {
       robotManager.setFeedingDistanceMeters(feeding);
     }
   }
@@ -1280,7 +1305,12 @@ public final class Numbers {
       primary.applySupplyLimit(amps);
       SupplyLimits.of(flywheel.getSecondaryMotor()).applySupplyLimit(amps);
     });
-    m.put(PowerManager.Load.INTAKE, SupplyLimits.of(intake.getMechanism().getMotor()));
+    // Not while the rollers are not on the robot (their ids are still the plan's): each write to a
+    // motor that is not there waits 0.1 s for it, and the feeder's, the conveyor's and the drive's
+    // limits, written after it, arrived a fifth of a second late at the start of every shot.
+    if (!Constants.isPlaceholder("Mechanisms.INTAKE_LEFT")) {
+      m.put(PowerManager.Load.INTAKE, SupplyLimits.of(intake.getMechanism().getMotor()));
+    }
     var deployMotors = deploy.getMechanism().getDifferentialMechanism();
     m.put(PowerManager.Load.DEPLOY, SupplyLimits.of(deployMotors.getLeader(), deployMotors.getFollower()));
     m.put(PowerManager.Load.HOOD, SupplyLimits.of(hood.getMechanism().getMotor()));
@@ -1493,6 +1523,13 @@ public final class Numbers {
       return;
     }
     boolean red = AllianceFlipUtil.shouldFlip();
+    if (vision.isSeeded()) {
+      // A camera has placed the robot, heading and all (the first fix while disabled does). That
+      // heading is the field's and is right on either alliance: a half turn added when the Driver
+      // Station then changes alliance - it says Red 1 until the field assigns one - would undo it.
+      headingSeededForRed = red;
+      return;
+    }
     // The pose starts as Blue's, so the first look only acts on Red; after that, every change of
     // alliance. A half turn added to the heading there is, not a heading written over it: a pose
     // something else set, or a robot turned by hand since, keeps what it had.

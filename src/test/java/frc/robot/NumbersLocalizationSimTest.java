@@ -85,9 +85,9 @@ class NumbersLocalizationSimTest {
     robot.drive.resetPose(elsewhere);
     useTags.setBoolean(false);
     run(robot, 3);
-    robot.autonomous("Left normal", true,
-        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
-    Pose2d start = robot.autos.startPoseFor("Left normal").orElseThrow();
+    robot.autonomous("Left shallow 2-sweep", true,
+        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_SHALLOW));
+    Pose2d start = robot.autos.startPoseFor("Left shallow 2-sweep").orElseThrow();
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);
     assertEquals("START POSE", nt("/Catalyst/Numbers/Auto/PoseFrom"));
 
@@ -96,8 +96,8 @@ class NumbersLocalizationSimTest {
     Pose2d offTheMark = new Pose2d(elsewhere.getTranslation(), start.getRotation());
     robot.drive.resetPose(offTheMark);
     run(robot, 3);
-    robot.autonomous("Left normal", true,
-        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
+    robot.autonomous("Left shallow 2-sweep", true,
+        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_SHALLOW));
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(elsewhere.getTranslation()), 0.05);
     assertEquals("VISION", nt("/Catalyst/Numbers/Auto/PoseFrom"));
 
@@ -106,8 +106,8 @@ class NumbersLocalizationSimTest {
     robot.drive.resetPose(new Pose2d(elsewhere.getTranslation(),
         start.getRotation().plus(Rotation2d.fromDegrees(90.0))));
     run(robot, 3);
-    robot.autonomous("Left normal", true,
-        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
+    robot.autonomous("Left shallow 2-sweep", true,
+        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_SHALLOW));
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);
     assertEquals(0.0, robot.drive.getPose().getRotation().minus(start.getRotation()).getDegrees(), 1.0);
     assertEquals("START POSE (the heading was not the routine's)", nt("/Catalyst/Numbers/Auto/PoseFrom"));

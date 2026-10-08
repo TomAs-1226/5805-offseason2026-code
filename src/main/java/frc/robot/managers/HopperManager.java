@@ -57,15 +57,41 @@ public class HopperManager {
   // down (581, 2026-09-18). 0 holds the compaction length instead, as the July port did. 581 shuffle
   // every 0.25 s; on this robot that threw the intake in and out four times a second (2026-10-07),
   // so it moves once a second here.
-  private final TunableNumber compactionShuffleSeconds =
-      new TunableNumber("HopperManager/CompactionShuffleInterval", 1.0);
+  //
+  // These three are plain NetworkTables entries under /Catalyst/Numbers/Hopper/, live on the robot
+  // and back at these values when the code restarts. Not TunableNumbers: Numbers switches those off
+  // at boot, and one made of them answers its default whatever the dashboard says.
+  private final LiveNumber compactionShuffleSeconds = new LiveNumber("ShuffleSecondsPerStroke", 1.0, 0.0, 3.0);
 
   // The shuffle on this robot (drive team, 2026-10-07). It comes in to the same length every time,
   // and never all the way: fully in with Fuel aboard, the intake crushes the hopper. It goes out
   // furthest the first time, when the hopper is fullest, and less far each time after, as the Fuel
   // goes; when the stroke is under half an inch it stays in.
-  private final TunableNumber shuffleInInches = new TunableNumber("HopperManager/ShuffleInInches", 7.5);
-  private final TunableNumber shuffleShrink = new TunableNumber("HopperManager/ShuffleShrinkPerStroke", 0.75);
+  private final LiveNumber shuffleInInches =
+      new LiveNumber("ShuffleInInches", 7.5, Deploy.MIN_LENGTH_INCHES, Deploy.MAX_LENGTH_INCHES);
+  private final LiveNumber shuffleShrink = new LiveNumber("ShuffleShrinkPerStroke", 0.75, 0.0, 1.0);
+
+  /** A number read from {@code /Catalyst/Numbers/Hopper/<key>} every time it is asked for, held to a range. */
+  private static final class LiveNumber {
+    private final org.wpilib.networktables.NetworkTableEntry entry;
+    private final double fallback;
+    private final double least;
+    private final double most;
+
+    LiveNumber(String key, double fallback, double least, double most) {
+      this.entry = org.wpilib.networktables.NetworkTableInstance.getDefault()
+          .getEntry("/Catalyst/Numbers/Hopper/" + key);
+      this.fallback = fallback;
+      this.least = least;
+      this.most = most;
+      entry.setDefaultDouble(fallback);
+    }
+
+    double get() {
+      double v = entry.getDouble(fallback);
+      return Double.isFinite(v) ? Math.clamp(v, least, most) : fallback;
+    }
+  }
   private static final double SHUFFLE_LEAST_STROKE_INCHES = 0.5;
 
   /** When this shot's shuffle began, and when SCORE last ran: a gate that blinks does not start it again. */
@@ -351,8 +377,11 @@ public class HopperManager {
     switch (currentState) {
       case SCORE -> {
         if (shouldBeastMode) {
-          // Beast mode skips the compaction delay and uses a dedicated deploy motion.
-          commandDeploy(DeployPose.BEAST_MODE_COMPACTION);
+          // Beast mode skips the compaction delay and squeezes at once. 581 squeeze to the stow
+          // length; on this robot that is the intake on a hopper of Fuel, so it stops where the
+          // shuffle does.
+          deployPose = DeployPose.BEAST_MODE_COMPACTION;
+          deploy.setLengthInches(stowTargetInches(true, false));
           intake.shoot();
           conveyor.shoot();
         } else if (timeout(compactionDelaySeconds.get())

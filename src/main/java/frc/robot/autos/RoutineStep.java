@@ -70,6 +70,14 @@ public sealed interface RoutineStep {
      */
     record AimedShot(double minSeconds, double maxSeconds) implements RoutineStep {}
 
+    /**
+     * One of two aimed shots, chosen as the step starts: {@code whenPoseIsFresh} if a camera has placed
+     * the robot in the last few seconds, {@code otherwise} if not. Without a pose RobotManager shoots
+     * only standing still, so a shot that was to finish off one made on the move has to be the whole
+     * shot instead.
+     */
+    record AimedShotEither(AimedShot whenPoseIsFresh, AimedShot otherwise) implements RoutineStep {}
+
     /** Ask the power manager for {@code state}, as 581's autos do; RobotManager's next transition replaces it. */
     record Power(frc.robot.power.PowerState state) implements RoutineStep {}
 }

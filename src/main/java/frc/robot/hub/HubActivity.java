@@ -183,7 +183,7 @@ public class HubActivity {
    * @return true if the shot should be permitted
    */
   public boolean willBeActiveIn(double tofSeconds) {
-    if (DSOptions.PIT_FUNCTIONALITY.getAsBoolean()) {
+    if (DSOptions.PIT_FUNCTIONALITY.getAsBoolean() && !RobotState.isFMSAttached()) {
       return true;
     }
     if (!DSOptions.USE_HUB_STATE.getAsBoolean() || RobotState.isAutonomous()) {

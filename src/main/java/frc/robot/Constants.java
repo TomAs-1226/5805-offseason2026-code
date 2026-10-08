@@ -621,10 +621,20 @@ public final class Constants {
   static void store(String name, double value) {
     synchronized (STORED) {
       STORED.setProperty(name, Double.toString(value));
-      try (FileOutputStream out = new FileOutputStream(storedFile())) {
-        STORED.store(out, "Numbers: measured on the robot by its setup modes. Delete a line to measure it again.");
+      // Beside it and then renamed over it, never written in place: this file is the only copy of the
+      // wheel zeros and it is rewritten at every boot (BOOT_COUNT). Power lost half-way through a
+      // write in place leaves it empty, and a robot with no wheel zeros refuses to drive.
+      File target = storedFile();
+      File next = new File(target.getPath() + ".new");
+      try {
+        try (FileOutputStream out = new FileOutputStream(next)) {
+          STORED.store(out, "Numbers: measured on the robot by its setup modes. Delete a line to measure it again.");
+          out.getFD().sync();
+        }
+        java.nio.file.Files.move(next.toPath(), target.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
       } catch (IOException e) {
-        System.err.println("[Numbers] could not write " + storedFile() + ": " + e);
+        System.err.println("[Numbers] could not write " + target + ": " + e);
       }
     }
   }
@@ -650,8 +660,11 @@ public final class Constants {
     if (f.exists()) {
       try (FileInputStream in = new FileInputStream(f)) {
         p.load(in);
-      } catch (IOException e) {
+      } catch (IOException | RuntimeException e) {
+        // RuntimeException too: a garbled escape in the file throws IllegalArgumentException, and
+        // from here that is the program failing to start, every time it is restarted.
         System.err.println("[Numbers] could not read " + f + ": " + e);
+        p.clear();
       }
     }
     int found;

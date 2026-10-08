@@ -182,7 +182,10 @@ final class WheelSetup {
     if (zeroRequest.get()) {
       zeroRequest.set(false);
       primed = false;
-      zeroWheels(false);
+      // Never on a field: this rewrites all four wheel zeros to wherever the wheels point, for good.
+      if (!RobotState.isFMSAttached()) {
+        zeroWheels(false);
+      }
     }
   }
 

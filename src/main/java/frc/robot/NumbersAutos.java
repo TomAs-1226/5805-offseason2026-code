@@ -33,11 +33,12 @@ import org.wpilib.math.geometry.Transform2d;
  */
 public final class NumbersAutos {
 
-  /** 581's comp-bot autos, in the chooser's order. (Their Do nothing is this class's.) */
+  /**
+   * The routines with a start pose, in the chooser's order: 5805's four sweeps. 581's four (Left and
+   * Right normal and special) are not offered: ported as straight legs, each drives from its start in
+   * the trench into the trench's inner wall. See Robot.
+   */
   static final List<AutoRoutines.Routine> FROM_581 = List.of(
-      AutoRoutines.Routine.LEFT_NORMAL, AutoRoutines.Routine.RIGHT_NORMAL,
-      AutoRoutines.Routine.LEFT_SPECIAL, AutoRoutines.Routine.RIGHT_SPECIAL,
-      // 5805's own, listed with them so the chooser and the start check treat them alike.
       AutoRoutines.Routine.LEFT_SHALLOW, AutoRoutines.Routine.LEFT_DEEP,
       AutoRoutines.Routine.RIGHT_SHALLOW, AutoRoutines.Routine.RIGHT_DEEP);
 
@@ -94,7 +95,7 @@ public final class NumbersAutos {
    * does not care. "Selected on dashboard" means the chooser's routine.
    */
   Optional<Pose2d> startPoseFor(String opModeName) {
-    String name = starts.containsKey(opModeName) ? opModeName : selector.getSelectedName();
+    String name = nameFor(opModeName);
     return Optional.ofNullable(starts.get(name))
         .map(p -> context.red().getAsBoolean() ? AllianceFlipUtil.flip(p) : p);
   }
@@ -105,8 +106,19 @@ public final class NumbersAutos {
    * it, the routine's mark, and never a stale HEALTHY.
    */
   boolean startsBlind(String opModeName) {
-    String name = starts.containsKey(opModeName) ? opModeName : selector.getSelectedName();
-    return SWEEPS.contains(name);
+    return SWEEPS.contains(nameFor(opModeName));
+  }
+
+  /** The op mode that runs whatever the dashboard chooser points at (Robot.SelectedOnDashboard). */
+  static final String CHOOSER_OP_MODE = "Selected on dashboard";
+
+  /**
+   * The routine an op mode runs: itself, or the chooser's for the one op mode that is the chooser.
+   * Leave and Shoot and leave have no start of their own, and must not borrow the chooser's: left on a
+   * sweep, it reset their pose to a trench mouth the robot was not in.
+   */
+  private String nameFor(String opModeName) {
+    return CHOOSER_OP_MODE.equals(opModeName) ? selector.getSelectedName() : opModeName;
   }
 
   private String currentAutoName() {
