@@ -91,12 +91,25 @@ class NumbersLocalizationSimTest {
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);
     assertEquals("START POSE", nt("/Catalyst/Numbers/Auto/PoseFrom"));
 
+    // Set down off its mark but pointing the way the routine starts: the camera's pose stands.
     useTags.setBoolean(true);
-    robot.drive.resetPose(elsewhere);
+    Pose2d offTheMark = new Pose2d(elsewhere.getTranslation(), start.getRotation());
+    robot.drive.resetPose(offTheMark);
     run(robot, 3);
     robot.autonomous("Left normal", true,
         () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(elsewhere.getTranslation()), 0.05);
     assertEquals("VISION", nt("/Catalyst/Numbers/Auto/PoseFrom"));
+
+    // A heading a quarter turn from the routine's - a robot switched on where it was set down - is a
+    // camera pose worked out from the wrong heading: the mark wins.
+    robot.drive.resetPose(new Pose2d(elsewhere.getTranslation(),
+        start.getRotation().plus(Rotation2d.fromDegrees(90.0))));
+    run(robot, 3);
+    robot.autonomous("Left normal", true,
+        () -> robot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_NORMAL));
+    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);
+    assertEquals(0.0, robot.drive.getPose().getRotation().minus(start.getRotation()).getDegrees(), 1.0);
+    assertEquals("START POSE (the heading was not the routine's)", nt("/Catalyst/Numbers/Auto/PoseFrom"));
   }
 }

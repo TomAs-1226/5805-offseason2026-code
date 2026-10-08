@@ -72,6 +72,9 @@ public class HopperManager {
   private double scoreLastRanAt = Double.NEGATIVE_INFINITY;
   private static final double SAME_SHOT_S = 0.5;
 
+  /** The longest the rollers and the floor turn to help the intake in. It takes about a second. */
+  private static final double RETRACT_ASSIST_LONGEST_S = 3.0;
+
   // 581 towerSensorDebouncer = new Debouncer(0.25, kFalling): holds "fuel present" true through a
   // brief sensor dropout so a passing ball doesn't flicker the reading.
   private static final double TOWER_SENSOR_DEBOUNCE_SECONDS = 0.25;
@@ -216,7 +219,9 @@ public class HopperManager {
    * the Fuel in front of it is carried in rather than pinched under it; once it is in, they stop.
    */
   private void runRollersWhileRetracting() {
-    if (deploy.isFullyStowed()) {
+    // Not for ever: an intake that jams part-way, or has no zero, never reports itself in, and the
+    // floor would run until the robot was disabled.
+    if (deploy.isFullyStowed() || timeInState() > RETRACT_ASSIST_LONGEST_S) {
       intake.idle();
       conveyor.idle();
     } else {
@@ -509,6 +514,11 @@ public class HopperManager {
   }
 
   /** Sets whether the operator wants a full stow. */
+  /** Whether the intake is being held in ({@link #setOperatorWantsStow}). */
+  public boolean operatorWantsStow() {
+    return operatorWantsStow;
+  }
+
   public void setOperatorWantsStow(boolean wantsStow) {
     operatorWantsStow = wantsStow;
   }

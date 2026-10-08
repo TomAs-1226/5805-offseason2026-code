@@ -712,13 +712,20 @@ public final class Numbers {
     String from = "VISION";
     // A camera fix accepted within the last second is a camera looking at a tag right now.
     boolean seeingATag = localization.healthy() && localization.secondsSinceFix(Timer.getTimestamp()) < 1.0;
-    if (seeingATag) {
+    var start = autos.startPoseFor(name);
+    // The heading is the gyro's and never a tag's, and the camera's position is worked out from it.
+    // A robot switched on where it was set down, sideways in a trench, has a heading a quarter turn
+    // out, and a camera fix made with it is somewhere else on the field. So a fix only stands if the
+    // heading is near the one the routine starts at; otherwise the mark is the better pose.
+    boolean headingAgrees = start.isEmpty()
+        || Math.abs(start.get().getRotation().minus(drive.getPose().getRotation()).getDegrees())
+            <= 20.0;
+    if (seeingATag && headingAgrees) {
       from = "VISION";
-    } else if (!localization.healthy() || autos.startsBlind(name)) {
-      var start = autos.startPoseFor(name);
+    } else if (seeingATag || !localization.healthy() || autos.startsBlind(name)) {
       if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
         drive.resetPose(start.get());
-        from = "START POSE";
+        from = seeingATag ? "START POSE (the heading was not the routine's)" : "START POSE";
       } else {
         from = start.isPresent() ? "NOTHING (ResetPoseForAuto off)" : "NOTHING (routine needs none)";
       }
@@ -1347,8 +1354,9 @@ public final class Numbers {
     // back, Menu = start, the D-pad as buttons, LT / RT as axes 4 and 5.
     defend = false;
     boostHeld = false;
-    intakeRestsIn = true;
-    hopperManager.setOperatorWantsStow(true);
+    // The intake rests where it was left: in at power-on, and out after an auto that used it. Pulled
+    // in as teleop began, it came back on a hopper full of the auto's Fuel.
+    intakeRestsIn = hopperManager.operatorWantsStow();
 
     // View: reset heading - forward becomes where the robot faces now. It also clears what the shared
     // control holds: a held heading is a number in the old frame.
