@@ -38,7 +38,8 @@ CORE = [
 ]
 # The managers and mechanisms, and /Catalyst/Aim/ for when aiming lands.
 PREFIXES = ["/Catalyst/RobotManager/", "/Catalyst/HopperManager/", "/Catalyst/Hood/", "/Catalyst/Deploy/",
-            "/Catalyst/HubActivity/", "/Catalyst/Aim/"]
+            "/Catalyst/HubActivity/", "/Catalyst/Aim/", "/Catalyst/Shooter/", "/Catalyst/ShooterPrimary/",
+            "/Catalyst/Numbers/Shooter/", "/Catalyst/Numbers/Hopper/"]
 OUT = Path(__file__).resolve().parent.parent / "recordings"
 OPTS = ntcore.PubSubOptions(periodic=0.01, sendAll=True, keepDuplicates=True)
 

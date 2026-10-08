@@ -53,9 +53,11 @@ public class HopperManager {
 
   // 581 HopperManagerConfig.HOPPER_COMPACTION_SHUFFLE_INTERVAL: while scoring, the deploy moves
   // between the compaction length and full extension every this many seconds, shaking the last fuel
-  // down (581, 2026-09-18). 0 holds the compaction length instead, as the July port did.
+  // down (581, 2026-09-18). 0 holds the compaction length instead, as the July port did. 581 shuffle
+  // every 0.25 s; on this robot that threw the intake in and out four times a second (2026-10-07),
+  // so it moves once a second here.
   private final TunableNumber compactionShuffleSeconds =
-      new TunableNumber("HopperManager/CompactionShuffleInterval", 0.25);
+      new TunableNumber("HopperManager/CompactionShuffleInterval", 1.0);
 
   // 581 towerSensorDebouncer = new Debouncer(0.25, kFalling): holds "fuel present" true through a
   // brief sensor dropout so a passing ball doesn't flicker the reading.

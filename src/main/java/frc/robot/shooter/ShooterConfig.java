@@ -37,7 +37,10 @@ public final class ShooterConfig {
   // because they are Phoenix Followers and their gains are inert; in this port
   // there is exactly one closed loop (the CAN 26 leader), so only these gains
   // exist at all.
-  public static final double KP = 14.0;
+  // 581's kP is 14. On this robot's drum (0.0039 kg m^2, a third of the torque of four Krakens per
+  // amp away from a 23 ms loop) that hunted between 18 and 38 rps at a 29.5 rps goal, every sample,
+  // with the shot gate opening and closing with it (recording of 2026-10-07). 3 is a 100 ms loop.
+  public static final double KP = 3.0;
   public static final double KS = 6.4;
   public static final double KV = 0.13;
 
@@ -85,9 +88,11 @@ public final class ShooterConfig {
   public static final double STATOR_CURRENT_LIMIT = 150.0;
 
   /** Peak torque current for the FOC velocity request (A) — 581 TorqueCurrentConfigs. */
-  public static final double PEAK_FORWARD_TORQUE_CURRENT = 200.0;
+  // 581 allow 200 A each way. Four motors at 116 A took the battery to 9.3 V on one spin-up here
+  // (2026-10-07), and this drum is at speed in a fifth of a second on far less.
+  public static final double PEAK_FORWARD_TORQUE_CURRENT = 80.0;
 
-  public static final double PEAK_REVERSE_TORQUE_CURRENT = -200.0;
+  public static final double PEAK_REVERSE_TORQUE_CURRENT = -40.0;
 
   // ===========================================================================
   // atGoal tolerances (RPM) and debounce — 581 ShooterConfig
