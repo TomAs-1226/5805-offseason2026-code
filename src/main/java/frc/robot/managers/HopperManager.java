@@ -3,6 +3,7 @@ package frc.robot.managers;
 import org.wpilib.math.filter.Debouncer;
 import org.wpilib.math.filter.Debouncer.DebounceType;
 import org.wpilib.framework.RobotBase;
+import org.wpilib.driverstation.RobotState;
 import org.wpilib.system.Timer;
 import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.util.TunableNumber;
@@ -71,6 +72,36 @@ public class HopperManager {
   private double shuffleStartedAt = Double.NEGATIVE_INFINITY;
   private double scoreLastRanAt = Double.NEGATIVE_INFINITY;
   private static final double SAME_SHOT_S = 0.5;
+
+  /**
+   * Whether there is Fuel in the hopper (Numbers: the CANrange sees something nearer than the empty
+   * floor). With Fuel aboard a stow the driver asks for stops at the shuffle's in-length instead of
+   * fully in, where the intake crushes the hopper on it, and goes the rest of the way by itself once
+   * the Fuel is gone. An auto's stow is always all the way: it is for the trench.
+   */
+  private BooleanSupplier fuelAboard = () -> false;
+  private final Debouncer fuelAboardDebouncer = new Debouncer(0.5, DebounceType.kBoth);
+  private boolean stowHeldOffFuel = false;
+
+  public void setFuelAboard(BooleanSupplier fuelAboard) {
+    this.fuelAboard = fuelAboard;
+  }
+
+  /** How far in a stow goes, inches. */
+  double stowTargetInches(boolean fuel, boolean autonomous) {
+    if (!fuel || autonomous) {
+      return DeployPose.STOW.lengthInches;
+    }
+    return Math.max(DeployPose.STOW.lengthInches, Math.min(DeployPose.INTAKE.lengthInches, shuffleInInches.get()));
+  }
+
+  private void commandStow() {
+    boolean fuel = fuelAboardDebouncer.calculate(fuelAboard.getAsBoolean());
+    double target = stowTargetInches(fuel, RobotState.isAutonomous());
+    stowHeldOffFuel = target > DeployPose.STOW.lengthInches;
+    deployPose = DeployPose.STOW;
+    deploy.setLengthInches(target);
+  }
 
   /** The longest the rollers and the floor turn to help the intake in. It takes about a second. */
   private static final double RETRACT_ASSIST_LONGEST_S = 3.0;
@@ -247,7 +278,7 @@ public class HopperManager {
         smartBallFill();
       }
       case IDLE_STOWED -> {
-        commandDeploy(DeployPose.STOW);
+        commandStow();
         runRollersWhileRetracting();
         feeder.idle();
       }
@@ -345,7 +376,7 @@ public class HopperManager {
       }
       case IDLE_STOWED -> {
         // 581 re-issues the full stow every loop as a latching guard.
-        commandDeploy(DeployPose.STOW);
+        commandStow();
         runRollersWhileRetracting();
         feeder.idle();
       }
@@ -654,5 +685,6 @@ public class HopperManager {
     CatalystLog.log("HopperManager/DriverWantsEject", driverWantsEject);
     CatalystLog.log("HopperManager/OperatorWantsStow", operatorWantsStow);
     CatalystLog.log("HopperManager/IsFull", isFull());
+    CatalystLog.log("HopperManager/StowHeldOffFuel", stowHeldOffFuel);
   }
 }

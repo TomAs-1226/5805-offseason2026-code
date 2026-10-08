@@ -34,5 +34,10 @@ class ShuffleTest {
       }
     }
     assertEquals(in, lastOut, 1e-9, "and at the end it stays in");
+
+    // A stow the driver asks for stops at that same length while there is Fuel in the hopper.
+    assertEquals(5.0, hopper.stowTargetInches(false, false), 1e-9, "empty: all the way in");
+    assertEquals(in, hopper.stowTargetInches(true, false), 1e-9, "Fuel aboard: not onto it");
+    assertEquals(5.0, hopper.stowTargetInches(true, true), 1e-9, "an auto's stow is for the trench: all the way");
   }
 }

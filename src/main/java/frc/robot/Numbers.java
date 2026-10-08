@@ -152,6 +152,13 @@ public final class Numbers {
    */
   private static final double HOPPER_FULL_DISTANCE_METERS = 0.090;
 
+  /**
+   * The CANrange reads 0.62 to 0.66 m to the floor of the empty hopper (on the robot, 2026-10-07) and
+   * a Fuel is 0.15 m across, so anything nearer than this is Fuel. Not yet checked with Fuel in it.
+   */
+  private final frc.lib.catalyst.util.TunableNumber fuelAboardBelowMeters =
+      new frc.lib.catalyst.util.TunableNumber("Numbers/Hopper/FuelAboardBelowMeters", 0.55);
+
   // ------------------------------------------------------------------ hardware
   public final SwerveDrivetrain<TalonFX, TalonFX, CANcoder> drivetrain;
   public final SwerveSubsystem drive;
@@ -418,6 +425,11 @@ public final class Numbers {
             // 581's tower sensor reads FALSE when fuel is present (pull-up); de-polarised here so the
             // managers speak in "fuel present" terms, gated by the DS toggle.
             () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
+    // A sensor that is not answering reads 0 m; that is no Fuel, and the stow goes all the way in as
+    // it always did.
+    hopperManager.setFuelAboard(() -> frc.robot.config.DSOptions.USE_CANRANGE.get()
+        && hopperCanRange.isConnected()
+        && hopperCanRange.getDistance().getValueAsDouble() < fuelAboardBelowMeters.get());
     // From the first loop, not from the Drive mode's start: an autonomous or a bring-up mode that
     // leaves the managers running would otherwise slide the intake out with no button down.
     hopperManager.setOperatorWantsStow(intakeRestsIn);
@@ -1408,7 +1420,13 @@ public final class Numbers {
     }));
     // A: defend mode, on and off. On: the intake comes in, every mechanism stops and stays stopped,
     // and the drive gets the battery.
-    driver.southFace().onTrue(runOnceIgnoringDisable(() -> setDefend(!defend)));
+    // Only while enabled: switched on with the robot disabled, nothing shows it, and the robot then
+    // ignores every other button.
+    driver.southFace().onTrue(runOnceIgnoringDisable(() -> {
+      if (RobotState.isEnabled()) {
+        setDefend(!defend);
+      }
+    }));
 
     // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.
     buzzOn(new Trigger(() -> robotManager.getState() == frc.robot.managers.RobotManagerState.SCORE),
