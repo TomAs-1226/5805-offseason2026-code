@@ -110,8 +110,8 @@ public final class ShooterConfig {
   // ===========================================================================
   // Setpoint constants (RPM) — 581 ShooterConfig
   // ===========================================================================
-  /** Warm-idle speed. 581's IDLE state spins the wheels at this rather than stopping them. */
-  public static final double IDLE_RPM = 750.0;
+  /** Warm-idle speed. 581 idles at 750; 250 on this robot, the drive team's choice of 2026-10-07. */
+  public static final double IDLE_RPM = 250.0;
 
   /**
    * The flywheel's diameter on the robot the tables below were measured on (581's: a 4 in roller), and
