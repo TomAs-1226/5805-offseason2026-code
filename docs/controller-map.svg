@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="1280" height="800" fill="#ffffff"/>
+  <text x="40" y="46" font-size="26" font-weight="700" fill="#111">Numbers - driver controls (one Xbox-style pad)</text>
+  <text x="40" y="72" font-size="14" fill="#555">Everything marked "hold" runs only while the button is down. Robot code as of 2026-10-07; the same map is on /Catalyst/Controls/.manifest.</text>
+
+  <!-- pad body -->
+  <g stroke="#2b3137" stroke-width="3" fill="#f3f5f7">
+    <path d="M440 300 C440 250 500 232 560 232 L720 232 C780 232 840 250 840 300 L880 520 C890 590 820 620 780 560 L740 500 L540 500 L500 560 C460 620 390 590 400 520 Z"/>
+    <!-- bumpers and triggers -->
+    <rect x="470" y="196" width="110" height="26" rx="10"/>
+    <rect x="700" y="196" width="110" height="26" rx="10"/>
+    <rect x="490" y="150" width="70" height="38" rx="14"/>
+    <rect x="720" y="150" width="70" height="38" rx="14"/>
+  </g>
+  <g font-size="13" font-weight="700" fill="#2b3137" text-anchor="middle">
+    <text x="525" y="214">LB</text><text x="755" y="214">RB</text>
+    <text x="525" y="174">LT</text><text x="755" y="174">RT</text>
+  </g>
+  <!-- sticks -->
+  <g stroke="#2b3137" stroke-width="3" fill="#ffffff">
+    <circle cx="520" cy="320" r="38"/><circle cx="520" cy="320" r="20" fill="#d0d7de"/>
+    <circle cx="700" cy="420" r="38"/><circle cx="700" cy="420" r="20" fill="#d0d7de"/>
+  </g>
+  <!-- d-pad -->
+  <g stroke="#2b3137" stroke-width="3" fill="#ffffff">
+    <rect x="566" y="390" width="28" height="84" rx="5"/>
+    <rect x="538" y="418" width="84" height="28" rx="5"/>
+  </g>
+  <!-- face buttons -->
+  <g stroke="#2b3137" stroke-width="3" font-size="15" font-weight="700" text-anchor="middle">
+    <circle cx="770" cy="282" r="17" fill="#fff3b0"/><text x="770" y="287" stroke="none" fill="#111">Y</text>
+    <circle cx="735" cy="317" r="17" fill="#cfe8ff"/><text x="735" y="322" stroke="none" fill="#111">X</text>
+    <circle cx="805" cy="317" r="17" fill="#ffd6d6"/><text x="805" y="322" stroke="none" fill="#111">B</text>
+    <circle cx="770" cy="352" r="17" fill="#d5f5d5"/><text x="770" y="357" stroke="none" fill="#111">A</text>
+  </g>
+  <!-- view / menu -->
+  <g stroke="#2b3137" stroke-width="3" fill="#ffffff">
+    <circle cx="610" cy="300" r="10"/><circle cx="660" cy="300" r="10"/>
+  </g>
+
+  <!-- leader lines -->
+  <g stroke="#8c959f" stroke-width="1.5" fill="none">
+    <path d="M490 168 L380 168"/>
+    <path d="M470 209 L380 232"/>
+    <path d="M482 320 L380 310"/>
+    <path d="M580 390 L380 398"/>
+    <path d="M538 432 L380 462"/>
+    <path d="M580 474 L380 526"/>
+    <path d="M622 432 L640 590 L380 590"/>
+    <path d="M610 290 L610 110 L380 110"/>
+    <path d="M790 168 L900 168"/>
+    <path d="M810 209 L900 232"/>
+    <path d="M787 282 L900 296"/>
+    <path d="M735 300 L735 250 L900 360"/>
+    <path d="M822 317 L900 424"/>
+    <path d="M787 352 L900 488"/>
+    <path d="M660 290 L660 110 L900 110"/>
+    <path d="M738 420 L900 552"/>
+  </g>
+
+  <!-- left labels -->
+  <g font-size="16" fill="#111" text-anchor="end">
+    <text x="370" y="106" font-weight="700">View  -  tap</text>
+    <text x="370" y="126" fill="#444" font-size="14">Reset heading: forward is where the robot faces now</text>
+
+    <text x="370" y="164" font-weight="700">LT  -  hold</text>
+    <text x="370" y="184" fill="#444" font-size="14">INTAKE: slides out and runs; pulls back in on release</text>
+
+    <text x="370" y="228" font-weight="700">LB  -  hold</text>
+    <text x="370" y="248" fill="#444" font-size="14">Intake and face: front turns to where you push the stick</text>
+
+    <text x="370" y="306" font-weight="700">Left stick</text>
+    <text x="370" y="326" fill="#444" font-size="14">DRIVE, field-centric: forward is away from you</text>
+
+    <text x="370" y="394" font-weight="700">D-pad up  -  hold</text>
+    <text x="370" y="414" fill="#444" font-size="14">Shoot (spare, same as RT)</text>
+
+    <text x="370" y="458" font-weight="700">D-pad left / small left bumper  -  hold</text>
+    <text x="370" y="478" fill="#444" font-size="14">Intake overdrive: intake gets the current the rest give up</text>
+
+    <text x="370" y="522" font-weight="700">D-pad down  -  hold</text>
+    <text x="370" y="542" fill="#444" font-size="14">Intake (spare, same as LT)</text>
+
+    <text x="370" y="586" font-weight="700" fill="#b42318">D-pad right / small right bumper  -  hold</text>
+    <text x="370" y="606" fill="#b42318" font-size="14">FORCE SHOT: fires with every interlock bypassed</text>
+  </g>
+
+  <!-- right labels -->
+  <g font-size="16" fill="#111" text-anchor="start">
+    <text x="910" y="106" font-weight="700">Menu  -  tap</text>
+    <text x="910" y="126" fill="#444" font-size="14">Intake rests in / rests out (starts in)</text>
+
+    <text x="910" y="164" font-weight="700">RT  -  hold</text>
+    <text x="910" y="184" fill="#444" font-size="14">SHOOT at the hub: robot aims its back, fires when ready</text>
+
+    <text x="910" y="228" font-weight="700">RB  -  hold</text>
+    <text x="910" y="248" fill="#444" font-size="14">Overdrive: full top speed</text>
+
+    <text x="910" y="292" font-weight="700">Y  -  hold</text>
+    <text x="910" y="312" fill="#444" font-size="14">SHUTTLE: feed Fuel toward our zone, from anywhere</text>
+
+    <text x="910" y="356" font-weight="700">X / back-left paddle  -  hold</text>
+    <text x="910" y="376" fill="#444" font-size="14">X-brake: wheels locked in an X</text>
+
+    <text x="910" y="420" font-weight="700">B / back-right paddle  -  tap</text>
+    <text x="910" y="440" fill="#444" font-size="14">Unjam: runs about a second and stops by itself</text>
+
+    <text x="910" y="484" font-weight="700">A  -  hold</text>
+    <text x="910" y="504" fill="#444" font-size="14">Eject: everything runs backwards</text>
+
+    <text x="910" y="548" font-weight="700">Right stick</text>
+    <text x="910" y="568" fill="#444" font-size="14">TURN: right is clockwise</text>
+  </g>
+
+  <!-- notes -->
+  <rect x="40" y="650" width="1200" height="120" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+  <g font-size="14" fill="#111">
+    <text x="60" y="678" font-weight="700">Good to know</text>
+    <text x="60" y="702">Nothing shoots with no button down: let go of RT, Y or the force shot and it stops. Unjam is the one exception, a timed tap.</text>
+    <text x="60" y="724">While RT is held in our zone the robot turns itself to aim, and holds your speed to 1.5 m/s. Outside our zone it waits and says OUT OF ZONE; use Y there.</text>
+    <text x="60" y="746">The flywheel stays still until a shot is asked for. The intake starts every enable pulled in. Do not type on the laptop while enabled: Space e-stops the robot.</text>
+  </g>
+</svg>

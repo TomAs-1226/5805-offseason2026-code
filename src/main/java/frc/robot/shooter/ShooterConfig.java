@@ -114,6 +114,42 @@ public final class ShooterConfig {
   // 581 idles at 750. Off on the robot, 2026-10-06: the wheels stay still until a shot is asked for.
   public static final double IDLE_RPM = 0.0;
 
+  /**
+   * The flywheel's diameter on the robot the tables below were measured on (581's: a 4 in roller), and
+   * on this one. A ball leaves at a share of the roller's surface speed, and surface speed is RPM times
+   * radius, so the same shot from a different roller wants the tables' RPM times {@code REFERENCE /
+   * OURS}: a 3 in roller needs 4/3 the RPM. The distances, hood angles and times of flight stay as they
+   * are - the ball is doing the same thing.
+   *
+   * <p>Numbers' CAD (the 2026-09-17 export) has a 4 in roller, the same as 581's, so this is 1.0 until
+   * someone measures a different one on the robot. It does not account for a different squeeze on the
+   * ball or a different exit angle; that is what {@link #rpmTrim()} is for.
+   */
+  public static final double REFERENCE_FLYWHEEL_DIAMETER_IN = 4.0;
+  public static final double FLYWHEEL_DIAMETER_IN = 4.0;
+
+  private static final org.wpilib.networktables.NetworkTableEntry RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shooter/RpmTrim");
+
+  static {
+    RPM_TRIM.setDefaultDouble(1.0);
+  }
+
+  /**
+   * The last few percent, by hand: every scoring and feeding RPM is multiplied by this, live on
+   * {@code /Catalyst/Numbers/Shooter/RpmTrim}. Shots landing short want it above 1. Held to 0.7 to 1.4
+   * so a slip of the finger is not a 9000 RPM flywheel. Put the number that works into the diameter
+   * above or the tables below; this resets to 1 when the robot code restarts.
+   */
+  public static double rpmTrim() {
+    return Math.clamp(RPM_TRIM.getDouble(1.0), 0.7, 1.4);
+  }
+
+  /** What a table's RPM becomes on this robot: the roller's size, then the hand trim. */
+  public static double onThisRobot(double tableRpm) {
+    return tableRpm * (REFERENCE_FLYWHEEL_DIAMETER_IN / FLYWHEEL_DIAMETER_IN) * rpmTrim();
+  }
+
   /** DS pit-mode override applied to BOTH shooting and feeding RPM after the distance lookup. */
   public static final double PIT_FUNCTIONALITY_RPM = 800.0;
 

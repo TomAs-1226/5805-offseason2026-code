@@ -233,7 +233,7 @@ Both assists need the pose at least HEALTHY, act only in teleop, and give way to
 There are other switches (`UseCANRange`, `UseTowerSensor`, `DefaultWonAuto`, `UseTeleopTimer`); leave them
 at their defaults.
 
-Live tunable: `/Catalyst/Numbers/Driver/TurnDeadband` (default 0.20). A pad's right stick can rest at
+Live tunable: `/Catalyst/Numbers/Driver/TurnDeadband` (default 0.10). A pad's right stick can rest at
 0.1 to 0.2, and above this the robot would turn slowly with nobody touching it. Lower it if the driver's pad
 rests near zero.
 

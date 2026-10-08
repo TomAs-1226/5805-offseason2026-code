@@ -401,7 +401,10 @@ public final class Numbers {
             conveyor,
             feeder,
             () ->
+                // A CANrange that is not answering reads 0 m, which is "full": on the robot without
+                // one (2026-10-06) the hopper was full from the moment it was switched on.
                 frc.robot.config.DSOptions.USE_CANRANGE.get()
+                    && hopperCanRange.isConnected()
                     && hopperCanRange.getDistance().getValueAsDouble() < HOPPER_FULL_DISTANCE_METERS,
             // 581's tower sensor reads FALSE when fuel is present (pull-up); de-polarised here so the
             // managers speak in "fuel present" terms, gated by the DS toggle.
@@ -570,6 +573,9 @@ public final class Numbers {
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
     CatalystLog.log("Numbers/IntakeRestsIn", intakeRestsIn);
+    CatalystLog.log("Numbers/Hopper/CanRangeConnected", hopperCanRange.isConnected());
+    CatalystLog.log("Numbers/Hopper/CanRangeMeters", hopperCanRange.getDistance().getValueAsDouble());
+    CatalystLog.log("Numbers/Hopper/FullBelowMeters", HOPPER_FULL_DISTANCE_METERS);
 
     power.setTurbo(overdriving);
     power.periodic();
@@ -672,13 +678,18 @@ public final class Numbers {
    * pose is reset to it: the routines drive to field coordinates, and a pose vision never placed is
    * wherever the robot last was, or the origin. ResetPoseForAuto off leaves the pose alone.
    *
-   * <p>A routine that starts where no camera can see a tag (the trench ones, with the one shooter camera
-   * facing the guardrail) takes its start pose whatever the level says: a HEALTHY there can only be left
-   * over from before the robot was carried to its mark, and the trench has 19 cm to spare each side.
+   * <p>A camera that can see a tag as the routine starts always wins: the robot then knows where it is,
+   * wherever it was set down, and the path is joined from there. Only without one does a routine that
+   * starts in a trench fall back to its mark whatever the level says - the one shooter camera faces the
+   * guardrail from there, so a HEALTHY can only be left over from before the robot was carried in.
    */
   private void seedAutoStart(String name) {
     String from = "VISION";
-    if (!localization.healthy() || autos.startsBlind(name)) {
+    // A camera fix accepted within the last second is a camera looking at a tag right now.
+    boolean seeingATag = localization.healthy() && localization.secondsSinceFix(Timer.getTimestamp()) < 1.0;
+    if (seeingATag) {
+      from = "VISION";
+    } else if (!localization.healthy() || autos.startsBlind(name)) {
       var start = autos.startPoseFor(name);
       if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
         drive.resetPose(start.get());

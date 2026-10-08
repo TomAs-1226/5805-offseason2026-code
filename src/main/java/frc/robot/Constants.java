@@ -478,7 +478,7 @@ public final class Constants {
      * above {@link #DEADBAND}, which would turn the robot with nobody touching it. Live under
      * Driver/TurnDeadband; lower it if this pad rests closer to zero.
      */
-    public static final double TURN_DEADBAND = 0.20;
+    public static final double TURN_DEADBAND = 0.10;
     /** A shared-control decision older than this is not this loop's, and is not sent, s. */
     public static final double STALE_DECISION_S = 0.1;
     /** The fastest the heading hold may turn the robot, rad/s: a hold corrects, it does not swing. */

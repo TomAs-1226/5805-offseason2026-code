@@ -583,7 +583,9 @@ public class RobotManager {
    * testing ran at whatever the distance table asked for, next to whoever was standing there.
    */
   private void commandShooter(double rpm) {
-    double commanded = rpm;
+    // 581's tables are for 581's roller; the size of ours and the hand trim come in here, once, so
+    // every state that asks for a table speed gets them and the tables stay as 581 measured them.
+    double commanded = ShooterConfig.onThisRobot(rpm);
     if (DSOptions.PIT_FUNCTIONALITY.get()) {
       // A cap, not an override: a state that wants the wheels stopped still gets them stopped.
       commanded = Math.min(commanded, ShooterConfig.PIT_FUNCTIONALITY_RPM);

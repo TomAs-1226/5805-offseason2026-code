@@ -791,8 +791,8 @@ public final class AutoRoutines {
         RIGHT_NORMAL("Right normal", RIGHT_START, AutoRoutines::rightNormal),
         LEFT_SPECIAL("Left special", LEFT_SPECIAL_START, AutoRoutines::leftSpecial),
         RIGHT_SPECIAL("Right special", RIGHT_SPECIAL_START, AutoRoutines::rightSpecial),
-        TRENCH_BUMP_LEFT("Trench out bump in, left", TRENCH_BUMP_LEFT_START, AutoRoutines::trenchBumpLeft),
-        TRENCH_BUMP_RIGHT("Trench out bump in, right",
+        TRENCH_BUMP_LEFT("Left 2-sweep trench out bump in", TRENCH_BUMP_LEFT_START, AutoRoutines::trenchBumpLeft),
+        TRENCH_BUMP_RIGHT("Right 2-sweep trench out bump in",
                 new Pose2d(TRENCH_BUMP_LEFT_START.getX(), RebuiltField.FIELD_WIDTH_Y - TRENCH_BUMP_LEFT_START.getY(),
                         Rotation2d.fromDegrees(90)),
                 AutoRoutines::trenchBumpRight);
