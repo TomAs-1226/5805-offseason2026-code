@@ -1,9 +1,9 @@
 {
   "version": "2025.0",
   "waypoints": [
-    {"anchor": {"x": 8.4000, "y": 3.2690}, "prevControl": null, "nextControl": {"x": 8.1621, "y": 3.1922}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 6.8500, "y": 2.7690}, "prevControl": {"x": 7.0909, "y": 2.8357}, "nextControl": {"x": 6.6091, "y": 2.7023}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 6.0000, "y": 2.6050}, "prevControl": {"x": 6.2485, "y": 2.6322}, "nextControl": {"x": 5.7515, "y": 2.5778}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 7.4500, "y": 3.9690}, "prevControl": null, "nextControl": {"x": 7.2945, "y": 3.7732}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 6.8000, "y": 3.1506}, "prevControl": {"x": 6.9821, "y": 3.3219}, "nextControl": {"x": 6.6179, "y": 2.9793}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 6.0000, "y": 2.6050}, "prevControl": {"x": 6.2340, "y": 2.6930}, "nextControl": {"x": 5.7660, "y": 2.5170}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 5.3500, "y": 2.6050}, "prevControl": {"x": 5.6000, "y": 2.6050}, "nextControl": {"x": 5.1000, "y": 2.6050}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 3.9000, "y": 2.6050}, "prevControl": {"x": 4.1500, "y": 2.6050}, "nextControl": {"x": 3.6500, "y": 2.6050}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 2.9640, "y": 2.6050}, "prevControl": {"x": 3.2140, "y": 2.6050}, "nextControl": null, "isLocked": false, "linkedName": null}
@@ -21,6 +21,6 @@
   "goalEndState": {"velocity": 0, "rotation": -139.0},
   "reversed": false,
   "folder": "Trench out bump in",
-  "idealStartingState": {"velocity": 0, "rotation": 90.0},
+  "idealStartingState": {"velocity": 0, "rotation": 118.0},
   "useDefaultConstraints": false
 }

@@ -204,6 +204,11 @@ class SweepPathsTest {
                 assertTrue(c[0] > 0.03 && c[0] < L - 0.03 && c[1] > 0.03 && c[1] < W - 0.03,
                         String.format("%s leaves the field at t=%.2f (%.2f, %.2f)", run.label, s.t(), c[0], c[1]));
             }
+            for (double[] c : quad) {
+                // G403: nothing of the robot goes over the centre line in auto.
+                assertTrue(c[0] < L / 2 - 0.05, String.format(
+                        "%s is at the centre line at t=%.2f: a corner at x=%.2f", run.label, s.t(), c[0]));
+            }
             for (Box box : SOLID) {
                 Box grown = new Box(box.name, box.x0 - 0.04, box.y0 - 0.04, box.x1 + 0.04, box.y1 + 0.04);
                 assertTrue(!overlaps(quad, grown),
@@ -233,8 +238,8 @@ class SweepPathsTest {
     void shovedInTheFuelItComesBackAndFinishesTheSweep() {
         List<PathPoint> out = AutoRoutines.trenchBumpPaths(false).get(0);
         Run clean = drive("Sweep 1 out", out, 1);
-        // Hit from the side halfway down the lane: nearly a metre across and spun 25 degrees.
-        Run hit = drive("Sweep 1 out, shoved in the Fuel", out, 1, new Shove(2.2, 0.9, 0.3, 25));
+        // Hit from the far side halfway down the lane: knocked nearly a metre toward our wall and spun 25 degrees.
+        Run hit = drive("Sweep 1 out, shoved in the Fuel", out, 1, new Shove(2.2, -0.9, 0.3, 25));
         assertArrivesAndTouchesNothing(hit, 7.0);
         assertTrue(hit.seconds() - clean.seconds() < 2.0,
                 "a shove costs the distance it was shoved, not the sweep: " + (hit.seconds() - clean.seconds()) + " s");
@@ -370,7 +375,7 @@ class SweepPathsTest {
                     inFuel += s.speed() * DT;
                 }
             }
-            assertTrue(inFuel > 1.5, run.label + " sweeps " + inFuel + " m of the Fuel");
+            assertTrue(inFuel > 1.0, run.label + " sweeps " + inFuel + " m of the Fuel");
         }
     }
 

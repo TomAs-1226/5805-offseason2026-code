@@ -94,7 +94,8 @@ class TrenchBumpAutoSimTest {
         firstShotAt, secondShotAt, finishedAt, furthestX);
     System.out.println("[auto sim] RobotManager states at the shot: " + statesAtShot);
 
-    assertTrue(furthestX > 8.2, "it reached the second lane in the Fuel: furthest x " + furthestX);
+    assertTrue(furthestX > 7.3 && furthestX < 8.2,
+        "it reached the lane in the Fuel and stayed our side of the centre line: furthest x " + furthestX);
     assertTrue(visitsToShot >= 2, "it came back to the shot twice, got " + visitsToShot);
     assertTrue(finishedAt > 0, "the routine ended by itself");
     assertTrue(firstShotAt < 8.0, "the first sweep was back at the shot in " + firstShotAt + " s");
