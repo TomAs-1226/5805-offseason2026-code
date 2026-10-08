@@ -2,18 +2,20 @@
 
 Team 5805's offseason clone of [Team 581's 2026 comp-bot](https://github.com/team581/frc-2026),
 "Numbers", on Systemcore and [FrcCatalyst](https://github.com/TomAs-1226/FrcCatalyst) 2.x. This is the
-`systemcore` branch: WPILib 2027 alpha-6, Systemcore image 13, FrcCatalyst 2.0.0-alpha.4 (mavenLocal),
+`systemcore` branch: WPILib 2027 alpha-6, Systemcore image 13, FrcCatalyst 2.0.0-rc.4-a6 (mavenLocal),
 Phoenix 26.50.0-alpha-1. Its template is Catalyst X1, the one Catalyst 2.x robot proven on this stack.
 
 ## Status
 
-**Not wired yet; ready for bring-up.** All six mechanisms and both managers are 581's, with their
-constants as 581's comp bot had them on 2026-09-18, and the whole robot runs in the simulator. On top:
-581's power manager, shooting on the move (581's shot model on Catalyst X1's V8 heading control), 581's
-field model and four autos rebuilt on Catalyst, and an overdrive the Console shows Plaid-style. The CAN
-ids are 581's, kept as the wiring plan, and every drivetrain number that belongs to Numbers rather than
-to the module design is a placeholder until measured - which the robot enforces: it will not drive on
-them.
+**On the robot since 2026-10-06; first competition about 2026-10-09.** The drivetrain, the intake
+extension, the hood, the flywheel, the conveyor and the feeder run on the robot with the robot's own CAN
+ids. The intake rollers are not wired and the shooter camera is not set up, so shooting on the move and
+the autos' moving shot have run in the simulator only.
+
+- **[docs/HANDOFF.md](docs/HANDOFF.md)** - where the robot stands: what is measured, what has never run
+  on hardware, what is still to be decided.
+- **[docs/SHOP_PLAN.md](docs/SHOP_PLAN.md)** - the next session on the robot, step by step.
+- **[AGENTS.md](AGENTS.md)** - for AI coding agents: the rules and the traps.
 
 ## Before this drives a real robot
 
@@ -30,9 +32,10 @@ written by hand and the robot measures its own wheel zeros, ratios and wheel rad
 
 | Group | Mode | |
 |---|---|---|
-| Numbers | Drive (teleop) | 581's two-pad bindings |
-| Numbers | Selected on dashboard, Do nothing, Leave, Left / Right normal, Left / Right special (autonomous) | the last four are 581's |
-| Bring-up | System check, Find motor, Zero wheels here, Wheel directions (on blocks), Wheel radius calibration, Slip current, Home hood, Home deploy | |
+| Numbers | Drive (teleop) | one driver, one pad: `docs/controller-map.png` |
+| Numbers | Selected on dashboard, Do nothing, Leave, Shoot and leave, Left / Right shallow 2-sweep, Left / Right deep 2-sweep (autonomous) | the sweeps are `docs/autos/` |
+| Bring-up | System check, Find motor, Zero wheels here, Wheel directions (on blocks), Wheel radius calibration, Slip current, Zero hood here, Zero intake here | |
+| Field Lab | Field day (full), Field day (drivetrain only) | |
 | SysId | Drive quasistatic / dynamic, forward / reverse | |
 
 ## Build
@@ -77,7 +80,7 @@ src/main/java/frc/robot/
   managers/ + mechanisms      581's RobotManager, HopperManager and six mechanisms
   aiming/                     shooting on the move: ShotAim (581's model), V8, the drive shaper
   power/                      581's power manager: the supply-current table, written off the loop
-  autos/                      581's four autos on driveToPose, with aimed shots
+  autos/                      the four sweep autos: routine steps, the path follower, aimed shots
   field/                      581's field model (zones, trench, feed locations) on WPILib shapes
   drive/Overdrive.java        when overdrive engages, and its speed cap
 tools/                        preflight, deploy, record, run-report
