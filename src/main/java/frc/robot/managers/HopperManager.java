@@ -59,6 +59,19 @@ public class HopperManager {
   private final TunableNumber compactionShuffleSeconds =
       new TunableNumber("HopperManager/CompactionShuffleInterval", 1.0);
 
+  // The shuffle on this robot (drive team, 2026-10-07). It comes in to the same length every time,
+  // and never all the way: fully in with Fuel aboard, the intake crushes the hopper. It goes out
+  // furthest the first time, when the hopper is fullest, and less far each time after, as the Fuel
+  // goes; when the stroke is under half an inch it stays in.
+  private final TunableNumber shuffleInInches = new TunableNumber("HopperManager/ShuffleInInches", 7.5);
+  private final TunableNumber shuffleShrink = new TunableNumber("HopperManager/ShuffleShrinkPerStroke", 0.75);
+  private static final double SHUFFLE_LEAST_STROKE_INCHES = 0.5;
+
+  /** When this shot's shuffle began, and when SCORE last ran: a gate that blinks does not start it again. */
+  private double shuffleStartedAt = Double.NEGATIVE_INFINITY;
+  private double scoreLastRanAt = Double.NEGATIVE_INFINITY;
+  private static final double SAME_SHOT_S = 0.5;
+
   // 581 towerSensorDebouncer = new Debouncer(0.25, kFalling): holds "fuel present" true through a
   // brief sensor dropout so a passing ball doesn't flicker the reading.
   private static final double TOWER_SENSOR_DEBOUNCE_SECONDS = 0.25;
@@ -306,19 +319,23 @@ public class HopperManager {
           commandDeploy(DeployPose.BEAST_MODE_COMPACTION);
           intake.shoot();
           conveyor.shoot();
-        } else if (timeout(compactionDelaySeconds.get())) {
-          // After the delay: compact the remaining fuel, intake off - shuffling in and out as 581's
-          // comp bot now does, or held in with the shuffle at 0.
-          double shuffle = compactionShuffleSeconds.get();
-          if (!(shuffle > 0) || ((long) (Timer.getTimestamp() / shuffle)) % 2 == 0) {
-            commandDeploy(DeployPose.SCORE_COMPACTION);
-          } else {
-            commandDeploy(DeployPose.INTAKE);
+        } else if (timeout(compactionDelaySeconds.get())
+            || Timer.getTimestamp() - scoreLastRanAt < SAME_SHOT_S) {
+          // After the delay: compact the remaining fuel, intake off - shuffling in and out, or
+          // held in with the shuffle at 0.
+          double now = Timer.getTimestamp();
+          if (now - scoreLastRanAt >= SAME_SHOT_S) {
+            shuffleStartedAt = now;
           }
+          deployPose = DeployPose.SCORE_COMPACTION;
+          deploy.setLengthInches(shuffleLengthInches(now - shuffleStartedAt));
           intake.idle();
           conveyor.shoot();
         } else {
           commandDeploy(DeployPose.SCORE_COMPACTION_WAITING);
+        }
+        if (!shouldBeastMode && timeout(compactionDelaySeconds.get())) {
+          scoreLastRanAt = Timer.getTimestamp();
         }
       }
       case IDLE_STOWED -> {
@@ -585,6 +602,25 @@ public class HopperManager {
 
   private boolean hasBeenIntaking() {
     return isIntakingState() && intakingTimer.hasElapsed(INTAKE_FILL_DELAY_SECONDS);
+  }
+
+  /**
+   * Where the intake is asked to be, {@code seconds} into a shot's shuffle: in, out, in, out a
+   * little less, and so on, a stroke every shuffle interval.
+   */
+  double shuffleLengthInches(double seconds) {
+    double in = Math.max(DeployPose.STOW.lengthInches, Math.min(DeployPose.INTAKE.lengthInches, shuffleInInches.get()));
+    double interval = compactionShuffleSeconds.get();
+    if (!(interval > 0)) {
+      return in;
+    }
+    long stroke = (long) (Math.max(0.0, seconds) / interval);
+    if (stroke % 2 == 0) {
+      return in;
+    }
+    double shrink = Math.max(0.0, Math.min(1.0, shuffleShrink.get()));
+    double out = (DeployPose.INTAKE.lengthInches - in) * Math.pow(shrink, stroke / 2);
+    return out < SHUFFLE_LEAST_STROKE_INCHES ? in : in + out;
   }
 
   private void commandDeploy(DeployPose pose) {
