@@ -272,16 +272,16 @@ class TravelSimTest {
     assertTrue(hood.hasHomed());
     assertEquals("MEASURED", hood.zeroFrom());
     ask(hood, 45.0);
-    assertEquals(38.0, hood.getAngleDeg(), 0.5, "581's 45 would be 7 degrees into the stop");
+    assertEquals(37.0, hood.getAngleDeg(), 0.5, "581's 45 would be 6 degrees past its top stop");
 
     // ---- A hood nobody moved keeps the zero and the range it had.
     hood.beginHandTravel(false);
-    turn(hood, 38.0);
     turn(hood, 37.0);
+    turn(hood, 36.0);
     Hood.HandResult none = hood.endHandTravel();
     assertFalse(none.ok());
     assertTrue(hood.hasHomed());
-    assertEquals(38.0, hood.maxAngleDeg(), 0.3);
+    assertEquals(37.0, hood.maxAngleDeg(), 0.3);
 
     hood.markDownHere();
     assertEquals("MARKED DOWN", hood.zeroFrom());
