@@ -1,8 +1,8 @@
 {
   "version": "2025.0",
   "waypoints": [
-    {"anchor": {"x": 7.4500, "y": 2.9190}, "prevControl": null, "nextControl": {"x": 7.2099, "y": 2.8494}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 6.8000, "y": 2.7306}, "prevControl": {"x": 7.0443, "y": 2.7835}, "nextControl": {"x": 6.5557, "y": 2.6777}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 8.1000, "y": 2.9190}, "prevControl": null, "nextControl": {"x": 7.8526, "y": 2.8831}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 6.8000, "y": 2.7306}, "prevControl": {"x": 7.0473, "y": 2.7676}, "nextControl": {"x": 6.5527, "y": 2.6936}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 6.0000, "y": 2.6050}, "prevControl": {"x": 6.2491, "y": 2.6266}, "nextControl": {"x": 5.7509, "y": 2.5834}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 5.3500, "y": 2.6050}, "prevControl": {"x": 5.6000, "y": 2.6050}, "nextControl": {"x": 5.1000, "y": 2.6050}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 3.9000, "y": 2.6050}, "prevControl": {"x": 4.1500, "y": 2.6050}, "nextControl": {"x": 3.6500, "y": 2.6050}, "isLocked": false, "linkedName": null},
@@ -21,6 +21,6 @@
   "goalEndState": {"velocity": 0, "rotation": -139.0},
   "reversed": false,
   "folder": "Trench out bump in",
-  "idealStartingState": {"velocity": 0, "rotation": 118.0},
+  "idealStartingState": {"velocity": 0, "rotation": 125.0},
   "useDefaultConstraints": false
 }

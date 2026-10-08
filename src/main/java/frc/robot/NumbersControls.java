@@ -22,19 +22,19 @@ final class NumbersControls {
     List<Control> c = new ArrayList<>();
     c.add(Control.driver("Left stick", "Drive, field-centric"));
     c.add(Control.driver("Right stick", "Turn. At rest, the robot holds its heading; the aim turns it while it shoots"));
-    c.add(Control.driver("RT", "Shoot at the hub while held. Let go and it stops. Outside our zone it waits"));
-    c.add(Control.driver("LT", "Intake while held"));
+    c.add(Control.driver("RT", "Shoot while held: scores in our zone, feeds toward it from anywhere else. Let go and it stops"));
+    c.add(Control.driver("LT", "Intake while held. The intake stays out when let go"));
     c.add(Control.driver("LB", "Intake and face while held: intake, and the intake end turns to wherever "
         + "the left stick points, the robot turning about the intake"));
-    c.add(Control.driver("RB", "Overdrive while held: more drive current, same top speed"));
-    c.add(Control.driver("Y", "Shuttle toward our zone while held, from anywhere"));
-    c.add(Control.driver("A", "Eject while held"));
-    c.add(Control.driver("B", "Unjam: one tap runs it for about a second (the back-right paddle)"));
-    c.add(Control.driver("X", "X-brake while held (the back-left paddle)"));
+    c.add(Control.driver("RB", "Overdrive while held: more drive current, same top speed. With an intake "
+        + "button down it gives the intake the battery current instead"));
+    c.add(Control.driver("A", "Defend mode, on and off: intake in, every mechanism off, the drive gets the battery"));
+    c.add(Control.driver("B", "Unjam: one tap runs it for about a second"));
+    c.add(Control.driver("X", "X-brake while held"));
     c.add(Control.driver("View", "Forward is where the robot faces now (reset heading)"));
-    c.add(Control.driver("D-pad right", "Force a shot while held, bypassing every interlock (the small right bumper)"));
-    c.add(Control.driver("D-pad left", "Intake overdrive while held: intake, with the battery current the "
-        + "other mechanisms give up (the small left bumper)"));
+    c.add(Control.driver("D-pad up", "Retract the intake. It stays in until an intake button brings it out"));
+    c.add(Control.driver("D-pad left", "Eject while held"));
+    c.add(Control.driver("D-pad right", "Force a shot while held, bypassing every interlock"));
     return c;
   }
 

@@ -147,21 +147,39 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  @Autonomous(name = "Left 2-sweep trench out bump in", group = "Numbers",
-              description = "Depot side: trench out, two sweeps, bump in to shoot")
-  public static class TrenchBumpLeft extends CommandOpMode {
-    public TrenchBumpLeft() {
-      super(() -> ROBOT.autonomous("Left 2-sweep trench out bump in", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.TRENCH_BUMP_LEFT)));
+  @Autonomous(name = "Left shallow 2-sweep", group = "Numbers",
+              description = "Depot side, our side of the line: trench out, bump in")
+  public static class LeftShallowSweep extends CommandOpMode {
+    public LeftShallowSweep() {
+      super(() -> ROBOT.autonomous("Left shallow 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_SHALLOW)));
     }
   }
 
-  @Autonomous(name = "Right 2-sweep trench out bump in", group = "Numbers",
-              description = "Outpost side: trench out, two sweeps, bump in to shoot")
-  public static class TrenchBumpRight extends CommandOpMode {
-    public TrenchBumpRight() {
-      super(() -> ROBOT.autonomous("Right 2-sweep trench out bump in", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.TRENCH_BUMP_RIGHT)));
+  @Autonomous(name = "Left deep 2-sweep", group = "Numbers",
+              description = "Depot side, at the centre line: trench out, bump in")
+  public static class LeftDeepSweep extends CommandOpMode {
+    public LeftDeepSweep() {
+      super(() -> ROBOT.autonomous("Left deep 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DEEP)));
+    }
+  }
+
+  @Autonomous(name = "Right shallow 2-sweep", group = "Numbers",
+              description = "Outpost side, our side of the line: trench out, bump in")
+  public static class RightShallowSweep extends CommandOpMode {
+    public RightShallowSweep() {
+      super(() -> ROBOT.autonomous("Right shallow 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_SHALLOW)));
+    }
+  }
+
+  @Autonomous(name = "Right deep 2-sweep", group = "Numbers",
+              description = "Outpost side, at the centre line: trench out, bump in")
+  public static class RightDeepSweep extends CommandOpMode {
+    public RightDeepSweep() {
+      super(() -> ROBOT.autonomous("Right deep 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DEEP)));
     }
   }
 

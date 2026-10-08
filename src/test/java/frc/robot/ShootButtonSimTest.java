@@ -20,7 +20,7 @@ import org.wpilib.simulation.GamepadSim;
 /**
  * The driver's own map (2026-10-04), through the buttons themselves: the whole robot in simulation,
  * the Drive mode's bindings, and one simulated pad - there is no operator. The robot shoots only
- * while RT is down (one press must not leave it shooting), shuttles only while Y is down, and the
+ * while RT is down (one press must not leave it shooting), feeds from outside our zone on the same trigger, and the
  * force shot (D-pad right) and the unjam (B) last as long as their buttons too. Shoot never turns
  * into a shuttle by itself, nor a shuttle into a shot: the driver chose the two buttons.
  *
@@ -161,35 +161,16 @@ class ShootButtonSimTest {
     pull(driver, true, 0.0);
     settle(robot);
 
-    // ---- Y in our zone: a shuttle, and it stays a shuttle - it does not turn into a shot.
-    driver.setNorthFaceButton(true);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, SHUTTLING, 40, "Y held in our zone");
-    driver.setNorthFaceButton(false);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 40, "Y let go");
-
-    // ---- Outside our zone. RT is still the hub and only the hub: it waits, says why, and never
-    // shuttles on its own; Y shuttles.
+    // ---- Outside our zone the same trigger feeds toward our zone (the driver's sheet, 2026-10-07:
+    // "scores in our zone; feeds anywhere else"), and only while it is down.
     robot.drive.resetPose(outOfZone);
     settle(robot);
     pull(driver, true, 1.0);
     settle(robot);
-    runIn(robot, EnumSet.of(RobotManagerState.PREPARE_SCORE), 40, "RT held outside our zone");
-    assertEquals("OUT OF ZONE", nt("RobotManager/BlockedBy"));
+    runIn(robot, SHUTTLING, 40, "RT held outside our zone");
     pull(driver, true, 0.0);
     settle(robot);
     runIn(robot, IDLE, 20, "RT let go outside our zone");
-    driver.setNorthFaceButton(true);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, SHUTTLING, 40, "Y held outside our zone");
-    driver.setNorthFaceButton(false);
-    driver.notifyNewData();
-    settle(robot);
-    runIn(robot, IDLE, 20, "Y let go outside our zone");
     robot.drive.resetPose(inZone);
     settle(robot);
 
@@ -222,31 +203,78 @@ class ShootButtonSimTest {
     assertTrue(ran > 0.8 && ran < 1.6, "about a second: " + ran);
     runIn(robot, IDLE, 30, "after the tap");
 
-    // ---- The intake's three buttons: LT, LB (intake and face) and D-pad left (intake overdrive, which
-    // also gives the intake the current). The intake runs while any is down.
+    // ---- The intake: LT, and LB (intake and face). It runs while either is down, starts pulled in,
+    // stays out once it has been asked for, and comes back in on D-pad up.
+    assertTrue(flag("HopperManager/OperatorWantsStow"), "it starts pulled in");
     pull(driver, false, 1.0);
     settle(robot);
     assertTrue(flag("HopperManager/DriverWantsIntake"), "LT runs the intake");
+    // RB with an intake button down gives the intake the current, and is not overdrive.
+    driver.setRightBumperButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    assertTrue(robot.power.prioritizeIntake(), "RB with LT: the intake has the current");
+    driver.setRightBumperButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    assertFalse(robot.power.prioritizeIntake(), "and the current goes back");
     pull(driver, false, 0.0);
     settle(robot);
     assertFalse(flag("HopperManager/DriverWantsIntake"), "LT let go");
+    assertFalse(flag("HopperManager/OperatorWantsStow"), "and the intake stays out");
     driver.setLeftBumperButton(true);
     driver.notifyNewData();
     settle(robot);
     assertTrue(flag("HopperManager/DriverWantsIntake"), "LB runs the intake");
     assertTrue(flag("Numbers/Shared/FaceTravel"), "and faces the left stick");
     driver.setLeftBumperButton(false);
-    driver.setDpadLeftButton(true);
     driver.notifyNewData();
     settle(robot);
-    assertTrue(flag("HopperManager/DriverWantsIntake"), "D-pad left runs the intake");
-    assertFalse(flag("Numbers/Shared/FaceTravel"), "LB is up");
-    assertTrue(robot.power.prioritizeIntake(), "and the intake has the current");
-    driver.setDpadLeftButton(false);
+    assertFalse(flag("HopperManager/DriverWantsIntake"), "both up: the intake stops");
+    driver.setDpadUpButton(true);
     driver.notifyNewData();
     settle(robot);
-    assertFalse(flag("HopperManager/DriverWantsIntake"), "all three up: the intake stops");
-    assertFalse(robot.power.prioritizeIntake(), "and the current goes back");
+    driver.setDpadUpButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    assertTrue(flag("HopperManager/OperatorWantsStow"), "D-pad up pulls it in");
+    // RB alone is overdrive, not intake priority.
+    driver.setRightBumperButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    assertFalse(robot.power.prioritizeIntake(), "RB alone leaves the intake's current alone");
+    driver.setRightBumperButton(false);
+    driver.notifyNewData();
+    settle(robot);
+
+    // ---- Defend mode, A: the intake in, and the shot and the intake deaf until A again.
+    pull(driver, false, 1.0);
+    settle(robot);
+    pull(driver, false, 0.0);
+    settle(robot);
+    driver.setSouthFaceButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    driver.setSouthFaceButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    assertTrue(flag("Numbers/DefendMode"), "A turns defend mode on");
+    assertTrue(flag("HopperManager/OperatorWantsStow"), "and the intake comes in");
+    pull(driver, true, 1.0);
+    pull(driver, false, 1.0);
+    settle(robot);
+    runIn(robot, IDLE, 20, "RT held in defend mode");
+    assertFalse(flag("HopperManager/DriverWantsIntake"), "LT does nothing in defend mode");
+    pull(driver, true, 0.0);
+    pull(driver, false, 0.0);
+    settle(robot);
+    driver.setSouthFaceButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    driver.setSouthFaceButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    assertFalse(flag("Numbers/DefendMode"), "A again turns it off");
 
     // ---- The mode ends with RT down: the shot ends with it, and nothing is left pressed.
     pull(driver, true, 1.0);

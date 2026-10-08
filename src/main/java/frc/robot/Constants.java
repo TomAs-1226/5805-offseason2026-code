@@ -122,7 +122,7 @@ public final class Constants {
   public static final String SHOOTER_BUS = "can_s0";
 
   /** The hopper CANrange and the power board: a bus that barely talks. */
-  public static final String SENSOR_BUS = placeholder("SENSOR_BUS", "can_s1");
+  public static final String SENSOR_BUS = "can_s1";
 
   /**
    * The intake rollers. None answered on 2026-10-06, so this is still the plan: the intake's own
@@ -192,7 +192,8 @@ public final class Constants {
     public static final int FEEDER_TOP = 24;
     public static final int FEEDER_BOTTOM = 27;
 
-    public static final int HOOD = placeholder("Mechanisms.HOOD", 42);
+    /** "Hood_Motor" on {@link Constants#SENSOR_BUS}, read from the robot 2026-10-07. */
+    public static final int HOOD = 29;
 
     /**
      * The intake deploy's travel from one end to the other, in motor rotations (two rack teeth each),
@@ -225,7 +226,7 @@ public final class Constants {
      * another bus, and each bus is its own id space) but 27 is also "Num Floor" on the sheet,
      * and two things called 27 on one robot is a person's mistake waiting to happen at a bench.
      */
-    public static final int HOPPER_CANRANGE = placeholder("Mechanisms.HOPPER_CANRANGE", 43);
+    public static final int HOPPER_CANRANGE = 42; // "CANrange" on can_s1, read from the robot 2026-10-07
   }
 
   /**
@@ -304,7 +305,7 @@ public final class Constants {
     plan.add(new CanDevice("FeederTop", sh, Mechanisms.FEEDER_TOP, "TalonFX", "",
         "the feeder pushes fuel up into the shooter"));
     plan.add(new CanDevice("FeederBottom", sh, Mechanisms.FEEDER_BOTTOM, "TalonFX", "FeederTop", ""));
-    plan.add(new CanDevice("Hood", sh, Mechanisms.HOOD, "TalonFX", "",
+    plan.add(new CanDevice("Hood", se, Mechanisms.HOOD, "TalonFX", "",
         "the hood's angle rises: its front end lifts, flattening the shot"));
     plan.add(new CanDevice("ShooterBottomLeft", sh, Mechanisms.SHOOTER_BOTTOM_LEFT, "TalonFX", "ShooterTopRight", ""));
     plan.add(new CanDevice("ShooterBottomRight", sh, Mechanisms.SHOOTER_BOTTOM_RIGHT, "TalonFX", "ShooterTopRight", ""));

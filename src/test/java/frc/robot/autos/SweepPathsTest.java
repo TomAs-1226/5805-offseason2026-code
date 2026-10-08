@@ -130,8 +130,8 @@ class SweepPathsTest {
         return new Run(label, points, samples, intakeFrom);
     }
 
-    private static List<Run> driveAll(boolean right) {
-        List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(right);
+    private static List<Run> driveAll(boolean right, boolean deep) {
+        List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(right, deep);
         int[] intakeAt = AutoRoutines.trenchBumpIntakeOutAt();
         return List.of(
                 drive("Sweep 1 out", p.get(0), intakeAt[0]),
@@ -181,17 +181,25 @@ class SweepPathsTest {
         return true;
     }
 
-    private static void checkClear(boolean right) {
-        for (Run run : driveAll(right)) {
-            assertArrivesAndTouchesNothing(run, 7.0);
+    private static void checkClear(boolean right, boolean deep) {
+        for (Run run : driveAll(right, deep)) {
+            assertArrivesAndTouchesNothing(run, 7.0, deep);
         }
-        List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(right);
+        List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(right, deep);
         assertArrivesAndTouchesNothing(
-                drive("Sweep 2 out over the bump", p.get(4), AutoRoutines.trenchBumpIntakeOutAt()[2]), 7.0);
+                drive("Sweep 2 out over the bump", p.get(4), AutoRoutines.trenchBumpIntakeOutAt()[2]), 7.0, deep);
     }
 
-    /** The run ends at its last point in time, and at every step the outline is clear and square where it must be. */
     private static void assertArrivesAndTouchesNothing(Run run, double withinSeconds) {
+        assertArrivesAndTouchesNothing(run, withinSeconds, false);
+    }
+
+    /**
+     * The run ends at its last point in time, and at every step the outline is clear and square where it
+     * must be. A shallow run keeps every corner our side of the centre line; a deep one keeps the
+     * robot's centre our side of it, which is as far as "crosses over a little" goes.
+     */
+    private static void assertArrivesAndTouchesNothing(Run run, double withinSeconds, boolean deep) {
         Sample end = run.samples.get(run.samples.size() - 1);
         PathPoint goal = run.points.get(run.points.size() - 1);
         assertEquals(goal.x(), end.x(), 0.08, run.label + " ends at its last point (x)");
@@ -204,10 +212,15 @@ class SweepPathsTest {
                 assertTrue(c[0] > 0.03 && c[0] < L - 0.03 && c[1] > 0.03 && c[1] < W - 0.03,
                         String.format("%s leaves the field at t=%.2f (%.2f, %.2f)", run.label, s.t(), c[0], c[1]));
             }
-            for (double[] c : quad) {
-                // G403: nothing of the robot goes over the centre line in auto.
-                assertTrue(c[0] < L / 2 - 0.05, String.format(
-                        "%s is at the centre line at t=%.2f: a corner at x=%.2f", run.label, s.t(), c[0]));
+            if (deep) {
+                assertTrue(s.x() < L / 2 - 0.03, String.format(
+                        "%s has its centre over the centre line at t=%.2f: x=%.2f", run.label, s.t(), s.x()));
+            } else {
+                for (double[] c : quad) {
+                    // G403: nothing of the robot goes over the centre line in auto.
+                    assertTrue(c[0] < L / 2 - 0.05, String.format(
+                            "%s is at the centre line at t=%.2f: a corner at x=%.2f", run.label, s.t(), c[0]));
+                }
             }
             for (Box box : SOLID) {
                 Box grown = new Box(box.name, box.x0 - 0.04, box.y0 - 0.04, box.x1 + 0.04, box.y1 + 0.04);
@@ -236,7 +249,7 @@ class SweepPathsTest {
 
     @Test
     void shovedInTheFuelItComesBackAndFinishesTheSweep() {
-        List<PathPoint> out = AutoRoutines.trenchBumpPaths(false).get(0);
+        List<PathPoint> out = AutoRoutines.trenchBumpPaths(false, false).get(0);
         Run clean = drive("Sweep 1 out", out, 1);
         // Hit from the far side halfway down the lane: knocked nearly a metre toward our wall and spun 25 degrees.
         Run hit = drive("Sweep 1 out, shoved in the Fuel", out, 1, new Shove(2.2, -0.9, 0.3, 25));
@@ -247,7 +260,7 @@ class SweepPathsTest {
 
     @Test
     void shovedTowardTheBarrierBeforeTheBumpItSquaresUpBeforeClimbing() {
-        List<PathPoint> back = AutoRoutines.trenchBumpPaths(false).get(1);
+        List<PathPoint> back = AutoRoutines.trenchBumpPaths(false, false).get(1);
         // Knocked 0.9 m toward the trench side and turned, on its way to the bump: in front of the
         // barrier, where coming straight back onto the path would cross the bump's corner at an angle.
         Run hit = drive("Sweep 1 back, shoved before the bump", back, -1, new Shove(0.9, -0.2, 0.9, 30));
@@ -256,7 +269,7 @@ class SweepPathsTest {
 
     @Test
     void shovedAtTheTrenchMouthItLinesUpBeforeGoingIn() {
-        List<PathPoint> out = AutoRoutines.trenchBumpPaths(false).get(2);
+        List<PathPoint> out = AutoRoutines.trenchBumpPaths(false, false).get(2);
         int intakeAt = AutoRoutines.trenchBumpIntakeOutAt()[1];
         // Find the moment it is a robot length short of the mouth, and knock it off the trench's line there.
         Run clean = drive("Sweep 2 out", out, intakeAt);
@@ -299,7 +312,7 @@ class SweepPathsTest {
 
     @Test
     void theSecondSweepIsOnlyBegunWithTimeForItAndHasAWayOutThatForgivesADriftedPose() {
-        List<RoutineStep> steps = AutoRoutines.trenchBumpSteps(false);
+        List<RoutineStep> steps = AutoRoutines.trenchBumpSteps(false, false);
         RoutineStep.OnlyIfBefore second = steps.stream()
                 .filter(RoutineStep.OnlyIfBefore.class::isInstance).map(RoutineStep.OnlyIfBefore.class::cast)
                 .findFirst().orElseThrow();
@@ -317,18 +330,26 @@ class SweepPathsTest {
 
     @Test
     void theLeftRoutineTouchesNothingAndStaysSquareWhereItMust() {
-        checkClear(false);
+        checkClear(false, false);
+        checkClear(false, true);
     }
 
     @Test
     void theRightRoutineTouchesNothingAndStaysSquareWhereItMust() {
-        checkClear(true);
+        checkClear(true, false);
+        checkClear(true, true);
     }
 
     @Test
     void theRightRoutineIsTheLeftOneReflected() {
-        List<List<PathPoint>> left = AutoRoutines.trenchBumpPaths(false);
-        List<List<PathPoint>> right = AutoRoutines.trenchBumpPaths(true);
+        for (boolean deep : new boolean[] {false, true}) {
+            theRightIsTheLeftReflected(deep);
+        }
+    }
+
+    private static void theRightIsTheLeftReflected(boolean deep) {
+        List<List<PathPoint>> left = AutoRoutines.trenchBumpPaths(false, deep);
+        List<List<PathPoint>> right = AutoRoutines.trenchBumpPaths(true, deep);
         for (int i = 0; i < left.size(); i++) {
             for (int j = 0; j < left.get(i).size(); j++) {
                 PathPoint a = left.get(i).get(j);
@@ -342,36 +363,52 @@ class SweepPathsTest {
 
     @Test
     void eachPathStartsWhereTheOneBeforeItEnded() {
-        for (boolean right : new boolean[] {false, true}) {
-            List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(right);
-            for (int i = 1; i < p.size(); i++) {
+        AutoRoutines.Routine[] routines = {
+            AutoRoutines.Routine.LEFT_SHALLOW, AutoRoutines.Routine.LEFT_DEEP,
+            AutoRoutines.Routine.RIGHT_SHALLOW, AutoRoutines.Routine.RIGHT_DEEP};
+        for (int r = 0; r < routines.length; r++) {
+            List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(r >= 2, r % 2 == 1);
+            // Out, back, out again, back again: each begins where the last ended. The fifth path is the
+            // second sweep's other way out, and begins where the third does.
+            for (int i = 1; i < 4; i++) {
                 PathPoint end = p.get(i - 1).get(p.get(i - 1).size() - 1);
                 PathPoint start = p.get(i).get(0);
                 assertEquals(end.x(), start.x(), 1e-9);
                 assertEquals(end.y(), start.y(), 1e-9);
-                assertEquals(end.headingDeg(), start.headingDeg(), 1e-9);
+                assertEquals(0.0, Math.IEEEremainder(end.headingDeg() - start.headingDeg(), 360.0), 1e-9);
             }
+            assertEquals(p.get(2).get(0).x(), p.get(4).get(0).x(), 1e-9, "both ways out for the second sweep start at the shot");
+            assertEquals(p.get(2).get(0).y(), p.get(4).get(0).y(), 1e-9);
             PathPoint first = p.get(0).get(0);
-            var start = (right ? AutoRoutines.Routine.TRENCH_BUMP_RIGHT : AutoRoutines.Routine.TRENCH_BUMP_LEFT).startBlue;
+            var start = routines[r].startBlue;
             assertEquals(start.getX(), first.x(), 1e-9);
             assertEquals(start.getY(), first.y(), 1e-9);
-            assertEquals(start.getRotation().getDegrees(), first.headingDeg(), 1e-9);
+            assertEquals(0.0, Math.IEEEremainder(start.getRotation().getDegrees() - first.headingDeg(), 360.0), 1e-9);
         }
     }
 
     @Test
     void eachSweepRunsThroughTheFuel() {
-        for (Run run : driveAll(false)) {
+        for (boolean deep : new boolean[] {false, true}) {
+            eachSweepRunsThroughTheFuel(deep);
+        }
+    }
+
+    private static void eachSweepRunsThroughTheFuel(boolean deep) {
+        for (Run run : driveAll(false, deep)) {
             if (!run.sweeps()) {
                 continue;
             }
             double inFuel = 0;
             for (int i = Math.max(1, run.intakeFrom); i < run.samples.size(); i++) {
                 Sample s = run.samples.get(i);
-                // The intake's mouth, at the front of the robot.
-                double mx = s.x() + (LENGTH / 2 + INTAKE_REACH) * Math.cos(Math.toRadians(s.headingDeg()));
-                double my = s.y() + (LENGTH / 2 + INTAKE_REACH) * Math.sin(Math.toRadians(s.headingDeg()));
-                if (mx > FUEL.x0 && mx < FUEL.x1 && my > FUEL.y0 && my < FUEL.y1) {
+                // The intake's mouth is the robot's front edge: it is in the Fuel when either end of it is.
+                double[][] q = outline(s, true);
+                boolean in = false;
+                for (double[] c : new double[][] {q[0], q[1]}) {
+                    in |= c[0] > FUEL.x0 && c[0] < FUEL.x1 && c[1] > FUEL.y0 && c[1] < FUEL.y1;
+                }
+                if (in) {
                     inFuel += s.speed() * DT;
                 }
             }
@@ -383,10 +420,12 @@ class SweepPathsTest {
     void theWholeRoutineFitsInAutoAndIsDrawn() throws IOException {
         Path dir = Path.of("build", "autos");
         Files.createDirectories(dir.resolve("pathplanner").resolve("paths"));
-        for (boolean right : new boolean[] {false, true}) {
-            List<Run> runs = driveAll(right);
+        for (int variant = 0; variant < 4; variant++) {
+            boolean right = variant >= 2;
+            boolean deep = variant % 2 == 1;
+            List<Run> runs = driveAll(right, deep);
             double driving = runs.stream().mapToDouble(Run::seconds).sum();
-            String side = right ? "right" : "left";
+            String side = (right ? "right" : "left") + "-" + (deep ? "deep" : "shallow");
             StringBuilder timing = new StringBuilder();
             double clock = 0;
             for (int i = 0; i < runs.size(); i++) {
@@ -401,9 +440,9 @@ class SweepPathsTest {
             }
             System.out.printf("[trench-bump %s] driving %.2f s%n%s", side, driving, timing);
             Files.writeString(dir.resolve("trench-bump-" + side + "-timing.txt"), timing, StandardCharsets.UTF_8);
-            Files.writeString(dir.resolve("trench-bump-" + side + ".svg"), svg(runs, side, driving), StandardCharsets.UTF_8);
+            Files.writeString(dir.resolve("trench-bump-" + side + ".svg"), svg(runs, (right ? "Right" : "Left") + (deep ? " deep" : " shallow") + " 2-sweep", driving, right, deep), StandardCharsets.UTF_8);
             for (Run r : runs) {
-                String name = "TrenchBump " + (right ? "Right" : "Left") + " - " + r.label;
+                String name = (right ? "Right" : "Left") + (deep ? " deep" : " shallow") + " - " + r.label;
                 Files.writeString(dir.resolve("pathplanner").resolve("paths").resolve(name + ".path"),
                         pathPlannerFile(r.points), StandardCharsets.UTF_8);
             }
@@ -432,7 +471,7 @@ class SweepPathsTest {
                 sx(b.x0), sy(b.y1), (b.x1 - b.x0) * PX, (b.y1 - b.y0) * PX, style);
     }
 
-    private static String svg(List<Run> runs, String side, double driving) {
+    private static String svg(List<Run> runs, String side, double driving, boolean right, boolean deep) {
         String[] colours = {"#1f6feb", "#d1242f", "#1a7f37", "#9a6700"};
         StringBuilder s = new StringBuilder();
         double width = (VIEW_X1 - VIEW_X0) * PX + 40;
@@ -442,9 +481,9 @@ class SweepPathsTest {
                 width, height, width, height));
         s.append(String.format(Locale.ROOT, "<rect width='%.0f' height='%.0f' fill='#ffffff'/>%n", width, height));
         s.append(String.format(Locale.ROOT,
-                "<text x='20' y='28' font-size='20' font-weight='600' fill='#111'>Trench out, bump in - %s (blue alliance frame)</text>%n", side));
+                "<text x='20' y='28' font-size='20' font-weight='600' fill='#111'>%s: trench out, bump in (blue alliance frame)</text>%n", side));
         s.append(String.format(Locale.ROOT,
-                "<text x='20' y='48' font-size='13' fill='#444'>Driving %.1f s of 20. Outlines are the robot every 0.4 s; the intake comes out once clear of the trench. Blue driver station is on the left.</text>%n",
+                "<text x='20' y='48' font-size='13' fill='#444'>Driving %.1f s of 20. Outlines are the robot every 0.4 s, the thick edge its intake. It backs through the trench: the camera is on the back.</text>%n",
                 driving));
         s.append(rect(new Box("field", VIEW_X0, 0, VIEW_X1, W), "fill='#f6f8fa' stroke='#57606a' stroke-width='2'"));
         // Trenches (low ceilings), bumps (ramps), barriers and the hub.
@@ -472,6 +511,14 @@ class SweepPathsTest {
         s.append(String.format(Locale.ROOT, "<text x='%.1f' y='%.1f' font-size='12' fill='#fff' text-anchor='middle'>hub</text>%n",
                 sx(LINE_X), sy(W / 2) + 4));
         label(s, L / 2, W / 2, "Fuel");
+        // The tags hung in each trench that face our zone (23 and 28): what the camera on the robot's back
+        // looks at as it backs in.
+        for (double[] tag : new double[][] {{4.588, 7.425, 23}, {4.588, 0.644, 28}}) {
+            s.append(String.format(Locale.ROOT, "<rect x='%.1f' y='%.1f' width='5' height='16' fill='#8250df'/>%n",
+                    sx(tag[0]) - 5, sy(tag[1]) - 8));
+            s.append(String.format(Locale.ROOT, "<text x='%.1f' y='%.1f' font-size='11' fill='#8250df'>tag %d</text>%n",
+                    sx(tag[0]) + 6, sy(tag[1]) + 22, (int) tag[2]));
+        }
         s.append(String.format(Locale.ROOT, "<text x='%.1f' y='%.1f' font-size='11' fill='#57606a'>starting line</text>%n", sx(lineX) + 4, sy(0) - 6));
         s.append(String.format(Locale.ROOT, "<text x='%.1f' y='%.1f' font-size='11' fill='#57606a'>centre line</text>%n", sx(L / 2) + 4, sy(0) - 6));
 
@@ -497,7 +544,7 @@ class SweepPathsTest {
             }
         }
         // The second sweep's other way out, dashed: over the bump, when no camera has just placed the robot.
-        List<PathPoint> over = AutoRoutines.trenchBumpPaths(side.equals("right")).get(4);
+        List<PathPoint> over = AutoRoutines.trenchBumpPaths(right, deep).get(4);
         Run overRun = drive("Sweep 2 out over the bump", over, AutoRoutines.trenchBumpIntakeOutAt()[2]);
         StringBuilder od = new StringBuilder();
         for (Sample p : overRun.samples) {

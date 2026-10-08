@@ -196,6 +196,20 @@ public class HopperManager {
     afterTransition(newState);
   }
 
+  /**
+   * Stowing: while the intake is still on its way in, its rollers and the floor turn inward slowly, so
+   * the Fuel in front of it is carried in rather than pinched under it; once it is in, they stop.
+   */
+  private void runRollersWhileRetracting() {
+    if (deploy.isFullyStowed()) {
+      intake.idle();
+      conveyor.idle();
+    } else {
+      intake.retractAssist();
+      conveyor.intakeAssist();
+    }
+  }
+
   private HopperManagerState getNextState(HopperManagerState currentState) {
     // Only the idle/intaking/ejecting family auto-transitions (they resolve to the current idle
     // intent every loop); every shooting/unjamming/safe-stow state stays until externally requested.
@@ -214,8 +228,7 @@ public class HopperManager {
       }
       case IDLE_STOWED -> {
         commandDeploy(DeployPose.STOW);
-        intake.idle();
-        conveyor.idle();
+        runRollersWhileRetracting();
         feeder.idle();
       }
       case IDLE_SAFE_KICKER_STOW -> {
@@ -309,8 +322,7 @@ public class HopperManager {
       case IDLE_STOWED -> {
         // 581 re-issues the full stow every loop as a latching guard.
         commandDeploy(DeployPose.STOW);
-        intake.idle();
-        conveyor.idle();
+        runRollersWhileRetracting();
         feeder.idle();
       }
       case FEED -> {

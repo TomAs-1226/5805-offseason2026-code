@@ -38,7 +38,13 @@ public final class NumbersAutos {
       AutoRoutines.Routine.LEFT_NORMAL, AutoRoutines.Routine.RIGHT_NORMAL,
       AutoRoutines.Routine.LEFT_SPECIAL, AutoRoutines.Routine.RIGHT_SPECIAL,
       // 5805's own, listed with them so the chooser and the start check treat them alike.
-      AutoRoutines.Routine.TRENCH_BUMP_LEFT, AutoRoutines.Routine.TRENCH_BUMP_RIGHT);
+      AutoRoutines.Routine.LEFT_SHALLOW, AutoRoutines.Routine.LEFT_DEEP,
+      AutoRoutines.Routine.RIGHT_SHALLOW, AutoRoutines.Routine.RIGHT_DEEP);
+
+  /** The four that start at a trench's mouth and go through it. */
+  private static final java.util.Set<String> SWEEPS = java.util.Set.of(
+      AutoRoutines.Routine.LEFT_SHALLOW.label, AutoRoutines.Routine.LEFT_DEEP.label,
+      AutoRoutines.Routine.RIGHT_SHALLOW.label, AutoRoutines.Routine.RIGHT_DEEP.label);
 
   private final SwerveSubsystem drive;
   private final AutoRoutines.AutoContext context;
@@ -94,13 +100,13 @@ public final class NumbersAutos {
   }
 
   /**
-   * Whether a routine starts where the cameras cannot see a tag, so its start pose is the only pose
-   * worth having as it begins: the two that start sideways-on in a trench.
+   * Whether a routine must not start on a pose left over from before the robot was set down: the four
+   * that go straight into a trench. With the trench's tag in view the camera's pose is used; without
+   * it, the routine's mark, and never a stale HEALTHY.
    */
   boolean startsBlind(String opModeName) {
     String name = starts.containsKey(opModeName) ? opModeName : selector.getSelectedName();
-    return AutoRoutines.Routine.TRENCH_BUMP_LEFT.label.equals(name)
-        || AutoRoutines.Routine.TRENCH_BUMP_RIGHT.label.equals(name);
+    return SWEEPS.contains(name);
   }
 
   private String currentAutoName() {

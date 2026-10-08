@@ -167,7 +167,8 @@ public class Hood {
             RotationalMechanism.Config.builder()
                 .name("Hood")
                 .motor(Constants.Mechanisms.HOOD)
-                .canBus(Constants.SHOOTER_BUS)
+                // On the bus with the hopper's CANrange, where the robot has it (2026-10-07).
+                .canBus(Constants.SENSOR_BUS)
                 .inverted(true) // 581: InvertedValue.Clockwise_Positive
                 .brakeMode(false) // 581: NeutralModeValue.Coast
                 .gearRatio(GEAR_RATIO)

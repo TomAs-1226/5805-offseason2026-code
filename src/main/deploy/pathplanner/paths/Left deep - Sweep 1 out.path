@@ -1,0 +1,24 @@
+{
+  "version": "2025.0",
+  "waypoints": [
+    {"anchor": {"x": 3.6000, "y": 7.4500}, "prevControl": null, "nextControl": {"x": 3.8500, "y": 7.4500}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 5.7500, "y": 7.4500}, "prevControl": {"x": 5.5009, "y": 7.4711}, "nextControl": {"x": 5.9991, "y": 7.4289}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 6.5500, "y": 7.2000}, "prevControl": {"x": 6.3104, "y": 7.2714}, "nextControl": {"x": 6.7896, "y": 7.1286}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 8.1000, "y": 6.7500}, "prevControl": {"x": 7.9492, "y": 6.9494}, "nextControl": {"x": 8.2508, "y": 6.5506}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 8.1000, "y": 5.1500}, "prevControl": {"x": 8.1000, "y": 5.4000}, "nextControl": null, "isLocked": false, "linkedName": null}
+  ],
+  "rotationTargets": [
+    {"waypointRelativePos": 1.0, "rotationDegrees": 180.0},
+    {"waypointRelativePos": 2.0, "rotationDegrees": -145.0},
+    {"waypointRelativePos": 3.0, "rotationDegrees": -125.0}
+  ],
+  "constraintZones": [],
+  "pointTowardsZones": [],
+  "eventMarkers": [],
+  "globalConstraints": {"maxVelocity": 3.2, "maxAcceleration": 3.0, "maxAngularVelocity": 258.0, "maxAngularAcceleration": 720.0, "nominalVoltage": 12.0, "unlimited": false},
+  "goalEndState": {"velocity": 0, "rotation": -125.0},
+  "reversed": false,
+  "folder": "Trench out bump in",
+  "idealStartingState": {"velocity": 0, "rotation": 180.0},
+  "useDefaultConstraints": false
+}

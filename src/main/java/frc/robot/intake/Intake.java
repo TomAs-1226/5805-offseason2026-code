@@ -21,6 +21,8 @@ public class Intake {
   private static final double INTAKE_VOLTAGE = 12.0; // INTAKE: pull fuel in
   private static final double EJECT_VOLTAGE = -12.0; // EJECT: spit fuel out
   private static final double SHOOT_VOLTAGE = 5.0; // SHOOT: low-speed agitate while shooting
+  /** While the intake slides back in: enough to roll Fuel in ahead of it, so none is pinched under it. */
+  private static final double RETRACT_VOLTAGE = 4.0;
   // IDLE = 0 V -> NeutralOut (coast), emitted by idle() below rather than a 0 V hold.
 
   // 581 IntakeConfig current limits: 75 A stator, 25 A supply. The supply value is only the boot
@@ -58,6 +60,14 @@ public class Intake {
   }
 
   /** Reverses the intake at -12 V to spit fuel out (581 IntakeState.EJECT). */
+  /**
+   * Inward, slowly, for while the intake is being pulled in: a ball caught between the rollers and the
+   * bumper as it comes back jams it part-way (the drive team, 2026-10-07).
+   */
+  public void retractAssist() {
+    mechanism.getMotor().setVoltage(RETRACT_VOLTAGE);
+  }
+
   public void eject() {
     mechanism.getMotor().setVoltage(EJECT_VOLTAGE);
   }

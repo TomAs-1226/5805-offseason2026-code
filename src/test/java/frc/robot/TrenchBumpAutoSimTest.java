@@ -35,15 +35,15 @@ class TrenchBumpAutoSimTest {
 
     // Set down on its mark. In simulation the pose is the truth and counts as a camera seeing a tag,
     // so the routine keeps the pose it finds: it starts from where the robot is, as it would with one.
-    robot.drive.resetPose(AutoRoutines.Routine.TRENCH_BUMP_LEFT.startBlue);
+    robot.drive.resetPose(AutoRoutines.Routine.LEFT_SHALLOW.startBlue);
     for (int i = 0; i < 5; i++) {
       robot.periodic();
       Thread.sleep(20);
     }
-    Command auto = robot.autonomous("Left 2-sweep trench out bump in", true,
-        () -> robot.autos.routine(AutoRoutines.Routine.TRENCH_BUMP_LEFT));
+    Command auto = robot.autonomous("Left shallow 2-sweep", true,
+        () -> robot.autos.routine(AutoRoutines.Routine.LEFT_SHALLOW));
     System.out.println("[auto sim] pose from: " + org.wpilib.networktables.NetworkTableInstance.getDefault()
-        .getEntry("/Catalyst/Numbers/Auto/PoseFrom").getString("?") + ", start " + robot.autos.startPoseFor("Left 2-sweep trench out bump in")
+        .getEntry("/Catalyst/Numbers/Auto/PoseFrom").getString("?") + ", start " + robot.autos.startPoseFor("Left shallow 2-sweep")
         + ", pose now " + robot.drive.getPose());
     Scheduler.getDefault().schedule(auto);
 

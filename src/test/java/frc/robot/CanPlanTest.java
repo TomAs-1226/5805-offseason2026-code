@@ -52,7 +52,7 @@ class CanPlanTest {
         java.util.Map.entry("ConveyorBottom", Constants.SHOOTER_BUS),
         java.util.Map.entry("FeederTop", Constants.SHOOTER_BUS),
         java.util.Map.entry("FeederBottom", Constants.SHOOTER_BUS),
-        java.util.Map.entry("Hood", Constants.SHOOTER_BUS),
+        java.util.Map.entry("Hood", Constants.SENSOR_BUS),
         java.util.Map.entry("ShooterBottomLeft", Constants.SHOOTER_BUS),
         java.util.Map.entry("ShooterBottomRight", Constants.SHOOTER_BUS),
         java.util.Map.entry("ShooterTopLeft", Constants.SHOOTER_BUS),

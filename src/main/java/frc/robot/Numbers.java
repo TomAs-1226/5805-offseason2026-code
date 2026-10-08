@@ -319,7 +319,13 @@ public final class Numbers {
   /** The alliance the heading was last seeded for; null before the first loop. */
   private Boolean headingSeededForRed = null;
 
-  /** Whether the intake rests pulled in when no intake button is down. Menu switches it. */
+  /** Defend mode is on: mechanisms stopped and deaf, the drive on overdrive. The driver's A. */
+  private boolean defend = false;
+
+  /** RB is down: overdrive, or intake priority while an intake button is too. */
+  private boolean boostHeld = false;
+
+  /** Whether the intake rests pulled in when no intake button is down: until the first intake, and after D-pad up. */
   private boolean intakeRestsIn = true;
   private int guardedPlaceholderCount = -1;
   private DriveGuard.Verdict driveVerdict;
@@ -472,7 +478,8 @@ public final class Numbers {
     autos = new NumbersAutos(drive,
         new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot,
             // A camera fix accepted in the last three seconds: the wheels have had no time to wander.
-            () -> localization.secondsSinceFix(Timer.getTimestamp()) < 3.0));
+            () -> localization.secondsSinceFix(Timer.getTimestamp()) < 3.0,
+            () -> deploy.isFullyStowed()));
     startCheck = autos.startCheck(drive::getPose).tolerances(0.30, 10.0);
     checks = NumbersChecks.preDrive(this);
     HealthMonitor.systemCoreChecks();
@@ -573,6 +580,7 @@ public final class Numbers {
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
     CatalystLog.log("Numbers/IntakeRestsIn", intakeRestsIn);
+    CatalystLog.log("Numbers/DefendMode", defend);
     CatalystLog.log("Numbers/Hopper/CanRangeConnected", hopperCanRange.isConnected());
     CatalystLog.log("Numbers/Hopper/CanRangeMeters", hopperCanRange.getDistance().getValueAsDouble());
     CatalystLog.log("Numbers/Hopper/FullBelowMeters", HOPPER_FULL_DISTANCE_METERS);
@@ -644,6 +652,8 @@ public final class Numbers {
     drive.setDefaultCommand(drive.idle());
     // The bindings go with the mode; a button still held as it ended must not stay pressed.
     overdriveHeld = false;
+    boostHeld = false;
+    defend = false;
     power.setPrioritizeIntake(false);
     intakeHeld = false;
     intakeOverdriveHeld = false;
@@ -1098,20 +1108,78 @@ public final class Numbers {
     return sharedVelocity;
   }
 
-  /** The plain intake button, held: the intake runs. */
+  /** The plain intake button, held: the intake comes out and runs. Let go, it stops and stays out. */
   void holdIntake(boolean held) {
-    intakeHeld = held;
-    hopperManager.setDriverWantsIntake(intakeWanted());
+    intakeHeld = held && !defend;
+    intakeChanged();
   }
 
-  /** The intake runs while any of its three buttons is down. */
+  /** An intake button went down or up: the intake is out from the first press until it is retracted. */
+  private void intakeChanged() {
+    if (intakeWanted()) {
+      intakeRestsIn = false;
+    }
+    hopperManager.setDriverWantsIntake(intakeWanted());
+    hopperManager.setOperatorWantsStow(intakeRestsIn);
+    updateBoost();
+  }
+
+  /** The intake runs while either of its buttons is down. */
   private boolean intakeWanted() {
     return intakeHeld || faceTravelHeld || intakeOverdriveHeld;
   }
 
+  /** D-pad up: pull the intake in. It stays in until an intake button asks for it. */
+  void retractIntake() {
+    intakeRestsIn = true;
+    hopperManager.setOperatorWantsStow(true);
+  }
+
+  /** RB, held. What it does depends on what else is: see {@link #updateBoost()}. */
+  void holdBoost(boolean held) {
+    boostHeld = held;
+    updateBoost();
+  }
+
+  /**
+   * RB with no intake button down is overdrive for the drive; with one down it gives the intake the
+   * battery current the other mechanisms give up, and the drive stays as it was. Defend mode is
+   * overdrive for as long as it is on.
+   */
+  private void updateBoost() {
+    boolean intaking = intakeHeld || faceTravelHeld;
+    overdriveHeld = defend || (boostHeld && !intaking);
+    power.setPrioritizeIntake(boostHeld && intaking && !defend);
+  }
+
+  /**
+   * Defend mode: the intake in, every mechanism stopped and deaf to its buttons, the drive given the
+   * battery. For playing defence, where anything sticking out or spinning is a liability and the
+   * drivetrain wants everything.
+   */
+  void setDefend(boolean on) {
+    defend = on;
+    if (on) {
+      intakeHeld = false;
+      faceTravelHeld = false;
+      faceTravelTarget = Double.NaN;
+      hopperManager.setDriverWantsIntake(false);
+      hopperManager.setDriverWantsEject(false);
+      robotManager.holdShoot(false);
+      robotManager.holdScore(false);
+      robotManager.holdShuttle(false);
+      robotManager.holdForceShoot(false);
+      robotManager.endUnjam();
+      robotManager.idleRequest();
+      retractIntake();
+    }
+    updateBoost();
+  }
+
   /**
    * Intake overdrive, held: the intake runs and the power manager gives it the current the other
-   * mechanisms give up (581's PRIORITIZE_INTAKE), for a pile that stalls the rollers.
+   * mechanisms give up (581's PRIORITIZE_INTAKE), for a pile that stalls the rollers. No button of its
+   * own since 2026-10-07 (RB with an intake button does it); kept for the simulation tests.
    */
   void holdIntakeOverdrive(boolean held) {
     intakeOverdriveHeld = held;
@@ -1138,10 +1206,10 @@ public final class Numbers {
    * points (updateSharedControl's FACE proposal). The driver's LB.
    */
   void holdIntakeFacing(boolean held) {
-    faceTravelHeld = held;
+    faceTravelHeld = held && !defend;
     // Each press starts from the stick, not from where the last press left off.
     faceTravelTarget = Double.NaN;
-    hopperManager.setDriverWantsIntake(intakeWanted());
+    intakeChanged();
   }
 
   /** The overdrive button: the driver's RB, and the simulation tests. */
@@ -1253,87 +1321,66 @@ public final class Numbers {
    *     commands the steer motors
    */
   void bindControls(boolean driving) {
-    // One driver, one pad, no operator (2026-10-04). The pad is an Xbox-style one with two back
-    // paddles and two small extra bumpers; the paddles send B and X and the small bumpers send D-pad
-    // right and left, so the robot cannot tell them from those buttons. On the 2027 Driver Station a
-    // pad reports the SDL gamepad layout CommandGamepad names: A = south face, B = east, X = west,
-    // Y = north, View = back, Menu = start, LB / RB = bumpers, the D-pad as buttons, LT / RT as axes
-    // 4 and 5. The map is the driver's own sheet; docs/DRIVE_TEAM.md is the card.
-    //
-    // Shoot and intake are on the triggers because the driver asked for them there. A DualSense's
-    // triggers never reached the robot on the alpha-6 Driver Station (Catalyst X1, 2026-09-14), and
-    // this pad's are unmeasured: /Catalyst/Numbers/Driver/TriggersSeen says whether they arrive.
-    // Press both on the Driver Station before the robot drives.
+    // One driver, one Xbox pad. The map is the driver's own keybind sheet of 2026-10-07; the card is
+    // docs/controller-map and docs/DRIVE_TEAM.md. On the 2027 Driver Station a pad reports the SDL
+    // gamepad layout CommandGamepad names: A = south face, B = east, X = west, Y = north, View =
+    // back, Menu = start, the D-pad as buttons, LT / RT as axes 4 and 5.
+    defend = false;
+    boostHeld = false;
+    intakeRestsIn = true;
+    hopperManager.setOperatorWantsStow(true);
 
     // View: reset heading - forward becomes where the robot faces now. It also clears what the shared
     // control holds: a held heading is a number in the old frame.
     driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(this::resetSharedControl)));
     if (driving) {
-      // X (the back-left paddle): X-brake while held. Teleop's one drive command is the drivetrain's
-      // default, so it is back the moment this ends.
+      // X: X-brake while held. Teleop's one drive command is the drivetrain's default, so it is back
+      // the moment this ends.
       driver.westFace().whileTrue(drive.xBrake());
-      // RB: overdrive while held (see Overdrive).
-      driver.rightBumper()
-          .onTrue(runOnceIgnoringDisable(() -> holdOverdrive(true)))
-          .onFalse(runOnceIgnoringDisable(() -> holdOverdrive(false)));
     }
+    // RB, held: overdrive - unless an intake button is down, when it gives the intake the battery
+    // current instead (581's PRIORITIZE_INTAKE). One button, decided by what else is held.
+    driver.rightBumper()
+        .onTrue(runOnceIgnoringDisable(() -> holdBoost(true)))
+        .onFalse(runOnceIgnoringDisable(() -> holdBoost(false)));
 
-    // LT: intake while held.
+    // LT: intake while held. The intake stays out when it is let go; D-pad up pulls it in.
     driver.leftTrigger(Constants.Driving.TRIGGER_PRESSED)
-        .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
-        .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
-    // D-pad down: the same, for a pad whose triggers do not reach the robot (a PS5 DualSense on this
-    // Driver Station). Added on the robot 2026-10-06 to test the intake with one.
-    driver.dpadDown()
         .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
     // LB: intake and face while held - the intake runs and the intake end follows the left stick.
     driver.leftBumper()
         .onTrue(runOnceIgnoringDisable(() -> holdIntakeFacing(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdIntakeFacing(false)));
-    // D-pad left (the small left bumper): intake overdrive while held - the intake runs and gets the
-    // battery current the other mechanisms give up (581's PRIORITIZE_INTAKE).
+    // D-pad up: retract the intake. It stays in until an intake button brings it out again.
+    driver.dpadUp().onTrue(runOnceIgnoringDisable(this::retractIntake));
+    // D-pad left: eject while held.
     driver.dpadLeft()
-        .onTrue(runOnceIgnoringDisable(() -> holdIntakeOverdrive(true)))
-        .onFalse(runOnceIgnoringDisable(() -> holdIntakeOverdrive(false)));
-    // Menu (Options on a PS5 pad): the intake stays in, or stays out. 581's hopper rests with the
-    // intake deployed, so with no button down it would slide out the moment the robot is enabled.
-    // On the robot, 2026-10-06, it starts pulled in instead: an intake button still brings it out for
-    // as long as it is held, and this button switches between resting in and resting out.
-    hopperManager.setOperatorWantsStow(intakeRestsIn);
-    driver.start().onTrue(runOnceIgnoringDisable(() -> {
-      intakeRestsIn = !intakeRestsIn;
-      hopperManager.setOperatorWantsStow(intakeRestsIn);
-    }));
-    // A: eject while held.
-    driver.southFace()
-        .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(true)))
+        .onTrue(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(!defend)))
         .onFalse(runOnceIgnoringDisable(() -> hopperManager.setDriverWantsEject(false)));
 
     // The shots. Every one runs only while its button is down (RobotManager.endUnheldRequest), so
     // both edges go to the level methods: there is no stop button, letting go is the stop. The unjam
     // below is the exception, a timed tap.
-    // RT: shoot at the hub. Outside our zone it waits and the screen says OUT OF ZONE; it never turns
-    // into a shuttle by itself. RobotManager takes the FALLBACK pipeline when the pose cannot be trusted.
+    // RT: shoot. In our zone it scores at the hub; anywhere else it feeds toward our zone.
     driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED)
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdScore(true)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdScore(false)));
-    // D-pad up: the same shot, for a pad whose triggers do not reach the robot.
-    driver.dpadUp()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdScore(true)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdScore(false)));
-    // Y: shuttle toward our zone, from anywhere.
-    driver.northFace()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShuttle(true)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShuttle(false)));
-    // D-pad right (the small right bumper): the force shot, which bypasses every interlock.
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShoot(!defend)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShoot(false)));
+    // D-pad right: the force shot, which bypasses every interlock. Held, like every shot.
     driver.dpadRight()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(true)))
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(!defend)))
         .onFalse(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(false)));
-    // B (the back-right paddle): unjam, a tap. It runs for a short time (Driver/UnjamTapSeconds) and
-    // stops by itself; the one thing on the pad that runs with no button down.
-    driver.eastFace().onTrue(runOnceIgnoringDisable(() -> robotManager.tapUnjam(NumbersTunables.knob(
-        unjamTap.get(Constants.Driving.UNJAM_TAP_S), 0.2, 3.0, Constants.Driving.UNJAM_TAP_S))));
+    // B: unjam, a tap. It runs for a short time (Driver/UnjamTapSeconds) and stops by itself; the
+    // one thing on the pad that runs with no button down.
+    driver.eastFace().onTrue(runOnceIgnoringDisable(() -> {
+      if (!defend) {
+        robotManager.tapUnjam(NumbersTunables.knob(
+            unjamTap.get(Constants.Driving.UNJAM_TAP_S), 0.2, 3.0, Constants.Driving.UNJAM_TAP_S));
+      }
+    }));
+    // A: defend mode, on and off. On: the intake comes in, every mechanism stops and stays stopped,
+    // and the drive gets the battery.
+    driver.southFace().onTrue(runOnceIgnoringDisable(() -> setDefend(!defend)));
 
     // Things worth feeling. Each has its own switch under /Catalyst/Numbers/Rumble/.
     buzzOn(new Trigger(() -> robotManager.getState() == frc.robot.managers.RobotManagerState.SCORE),

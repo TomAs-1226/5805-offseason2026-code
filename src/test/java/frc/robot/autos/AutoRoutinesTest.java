@@ -24,9 +24,9 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
-    void sevenRoutinesAreExposed() {
-        // 581's four and Do nothing, and 5805's two trench-and-bump sweeps.
-        assertEquals(7, AutoRoutines.Routine.values().length);
+    void nineRoutinesAreExposed() {
+        // 581's four and Do nothing, and 5805's four sweeps: left and right, shallow and deep.
+        assertEquals(9, AutoRoutines.Routine.values().length);
     }
 
     @Test

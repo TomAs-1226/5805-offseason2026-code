@@ -203,12 +203,19 @@ public final class AutoRoutines {
 
     // --- Trench out, bump in: two sweeps of the neutral-zone Fuel toward the middle (5805's own) -----
     //
-    // Out through the trench, where the floor is flat and the wheels keep their count, so the robot
-    // knows where it is when it reaches the Fuel. Back over the bump, the short way to the shot, where
-    // the count may slip - and then the shooter's camera, which faces the hub from there, puts it right.
+    // Four routines: left and right, each shallow or deep. Out through the trench, where the floor is
+    // flat and the wheels keep their count, so the robot knows where it is when it reaches the Fuel.
+    // Back over the bump, the short way to the shot, where the count may slip - and then the shooter's
+    // camera, which faces the hub from there, puts it right.
     //
     // Left is the depot side: the blue driver's left, high y. Right is the outpost side and is the left
     // path reflected across the field's long centre line, point for point.
+    //
+    // The robot goes through the trench BACKWARDS. The one camera is on the back, and each trench has
+    // a tag hung in its middle facing our zone (23 on the depot side, 28 on the outpost side, 0.89 m
+    // up): backing in, the camera looks straight at it the whole way to the mouth, so the robot is
+    // placed by a tag as it lines up for the narrowest place on its route, at the start and again on
+    // the second pass. Sideways-on, as 581 start, the camera faces the guardrail and sees nothing.
     //
     // The numbers the points are built from (RebuiltField, the 2026 welded layout):
     //   trench, bump and hub share x = 4.626; a trench runs x 4.03 to 5.22 and is 1.243 m wide
@@ -217,17 +224,26 @@ public final class AutoRoutines {
     //   Numbers over its bumpers is 0.864 long by 0.902 wide, and the intake reaches 0.17 past the front
 
     /**
-     * In the trench and sideways on, the intake toward the field, as 581 starts - and stowed. The y is
-     * the middle of the trench's width for the robot over its bumpers: 19 cm clear on each side. The
-     * intake stays in until the robot is out of the trench (see {@link #INTAKE_OUT_AT}), because with
-     * it out the clearance on that side is 2 cm, and after a bump crossing the pose is not that good.
-     * (581 start 15 cm nearer the guardrail.)
+     * The trench's line: the middle of its width, 17 cm clear of the guardrail and of the trench's inner
+     * side for a robot going through end-on over its bumpers. The intake is in whenever the robot is
+     * under it: out, it would be pointing back down the trench.
      */
     private static final double TRENCH_Y = 7.45;
 
+    /**
+     * Where the robot is set down: in our zone at the trench's mouth, its back to the trench and its
+     * back bumper over the starting line. From here the camera is 0.67 m from the trench's tag, which
+     * sits near the top of its picture. A camera that sees it places the robot wherever it really was
+     * set down; without one this is the pose it is given.
+     */
+    private static final double START_X = 3.60;
+
+    /** The first point past the trench: the turn toward the Fuel starts here, and the intake comes out. */
+    private static final double TRENCH_EXIT_X = 5.75;
+
     /** The point of each outward path where the robot is clear of the trench and the intake comes out. */
     private static final int INTAKE_OUT_AT_SWEEP_1 = 1;
-    private static final int INTAKE_OUT_AT_SWEEP_2 = 4;
+    private static final int INTAKE_OUT_AT_SWEEP_2 = 5;
 
     /** The bump is crossed square on, front first, 13 cm toward the hub from its centre as 581 does. */
     private static final double BUMP_Y = 5.464;
@@ -258,51 +274,66 @@ public final class AutoRoutines {
     private static final double BUMP_SPEED = 1.8;
 
     /**
-     * The one lane both sweeps run down, on our side of the centre line. 5805's 2026-season autos ran
-     * theirs at 7.48 (SmblyOcr, leftCycle1). The Fuel on our side is x 7.36 to 8.27, a robot's width,
-     * so one lane takes all of it; and at the sweep's steepest angle the robot's far corner is at x 8.06,
-     * 21 cm short of the centre line. G403 penalises a robot over that line in auto, and whether the
-     * offseason events keep it is not settled, so nothing here goes near it.
+     * Where a sweep runs and how the intake is held on it.
+     *
+     * <p>The intake is turned toward our own side BEFORE it reaches the Fuel and held there all the way
+     * down: the turn starts the moment the robot is clear of the trench. Going down the lane like that,
+     * the end of the intake nearest the centre line leads, so the Fuel it meets is herded along the
+     * intake toward our side and into it, instead of being pushed ahead or out over the line. (5805's
+     * coach, 2026: the 2026-season sweeps reached this angle only at the end of the lane, which was
+     * too late.)
+     *
+     * @param laneX the lane's distance from our wall
+     * @param intakeDeg the heading held down the lane; -90 would be square to it
      */
-    private static final double LANE_X = 7.45;
+    record Sweep(double laneX, double intakeDeg) {
+        /**
+         * On our side of the centre line throughout, and about as far in as that allows: the robot's
+         * far corner stays 17 cm short of the line on the path, which leaves room for the corner it
+         * cuts on the way in (G403 penalises a robot over the line in auto). Turned this much, the
+         * intake's mouth runs from x 6.9 to 7.75, so about 40 cm of it is in the Fuel as the field model
+         * lays it out (from x 7.37). A steeper angle swings the mouth further toward our wall and out of
+         * the Fuel unless the lane moves in with it - which is the deep sweep.
+         */
+        static final Sweep SHALLOW = new Sweep(7.52, -112);
+
+        /**
+         * Further into the Fuel, at the coach's angle: the intake's mouth runs from x 7.4 to 8.1, nearly
+         * all of the Fuel on our side. The robot's centre stays 17 cm our side of the line and its far
+         * corner goes about 45 cm over it, a little less than 5805's deep sweeps did (deepleftCycle1 ran
+         * x 8.22 to 8.43 at -126 degrees). For an event that does not keep G403, or a team that accepts it.
+         */
+        static final Sweep DEEP = new Sweep(8.10, -125);
+    }
 
     /**
      * The first sweep: from above the Fuel down to here. The second carries on from just above this to
      * the field's middle (y 4.03): "two sweeps to the middle".
      */
-    private static final double SWEEP_1_START_Y = 6.80;
+    private static final double SWEEP_1_START_Y = 6.75;
     private static final double SWEEP_1_END_Y = 5.15;
     private static final double SWEEP_2_START_Y = 5.25;
     private static final double SWEEP_2_END_Y = 4.10;
 
-    /**
-     * The intake goes into the Fuel at an angle, and the angle grows down the lane: square to the lane
-     * as it enters, swung about 28 degrees toward our own side by the end. This is how 5805's coach
-     * ran last season's sweeps (leftCycle1's rotation targets: -92, -98, -118 degrees), because it
-     * gathers more than a square-on pass.
-     */
-    private static final double SWEEP_ENTRY_DEG = -92;
-    private static final double SWEEP_MID_DEG = -100;
-    private static final double SWEEP_END_DEG = -118;
+    private static final Pose2d SWEEP_LEFT_START = new Pose2d(START_X, TRENCH_Y, Rotation2d.fromDegrees(180));
+    private static final Pose2d SWEEP_RIGHT_START =
+            new Pose2d(START_X, RebuiltField.FIELD_WIDTH_Y - TRENCH_Y, Rotation2d.fromDegrees(180));
 
-    private static final Pose2d TRENCH_BUMP_LEFT_START =
-            new Pose2d(4.44, TRENCH_Y, Rotation2d.fromDegrees(-90));
-
-    /** Start, out of the trench, onto the lane, and down it with the intake swinging in. */
-    static List<PathPoint> trenchBumpLeftSweep1() {
+    /** Start, backwards through the trench, turn at once, and down the lane with the intake already angled. */
+    static List<PathPoint> trenchBumpLeftSweep1(Sweep sweep) {
         return List.of(
-                new PathPoint(4.44, TRENCH_Y, -90, TRENCH_SPEED),
-                new PathPoint(5.80, TRENCH_Y, -90, TRENCH_SPEED),
-                new PathPoint(6.85, 7.30, -90, OPEN_SPEED),
-                new PathPoint(LANE_X, SWEEP_1_START_Y, SWEEP_ENTRY_DEG, SWEEP_SPEED),
-                new PathPoint(LANE_X, (SWEEP_1_START_Y + SWEEP_1_END_Y) / 2, SWEEP_MID_DEG, SWEEP_SPEED),
-                new PathPoint(LANE_X, SWEEP_1_END_Y, SWEEP_END_DEG, SWEEP_SPEED));
+                new PathPoint(START_X, TRENCH_Y, 180, TRENCH_SPEED),
+                new PathPoint(TRENCH_EXIT_X, TRENCH_Y, 180, TRENCH_SPEED),
+                // Away from the guardrail while it turns: corner to corner the robot is 1.25 m.
+                new PathPoint(6.55, 7.20, -145, OPEN_SPEED),
+                new PathPoint(sweep.laneX(), SWEEP_1_START_Y, sweep.intakeDeg(), SWEEP_SPEED),
+                new PathPoint(sweep.laneX(), SWEEP_1_END_Y, sweep.intakeDeg(), SWEEP_SPEED));
     }
 
     /** From where a sweep ended: square up to the bump, over it front first, and to the shot. */
-    static List<PathPoint> trenchBumpLeftReturn(double sweepEndY) {
+    static List<PathPoint> trenchBumpLeftReturn(Sweep sweep, double sweepEndY) {
         return List.of(
-                new PathPoint(LANE_X, sweepEndY, SWEEP_END_DEG, SWEEP_SPEED),
+                new PathPoint(sweep.laneX(), sweepEndY, sweep.intakeDeg(), SWEEP_SPEED),
                 new PathPoint(6.80, sweepEndY + (BUMP_Y - sweepEndY) * 0.6, -180, OPEN_SPEED),
                 new PathPoint(6.00, BUMP_Y, -180, OPEN_SPEED),
                 // The bump's edge: not onto it until square and within its width. It is 1.85 m wide and
@@ -314,40 +345,46 @@ public final class AutoRoutines {
     }
 
     /**
-     * From the shot: round to the trench's mouth, sideways on again, through it, down beside the Fuel
-     * the first sweep took, and into the lane at an angle where that sweep stopped.
+     * From the shot: across to the trench's line with the back, and the camera, turned to the trench,
+     * backwards through it, and into the lane at an angle where the first sweep stopped. The turn from
+     * the shot is 41 degrees, and the trench's tag is in the camera's view from the first metre.
      */
-    static List<PathPoint> trenchBumpLeftSweep2() {
+    static List<PathPoint> trenchBumpLeftSweep2(Sweep sweep) {
         return List.of(
                 new PathPoint(SHOT_X, BUMP_Y, SHOT_HEADING_DEG, OPEN_SPEED),
-                // Slow and short, so the 130 degree turn to sideways-on is finished well before the trench:
-                // the robot is wider corner to corner than the trench, and may not turn inside it.
-                new PathPoint(2.90, 6.70, -90, 1.8),
+                new PathPoint(2.90, 6.75, 178, 2.2),
                 // Onto the trench's line at a shallow angle and a robot length before its mouth, so it
                 // enters straight.
-                new PathPoint(3.05, 7.36, -90, 1.4),
-                // The trench's mouth: not into it until on its line and sideways-on.
-                new PathPoint(3.45, TRENCH_Y, -90, 1.8).gated(TRENCH_GATE_M),
-                new PathPoint(5.80, TRENCH_Y, -90, TRENCH_SPEED),
-                new PathPoint(6.65, 6.60, -90, OPEN_SPEED),
-                new PathPoint(6.75, 5.80, SWEEP_MID_DEG, 2.6),
-                new PathPoint(LANE_X, SWEEP_2_START_Y, -108, SWEEP_SPEED),
-                new PathPoint(LANE_X, SWEEP_2_END_Y, SWEEP_END_DEG, SWEEP_SPEED));
+                new PathPoint(3.05, 7.38, 180, 1.4),
+                // The trench's mouth: not into it until on its line, square, and the intake tucked in.
+                new PathPoint(3.45, TRENCH_Y, 180, 1.8).gated(TRENCH_GATE_M),
+                new PathPoint(TRENCH_EXIT_X, TRENCH_Y, 180, TRENCH_SPEED),
+                // Clear of the trench and already turning before the intake comes out: this path drops
+                // toward the Fuel past the barrier beside the trench, and an intake put out at the
+                // trench's lip would reach back at it.
+                new PathPoint(6.20, 7.30, -165, OPEN_SPEED),
+                new PathPoint(sweep.laneX() - 0.80, 6.55, -150, OPEN_SPEED),
+                new PathPoint(sweep.laneX() - 0.70, 5.85, sweep.intakeDeg(), 2.6),
+                new PathPoint(sweep.laneX(), SWEEP_2_START_Y, sweep.intakeDeg(), SWEEP_SPEED),
+                new PathPoint(sweep.laneX(), SWEEP_2_END_Y, sweep.intakeDeg(), SWEEP_SPEED));
     }
 
     /**
      * The second sweep's other way out: over the bump, backwards, and straight to where the first sweep
-     * stopped. The trench has 19 cm to spare each side and the bump 47, so this is the way out when no
+     * stopped. The trench has 17 cm to spare each side and the bump 47, so this is the way out when no
      * camera has placed the robot since it last crossed the bump - a pose the wheels alone have kept.
      */
-    static List<PathPoint> trenchBumpLeftSweep2OverBump() {
+    static List<PathPoint> trenchBumpLeftSweep2OverBump(Sweep sweep) {
         return List.of(
                 new PathPoint(SHOT_X, BUMP_Y, SHOT_HEADING_DEG, 2.0),
                 new PathPoint(3.90, BUMP_Y, -180, BUMP_SPEED).gated(BUMP_GATE_M),
                 new PathPoint(5.35, BUMP_Y, -180, BUMP_SPEED),
-                new PathPoint(6.40, 5.50, -140, 2.6),
-                new PathPoint(LANE_X, SWEEP_2_START_Y, -108, SWEEP_SPEED),
-                new PathPoint(LANE_X, SWEEP_2_END_Y, SWEEP_END_DEG, SWEEP_SPEED));
+                new PathPoint(6.40, 5.50, -150, 2.6),
+                // Slowly into the lane from the side: it arrives heading at the centre line, and the
+                // corner it cuts turning down the lane must not carry it over.
+                new PathPoint(sweep.laneX() - 0.35, 5.40, sweep.intakeDeg(), 1.6),
+                new PathPoint(sweep.laneX(), SWEEP_2_START_Y - 0.15, sweep.intakeDeg(), 1.6),
+                new PathPoint(sweep.laneX(), SWEEP_2_END_Y, sweep.intakeDeg(), SWEEP_SPEED));
     }
 
     /** Where the intake comes out on that path: past the bump. */
@@ -363,14 +400,15 @@ public final class AutoRoutines {
     }
 
     /**
-     * Every path of the trench-and-bump routine, in the order it is driven, and last the second
-     * sweep's other way out; {@code right} for the outpost side.
+     * Every path of a trench-and-bump routine, in the order it is driven, and last the second sweep's
+     * other way out; {@code right} for the outpost side, {@code deep} for the lane at the centre line.
      */
-    static List<List<PathPoint>> trenchBumpPaths(boolean right) {
+    static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
+        Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
         List<List<PathPoint>> left = List.of(
-                trenchBumpLeftSweep1(), trenchBumpLeftReturn(SWEEP_1_END_Y),
-                trenchBumpLeftSweep2(), trenchBumpLeftReturn(SWEEP_2_END_Y),
-                trenchBumpLeftSweep2OverBump());
+                trenchBumpLeftSweep1(sweep), trenchBumpLeftReturn(sweep, SWEEP_1_END_Y),
+                trenchBumpLeftSweep2(sweep), trenchBumpLeftReturn(sweep, SWEEP_2_END_Y),
+                trenchBumpLeftSweep2OverBump(sweep));
         return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
     }
 
@@ -382,8 +420,8 @@ public final class AutoRoutines {
      * behind the bump. The second shot is the last thing in the routine, so if the clock runs out it is
      * the shot that is cut short and never the driving.
      */
-    static List<RoutineStep> trenchBumpSteps(boolean right) {
-        List<List<PathPoint>> p = trenchBumpPaths(right);
+    static List<RoutineStep> trenchBumpSteps(boolean right, boolean deep) {
+        List<List<PathPoint>> p = trenchBumpPaths(right, deep);
         List<RoutineStep> steps = new ArrayList<>();
         steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
         steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
@@ -630,8 +668,12 @@ public final class AutoRoutines {
                     double dt = Math.clamp(now - last[0], 0.0, 0.1);
                     last[0] = now;
                     Pose2d pose = drive.getPose();
+                    // Into a trench only with the intake tucked in: out, it reaches past the bumper,
+                    // and after a shot it is still on its way back.
+                    boolean tucked = ctx.intakeStowed() == null || ctx.intakeStowed().getAsBoolean();
                     PathFollower.Output out = follower[0].update(
-                            pose.getX(), pose.getY(), pose.getRotation().getDegrees(), dt);
+                            pose.getX(), pose.getY(), pose.getRotation().getDegrees(), dt, tucked);
+                    CatalystLog.log("Numbers/Auto/IntakeTucked", tucked);
                     double error = Math.toRadians(
                             Math.IEEEremainder(out.headingDeg() - pose.getRotation().getDegrees(), 360.0));
                     double turn = Math.clamp(PATH_HEADING_KP * error, -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS);
@@ -770,8 +812,9 @@ public final class AutoRoutines {
 
     /**
      * What a routine drives and asks: the swerve, RobotManager, the power manager (null: no power
-     * requests), the alliance, the aimed shot (null: a plain wait of the longest shot), and whether a
-     * camera has placed the robot in the last few seconds (null: taken as yes).
+     * requests), the alliance, the aimed shot (null: a plain wait of the longest shot), whether a
+     * camera has placed the robot in the last few seconds (null: taken as yes), and whether the intake
+     * is fully in (null: taken as yes).
      */
     public record AutoContext(
             SwerveSubsystem drive,
@@ -779,12 +822,13 @@ public final class AutoRoutines {
             PowerManager power,
             BooleanSupplier red,
             AimedShot aimedShot,
-            BooleanSupplier poseIsFresh) {
+            BooleanSupplier poseIsFresh,
+            BooleanSupplier intakeStowed) {
 
-        /** A context with no word on the pose: it is taken as fresh. */
+        /** A context with no word on the pose or the intake: fresh, and tucked in. */
         public AutoContext(SwerveSubsystem drive, RobotManager robotManager, PowerManager power,
                 BooleanSupplier red, AimedShot aimedShot) {
-            this(drive, robotManager, power, red, aimedShot, null);
+            this(drive, robotManager, power, red, aimedShot, null, null);
         }
     }
 
@@ -813,11 +857,14 @@ public final class AutoRoutines {
         RIGHT_NORMAL("Right normal", RIGHT_START, AutoRoutines::rightNormal),
         LEFT_SPECIAL("Left special", LEFT_SPECIAL_START, AutoRoutines::leftSpecial),
         RIGHT_SPECIAL("Right special", RIGHT_SPECIAL_START, AutoRoutines::rightSpecial),
-        TRENCH_BUMP_LEFT("Left 2-sweep trench out bump in", TRENCH_BUMP_LEFT_START, AutoRoutines::trenchBumpLeft),
-        TRENCH_BUMP_RIGHT("Right 2-sweep trench out bump in",
-                new Pose2d(TRENCH_BUMP_LEFT_START.getX(), RebuiltField.FIELD_WIDTH_Y - TRENCH_BUMP_LEFT_START.getY(),
-                        Rotation2d.fromDegrees(90)),
-                AutoRoutines::trenchBumpRight);
+        LEFT_SHALLOW("Left shallow 2-sweep", SWEEP_LEFT_START,
+                ctx -> trenchBump(ctx, false, false, "Left shallow 2-sweep")),
+        LEFT_DEEP("Left deep 2-sweep", SWEEP_LEFT_START,
+                ctx -> trenchBump(ctx, false, true, "Left deep 2-sweep")),
+        RIGHT_SHALLOW("Right shallow 2-sweep", SWEEP_RIGHT_START,
+                ctx -> trenchBump(ctx, true, false, "Right shallow 2-sweep")),
+        RIGHT_DEEP("Right deep 2-sweep", SWEEP_RIGHT_START,
+                ctx -> trenchBump(ctx, true, true, "Right deep 2-sweep"));
 
         /** Dashboard/DS-facing name. */
         public final String label;
@@ -858,14 +905,10 @@ public final class AutoRoutines {
         return toCommand(leftSpecialSteps(), ctx).withName(Routine.LEFT_SPECIAL.label);
     }
 
-    public static CatalystCommand trenchBumpLeft(AutoContext ctx) {
+    /** One of the four sweep routines: trench out, two sweeps toward the middle, bump in to shoot. */
+    public static CatalystCommand trenchBump(AutoContext ctx, boolean right, boolean deep, String label) {
         configureField();
-        return toCommand(trenchBumpSteps(false), ctx).withName(Routine.TRENCH_BUMP_LEFT.label);
-    }
-
-    public static CatalystCommand trenchBumpRight(AutoContext ctx) {
-        configureField();
-        return toCommand(trenchBumpSteps(true), ctx).withName(Routine.TRENCH_BUMP_RIGHT.label);
+        return toCommand(trenchBumpSteps(right, deep), ctx).withName(label);
     }
 
     public static CatalystCommand rightSpecial(AutoContext ctx) {

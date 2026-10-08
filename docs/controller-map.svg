@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" font-family="Segoe UI, Arial, sans-serif">
   <rect width="1280" height="800" fill="#ffffff"/>
   <text x="40" y="46" font-size="26" font-weight="700" fill="#111">Numbers - driver controls (one Xbox-style pad)</text>
-  <text x="40" y="72" font-size="14" fill="#555">Everything marked "hold" runs only while the button is down. Robot code as of 2026-10-07; the same map is on /Catalyst/Controls/.manifest.</text>
+  <text x="40" y="72" font-size="14" fill="#555">Everything marked "hold" runs only while the button is down. From the driver's keybind sheet of 2026-10-07; the same map is on /Catalyst/Controls/.manifest.</text>
 
   <!-- pad body -->
   <g stroke="#2b3137" stroke-width="3" fill="#f3f5f7">
@@ -64,7 +64,7 @@
     <text x="370" y="126" fill="#444" font-size="14">Reset heading: forward is where the robot faces now</text>
 
     <text x="370" y="164" font-weight="700">LT  -  hold</text>
-    <text x="370" y="184" fill="#444" font-size="14">INTAKE: slides out and runs; pulls back in on release</text>
+    <text x="370" y="184" fill="#444" font-size="14">INTAKE: slides out and runs; stays out when you let go</text>
 
     <text x="370" y="228" font-weight="700">LB  -  hold</text>
     <text x="370" y="248" fill="#444" font-size="14">Intake and face: front turns to where you push the stick</text>
@@ -72,41 +72,41 @@
     <text x="370" y="306" font-weight="700">Left stick</text>
     <text x="370" y="326" fill="#444" font-size="14">DRIVE, field-centric: forward is away from you</text>
 
-    <text x="370" y="394" font-weight="700">D-pad up  -  hold</text>
-    <text x="370" y="414" fill="#444" font-size="14">Shoot (spare, same as RT)</text>
+    <text x="370" y="394" font-weight="700">D-pad up  -  tap</text>
+    <text x="370" y="414" fill="#444" font-size="14">RETRACT the intake: it stays in until you intake again</text>
 
-    <text x="370" y="458" font-weight="700">D-pad left / small left bumper  -  hold</text>
-    <text x="370" y="478" fill="#444" font-size="14">Intake overdrive: intake gets the current the rest give up</text>
+    <text x="370" y="458" font-weight="700">D-pad left  -  hold</text>
+    <text x="370" y="478" fill="#444" font-size="14">Eject: everything runs backwards</text>
 
-    <text x="370" y="522" font-weight="700">D-pad down  -  hold</text>
-    <text x="370" y="542" fill="#444" font-size="14">Intake (spare, same as LT)</text>
+    <text x="370" y="522" font-weight="700" fill="#8c959f">D-pad down</text>
+    <text x="370" y="542" fill="#444" font-size="14">not used</text>
 
-    <text x="370" y="586" font-weight="700" fill="#b42318">D-pad right / small right bumper  -  hold</text>
+    <text x="370" y="586" font-weight="700" fill="#b42318">D-pad right  -  hold</text>
     <text x="370" y="606" fill="#b42318" font-size="14">FORCE SHOT: fires with every interlock bypassed</text>
   </g>
 
   <!-- right labels -->
   <g font-size="16" fill="#111" text-anchor="start">
-    <text x="910" y="106" font-weight="700">Menu  -  tap</text>
-    <text x="910" y="126" fill="#444" font-size="14">Intake rests in / rests out (starts in)</text>
+    <text x="910" y="106" font-weight="700" fill="#8c959f">Menu</text>
+    <text x="910" y="126" fill="#444" font-size="14">not used</text>
 
     <text x="910" y="164" font-weight="700">RT  -  hold</text>
-    <text x="910" y="184" fill="#444" font-size="14">SHOOT at the hub: robot aims its back, fires when ready</text>
+    <text x="910" y="184" fill="#444" font-size="14">SHOOT: scores in our zone, feeds from anywhere else</text>
 
     <text x="910" y="228" font-weight="700">RB  -  hold</text>
-    <text x="910" y="248" fill="#444" font-size="14">Overdrive: full top speed</text>
+    <text x="910" y="248" fill="#444" font-size="14">Overdrive. With LT or LB held: intake priority</text>
 
-    <text x="910" y="292" font-weight="700">Y  -  hold</text>
-    <text x="910" y="312" fill="#444" font-size="14">SHUTTLE: feed Fuel toward our zone, from anywhere</text>
+    <text x="910" y="292" font-weight="700" fill="#8c959f">Y</text>
+    <text x="910" y="312" fill="#444" font-size="14">not used</text>
 
-    <text x="910" y="356" font-weight="700">X / back-left paddle  -  hold</text>
+    <text x="910" y="356" font-weight="700">X  -  hold</text>
     <text x="910" y="376" fill="#444" font-size="14">X-brake: wheels locked in an X</text>
 
-    <text x="910" y="420" font-weight="700">B / back-right paddle  -  tap</text>
+    <text x="910" y="420" font-weight="700">B  -  tap</text>
     <text x="910" y="440" fill="#444" font-size="14">Unjam: runs about a second and stops by itself</text>
 
-    <text x="910" y="484" font-weight="700">A  -  hold</text>
-    <text x="910" y="504" fill="#444" font-size="14">Eject: everything runs backwards</text>
+    <text x="910" y="484" font-weight="700">A  -  tap on, tap off</text>
+    <text x="910" y="504" fill="#444" font-size="14">DEFEND: intake in, mechanisms off, drive gets the battery</text>
 
     <text x="910" y="548" font-weight="700">Right stick</text>
     <text x="910" y="568" fill="#444" font-size="14">TURN: right is clockwise</text>
@@ -116,8 +116,8 @@
   <rect x="40" y="650" width="1200" height="120" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
   <g font-size="14" fill="#111">
     <text x="60" y="678" font-weight="700">Good to know</text>
-    <text x="60" y="702">Nothing shoots with no button down: let go of RT, Y or the force shot and it stops. Unjam is the one exception, a timed tap.</text>
-    <text x="60" y="724">While RT is held in our zone the robot turns itself to aim, and holds your speed to 1.5 m/s. Outside our zone it waits and says OUT OF ZONE; use Y there.</text>
-    <text x="60" y="746">The flywheel stays still until a shot is asked for. The intake starts every enable pulled in. Do not type on the laptop while enabled: Space e-stops the robot.</text>
+    <text x="60" y="702">Nothing shoots with no button down: let go of RT or the force shot and it stops. Unjam is the one exception, a timed tap.</text>
+    <text x="60" y="724">While RT is held in our zone the robot turns itself to aim, and holds your speed to 1.5 m/s. Outside our zone the same trigger feeds toward our zone.</text>
+    <text x="60" y="746">The intake starts pulled in, and its rollers turn inward slowly while it retracts. In defend mode the other buttons do nothing. Do not type on the laptop while enabled.</text>
   </g>
 </svg>

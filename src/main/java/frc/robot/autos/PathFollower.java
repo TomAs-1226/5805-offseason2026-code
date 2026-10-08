@@ -128,6 +128,15 @@ public final class PathFollower {
      * @param dtSeconds since the last call
      */
     public Output update(double x, double y, double headingDeg, double dtSeconds) {
+        return update(x, y, headingDeg, dtSeconds, true);
+    }
+
+    /**
+     * @param tightGatesOpen whether the robot is fit to go somewhere narrow at all, apart from where it
+     *     is: false keeps it at the mouth of a trench however well it is lined up (the intake is out).
+     *     A loose gate, a bump, does not ask.
+     */
+    public Output update(double x, double y, double headingDeg, double dtSeconds, boolean tightGatesOpen) {
         double offPath = locate(x, y);
         int leg = legAt(progress);
         PathPoint end = points.get(points.size() - 1);
@@ -155,7 +164,8 @@ public final class PathFollower {
             PathPoint g = points.get(gate);
             double headingOff = Math.abs(Math.IEEEremainder(g.headingDeg() - headingDeg, 360.0));
             double headingTol = g.gateM() <= TIGHT_GATE_M ? GATE_HEADING_DEG : 2 * GATE_HEADING_DEG;
-            boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol;
+            boolean tight = g.gateM() <= TIGHT_GATE_M;
+            boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol && (tightGatesOpen || !tight);
             if (!linedUp) {
                 // Nothing beyond the gate is steered at until the robot is lined up for it.
                 aheadLimit = at[gate];
