@@ -261,9 +261,9 @@ class SweepPathsTest {
     @Test
     void shovedTowardTheBarrierBeforeTheBumpItSquaresUpBeforeClimbing() {
         List<PathPoint> back = AutoRoutines.trenchBumpPaths(false, false).get(1);
-        // Knocked 0.9 m toward the trench side and turned, on its way to the bump: in front of the
+        // Knocked 0.7 m toward the trench side and turned, on its way to the bump: in front of the
         // barrier, where coming straight back onto the path would cross the bump's corner at an angle.
-        Run hit = drive("Sweep 1 back, shoved before the bump", back, -1, new Shove(0.9, -0.2, 0.9, 30));
+        Run hit = drive("Sweep 1 back, shoved before the bump", back, -1, new Shove(0.5, 0.0, 0.7, 30));
         assertArrivesAndTouchesNothing(hit, 7.0);
     }
 

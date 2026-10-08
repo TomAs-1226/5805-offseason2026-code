@@ -1,15 +1,15 @@
 {
   "version": "2025.0",
   "waypoints": [
-    {"anchor": {"x": 7.5200, "y": 4.1000}, "prevControl": null, "nextControl": {"x": 7.3549, "y": 4.2877}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 6.8000, "y": 4.9184}, "prevControl": {"x": 6.9861, "y": 4.7514}, "nextControl": {"x": 6.6139, "y": 5.0854}, "isLocked": false, "linkedName": null},
-    {"anchor": {"x": 6.0000, "y": 5.4640}, "prevControl": {"x": 6.2340, "y": 5.3760}, "nextControl": {"x": 5.7660, "y": 5.5520}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 6.9500, "y": 3.8000}, "prevControl": null, "nextControl": {"x": 6.8397, "y": 4.0243}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 6.5000, "y": 4.7152}, "prevControl": {"x": 6.6240, "y": 4.4981}, "nextControl": {"x": 6.3760, "y": 4.9323}, "isLocked": false, "linkedName": null},
+    {"anchor": {"x": 6.0000, "y": 5.4640}, "prevControl": {"x": 6.2095, "y": 5.3276}, "nextControl": {"x": 5.7905, "y": 5.6004}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 5.3500, "y": 5.4640}, "prevControl": {"x": 5.6000, "y": 5.4640}, "nextControl": {"x": 5.1000, "y": 5.4640}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 3.9000, "y": 5.4640}, "prevControl": {"x": 4.1500, "y": 5.4640}, "nextControl": {"x": 3.6500, "y": 5.4640}, "isLocked": false, "linkedName": null},
     {"anchor": {"x": 2.9640, "y": 5.4640}, "prevControl": {"x": 3.2140, "y": 5.4640}, "nextControl": null, "isLocked": false, "linkedName": null}
   ],
   "rotationTargets": [
-    {"waypointRelativePos": 1.0, "rotationDegrees": -180.0},
+    {"waypointRelativePos": 1.0, "rotationDegrees": -170.0},
     {"waypointRelativePos": 2.0, "rotationDegrees": -180.0},
     {"waypointRelativePos": 3.0, "rotationDegrees": -180.0},
     {"waypointRelativePos": 4.0, "rotationDegrees": -180.0}
@@ -21,6 +21,6 @@
   "goalEndState": {"velocity": 0, "rotation": 139.0},
   "reversed": false,
   "folder": "Trench out bump in",
-  "idealStartingState": {"velocity": 0, "rotation": -112.0},
+  "idealStartingState": {"velocity": 0, "rotation": -150.0},
   "useDefaultConstraints": false
 }
