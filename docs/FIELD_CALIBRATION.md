@@ -2,6 +2,8 @@
 
 Run `StartFieldKit.cmd` in the Desktop **Numbers Field Kit** folder. Internet and AI are not needed; preflight, camera viewing, and capture use the robot's local network. Keep the Driver Station disabled while entering measurements. Capture is read-only and never enables or actuates the robot.
 
+For the short operator flow, start with [FIELD_QUICKSTART.md](FIELD_QUICKSTART.md). This page has the detailed coordinate, camera-mount, and troubleshooting notes.
+
 ## Menu: what to do
 
 1. **Local kit check** validates Python, the cached field map, and local paths; no robot connection.
@@ -16,6 +18,8 @@ Run `StartFieldKit.cmd` in the Desktop **Numbers Field Kit** folder. Internet an
 10. **Guarded offline deploy** restarts the robot. Use after a successful build and disabled confirmation; it calls the existing guarded deploy and cannot enable the robot.
 11. **Open field guide** opens this page.
 12. **Open saved measurements** opens the capture folder.
+
+Press **H** for the short field checklist. Distance prompts accept suffixes `in`, `ft`, `cm`, `mm`, or `m`; bare numbers mean meters. Angle prompts use degrees. Capture and analysis print position errors/jitter in centimeters and heading errors/jitter in degrees, with practical targets and suggested next checks. Full raw data remains in the saved JSON files.
 
 Exit with **0**. The menu's command equivalents are `python tools/field_calibration.py doctor`, `tag --id 10 --normal <meters> --left <meters>`, `capture --x <meters> --y <meters> --yaw <degrees> --label <name> --session <name>`, `analyze`, and `set-mount --x <meters> --y <meters> --z <meters> --roll <degrees> --pitch <degrees> --yaw <degrees>`. Capture records go under `recordings/field-calibration/<date>/<session>/`. `set-mount` previews unless `--apply` is supplied; use the menu confirmation when possible.
 

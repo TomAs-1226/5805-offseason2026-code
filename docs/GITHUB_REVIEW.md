@@ -47,7 +47,7 @@ Measured camera mounts can be previewed and written to local source, then built 
 using cached dependencies through the existing disabled-only deploy helper. It introduces no
 enable action or match interlock. See `docs/FIELD_CALIBRATION.md`.
 
-Validation: 40 Python helper cases completed with 37 passes and 3 Linux-only skips, including
+Validation: 42 Python helper cases completed with 39 passes and 3 Linux-only skips, including
 eight calibration tests exercising mount conversion, frame conversion, stale/duplicate rejection,
 enable/disconnect aborts, and ambiguous fit rejection. Independent agent review found and verified
 fixes for changing mounts and unstable heading in the diagnostic fit. The actual Desktop launcher
@@ -55,3 +55,8 @@ passed its local check using bundled pyntcore 2026.2.2. Its menu's offline packa
 passed, and an offline deploy dry run configured successfully with every deployment task skipped.
 Preparation neither contacted nor deployed to the robot. Field calibration still requires physical
 measurements and a matching field map; this does not certify camera accuracy.
+
+The operator follow-up adds a short field checklist (menu H), distances entered in inches/feet
+or metric units, and readable centimeter/degree error reports with suggested next checks.
+Actual menu smoke checks verified imperial stand-off inputs and a tiny negative mount offset in
+preview mode; neither changed source constants nor contacted the robot.

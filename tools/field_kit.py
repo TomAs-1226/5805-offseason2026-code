@@ -3,6 +3,8 @@
 import argparse
 import os
 from pathlib import Path
+import math
+import re
 import shutil
 import subprocess
 import sys
@@ -19,8 +21,22 @@ def run(args):
     return result.returncode
 
 
-def number(label):
-    return float(input(label+': ').strip())
+def distance_m(text):
+    match = re.fullmatch(r'([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(m|cm|mm|in|ft)?', text.strip().lower())
+    if not match:
+        raise ValueError('Use a distance such as 2m, 24in, 6ft or 50cm. Bare numbers mean meters.')
+    value = float(match[1]) * {None: 1, 'm': 1, 'cm': .01, 'mm': .001, 'in': .0254, 'ft': .3048}[match[2]]
+    if not math.isfinite(value):
+        raise ValueError('Distance must be finite.')
+    return value
+
+
+def number(label, *, distance=False):
+    text = input(label+(' (bare = m; in/ft/cm/mm accepted)' if distance else '')+': ').strip()
+    value = distance_m(text) if distance else float(text)
+    if not math.isfinite(value):
+        raise ValueError('Measurement must be finite.')
+    return value
 
 
 def main():
@@ -32,6 +48,7 @@ def main():
     calib = ROOT/'tools/field_calibration.py'
     doc = ROOT/'docs/FIELD_CALIBRATION.md'
     display_doc = args.kit_root/'Field Calibration.txt' if args.kit_root else doc
+    quick_doc = args.kit_root/'Quick Checklist.txt' if args.kit_root else ROOT/'docs/FIELD_QUICKSTART.md'
     session = 'field-check'
     if args.self_test:
         if not devtools or not calib.exists() or not doc.exists():
@@ -43,7 +60,7 @@ def main():
         print('1 Local kit check    2 Advisory preflight    3 Open Console    4 Open camera web UI')
         print('5 Tag stand-off calculator    6 Capture known pose    7 Analyze captures')
         print('8 Enter measured camera mount    9 Offline build    10 Guarded offline deploy')
-        print('11 Open field guide    12 Open saved measurements    0 Exit')
+        print('11 Open field guide    12 Open saved measurements    H Quick checklist    0 Exit')
         choice = input('Choose: ').strip()
         try:
             if choice == '0':
@@ -61,17 +78,17 @@ def main():
                 webbrowser.open('http://10.58.5.11:5801')
             elif choice == '5':
                 tag = int(input('Tag ID: '))
-                normal = number('Meters outward from tag FRONT plane to ROBOT CENTER (not bumper)')
-                left = number('Meters along tag local +Y (0 if centered)')
-                run([sys.executable, calib, 'tag', '--id', tag, '--normal', normal, '--left', left])
+                normal = number('Distance outward from tag FRONT plane to ROBOT CENTER (not bumper)', distance=True)
+                left = number('Distance along tag local +Y (0 if centered)', distance=True)
+                run([sys.executable, calib, 'tag', f'--id={tag}', f'--normal={normal}', f'--left={left}'])
             elif choice == '6':
                 print('Measure robot CENTER in BLUE-origin coordinates on either alliance.')
-                x, y = number('X meters'), number('Y meters')
+                x, y = number('X distance', distance=True), number('Y distance', distance=True)
                 yaw = number('Physical robot FRONT heading deg (+X=0, CCW positive)')
                 label = input('Spot/tag/session label: ').strip() or 'known-spot'
                 session = input(f'Unchanged field/setup session name [{session}]: ').strip() or session
                 if input('Robot disabled and stationary at that measured spot? Type YES: ').strip() == 'YES':
-                    run([sys.executable, calib, 'capture', '--x', x, '--y', y, '--yaw', yaw, '--label', label, '--session', session])
+                    run([sys.executable, calib, 'capture', f'--x={x}', f'--y={y}', f'--yaw={yaw}', f'--label={label}', f'--session={session}'])
             elif choice == '7':
                 folder = input(f'Capture folder (Enter = today/{session}; separate sessions for different setups): ').strip()
                 default = ROOT/'recordings/field-calibration'/time.strftime('%Y-%m-%d')/session
@@ -79,10 +96,10 @@ def main():
             elif choice == '8':
                 print('PHYSICALLY MEASURE lens pose. This edits local source; no change reaches the robot yet.')
                 print('Meters X forward,Y LEFT,Z up; degrees roll,pitch NWU,yaw. Tilt UP means NEGATIVE pitch.')
-                values = [number(name) for name in ('X meters', 'Y meters', 'Z meters', 'roll deg', 'pitch deg', 'yaw deg')]
+                values = [number(name, distance=i < 3) for i, name in enumerate(('X meters', 'Y meters', 'Z meters', 'roll deg', 'pitch deg', 'yaw deg'))]
                 cmd = [sys.executable, calib, 'set-mount']
                 for key, value in zip(('x', 'y', 'z', 'roll', 'pitch', 'yaw'), values):
-                    cmd += ['--'+key, value]
+                    cmd += [f'--{key}={value}']
                 if run(cmd) == 0 and input('These are measured values. Type APPLY to edit only shooter mount: ').strip() == 'APPLY':
                     run(cmd+['--apply'])
             elif choice == '9':
@@ -99,6 +116,10 @@ def main():
                 folder = ROOT/'recordings/field-calibration'
                 folder.mkdir(parents=True, exist_ok=True)
                 os.startfile(folder)
+            elif choice.lower() == 'h':
+                os.startfile(quick_doc)
+            else:
+                print('Choose one of the numbered actions, H for the checklist, or 0 to exit.')
         except (ValueError, OSError) as exc:
             print('ERROR:', exc)
 

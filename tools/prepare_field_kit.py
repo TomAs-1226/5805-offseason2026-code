@@ -39,6 +39,7 @@ def main():
     if wheels != cached_wheels:
         shutil.copytree(wheels, cached_wheels, dirs_exist_ok=True)
     shutil.copy2(ROOT/'docs/FIELD_CALIBRATION.md', dest/'Field Calibration.txt')
+    shutil.copy2(ROOT/'docs/FIELD_QUICKSTART.md', dest/'Quick Checklist.txt')
     shutil.copy2(ROOT/'tools/field-assets/FRC2026_WELDED.fmap', dest/'FRC2026_WELDED.fmap')
     launcher = ('@echo off\nsetlocal\n'
                 'set "PYTHONPATH=%~dp0runtime"\n'
@@ -48,10 +49,12 @@ def main():
     (dest/'StartFieldKit.cmd').write_text(launcher, encoding='utf-8')
     (dest/'START HERE.txt').write_text(
         'NUMBERS FIELD KIT - prepared for this laptop\n\n'
-        'Double-click StartFieldKit.cmd. Read Field Calibration.txt before measuring.\n'
+        'Double-click StartFieldKit.cmd. Press H for Quick Checklist.txt; full guide is menu 11.\n'
         'Start with menu 1 (local check), then 2 (advisory preflight), then 4 (camera view).\n'
         'Camera must see mapped 3D tags. Measure robot CENTER/physical FRONT heading.\n'
         'Use 5 for tag stand-off, 6 for disabled captures, 7 for offline analysis.\n'
+        'Distance prompts accept 24in, 6ft, 50cm or 2m; bare numbers mean METERS. Angles mean degrees.\n'
+        'Results show error/jitter in cm/degrees and next checks, with full raw data saved locally.\n'
         'Only change mount when physical lens measurements support it (8 -> 9 -> 10).\n'
         'Guide and Python NT runtime are bundled; no hotspot/AI connection is needed.\n'
         'Robot-local Ethernet/Wi-Fi is still required for preflight/view/capture/deploy.\n'
@@ -68,7 +71,7 @@ def main():
         'Stop captures/recorders before a match. Preflight never gates DS enable or field loading.\n\n'
         f'Source: {ROOT}\nMeasurements: {ROOT / "recordings/field-calibration"}\n', encoding='utf-8')
     files = [ROOT/'tools/field_calibration.py', ROOT/'tools/field_kit.py', ROOT/'tools/deploy.py',
-             ROOT/'tools/preflight.py', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
+             ROOT/'tools/preflight.py', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'docs/FIELD_QUICKSTART.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
     manifest = {'robot_source': str(ROOT), 'robot_commit': git(ROOT, 'rev-parse', 'HEAD'),
                 'source_dirty': bool(git(ROOT, 'status', '--porcelain')),
                 'library_commit': git(ROOT.parent/'FrcCatalyst-alpha7', 'rev-parse', 'HEAD'),

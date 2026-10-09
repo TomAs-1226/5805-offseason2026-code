@@ -108,6 +108,34 @@ def sample_summary(rows, known):
     return results
 
 
+def within_quick_targets(summary):
+    return (summary.get('samples', 0) >= 10 and summary['median_xy_error_m'] <= .10
+            and abs(summary['yaw_error_deg']) <= 3 and summary['xy_spread_rms_m'] <= .05
+            and summary['yaw_spread_rms_deg'] <= 3)
+
+
+def print_pose_report(summary):
+    print('Quick-check targets: XY error <=10 cm, yaw error <=3 deg, XY jitter <=5 cm, yaw jitter <=3 deg.')
+    print('These are diagnostic targets, not certification of field accuracy or match readiness.')
+    for key, name in zip(POSE_KEYS, ('MT1 (independent tag heading)', 'MT2 (uses gyro heading)')):
+        s = summary.get(key, {})
+        if not s.get('samples'):
+            print(f'{name}: NO FRESH VALID POSES. Check 3D tag visibility/map/output and retry.')
+            continue
+        print(f'{name}: {s["samples"]} samples; XY error {s["median_xy_error_m"]*100:.1f} cm '
+              f'(X {s["median_error_x_m"]*100:+.1f}, Y {s["median_error_y_m"]*100:+.1f}); '
+              f'yaw error {s["yaw_error_deg"]:+.1f} deg.')
+        print(f'  Jitter: XY {s["xy_spread_rms_m"]*100:.1f} cm; yaw {s["yaw_spread_rms_deg"]:.1f} deg. '
+              + ('Within quick-check targets.' if within_quick_targets(s) else 'INVESTIGATE before accepting this measurement.'))
+        if s.get('samples', 0) < 10 or s['xy_spread_rms_m'] > .05 or s['yaw_spread_rms_deg'] > 3:
+            print('  Hold still, improve tag view/lighting and repeat; do not tune a mount from unstable data.')
+    mt1, mt2 = (summary.get(k, {}) for k in POSE_KEYS)
+    if within_quick_targets(mt1) and mt2.get('samples', 0) >= 10 and not within_quick_targets(mt2):
+        print('MT1 fits but MT2 does not: check robot heading/yaw feed before changing the camera mount.')
+    elif mt1.get('samples', 0) >= 10 and not within_quick_targets(mt1):
+        print('Recheck measured center/physical heading, mapped tag and lens mount. A single pose cannot identify the cause.')
+
+
 def diagnose(records):
     signatures = set()
     missing_mount = False
@@ -221,7 +249,9 @@ def capture(args):
         inst.stopClient()
         del keep
         ntcore.NetworkTableInstance.destroy(inst)
-    print(json.dumps(record['summary'], indent=2))
+    if not record['complete']:
+        print('INCOMPLETE CAPTURE: do not accept it as a calibration measurement.')
+    print_pose_report(record['summary'])
     print(f'Saved: {filename}')
     if not record['complete']:
         raise ValueError(record.get('error', 'Incomplete capture'))
@@ -292,7 +322,8 @@ def main():
             rec = json.loads(f.read_text(encoding='utf-8'))
             if rec.get('kind') == 'numbers-camera-calibration' and rec.get('complete'):
                 records.append(rec)
-                print(f'{f.name} {rec["label"]}: {json.dumps(rec["summary"])}')
+                print(f'\n{f.name} {rec["label"]}:')
+                print_pose_report(rec['summary'])
         report = {'complete_captures': len(records), 'diagnostic': diagnose(records)}
         print(json.dumps(report, indent=2))
         write_json(args.directory/'analysis.json', report)
