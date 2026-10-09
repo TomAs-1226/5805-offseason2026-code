@@ -19,7 +19,7 @@ class TrenchBumpAutoSimTest {
 
   @Test
   void theLeftRoutineDrivesBothSweepsAndComesBackToTheShot() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setAllianceStationId(org.wpilib.hardware.hal.AllianceStationID.BLUE_1);
     DriverStationSim.setEnabled(true);

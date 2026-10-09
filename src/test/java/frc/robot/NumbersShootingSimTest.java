@@ -36,7 +36,7 @@ class NumbersShootingSimTest {
 
   @Test
   void scoringTurnsTheBackOntoTheHubAndOverdriveAsksForTurbo() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);

@@ -1,0 +1,13 @@
+[Unit]
+Description=Numbers historical log retention (independent of robot enable)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+ExecStart=/usr/bin/python3 /usr/local/lib/numbers/log_retention.py
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/systemcore/logs

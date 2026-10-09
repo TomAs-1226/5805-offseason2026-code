@@ -22,7 +22,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-CAMERAS = ["limelight-shooter", "limelight-left", "limelight-right"]
+CAMERAS = ["limelight-shooter"]
 
 
 def number(s):
@@ -41,8 +41,9 @@ def struct_doubles(hexstr, n):
 
 def is_enabled(hexstr):
     try:
-        return bool((int.from_bytes(bytes.fromhex(hexstr), "little") >> 58) & 1)
-    except ValueError:
+        raw = bytes.fromhex(hexstr)
+        return len(raw) == 8 and bool((int.from_bytes(raw, "little") >> 58) & 1)
+    except (ValueError, TypeError):
         return False
 
 
@@ -57,7 +58,10 @@ def stretches(rows):
     """Contiguous enabled runs of rows."""
     out, cur = [], []
     for r in rows:
-        if is_enabled(r.get("/FMSInfo/ControlWord", "")):
+        control = r.get("/DriverStation/ControlWord")
+        if control in (None, ""):
+            control = r.get("/FMSInfo/ControlWord", "")
+        if is_enabled(control):
             cur.append(r)
         elif cur:
             out.append(cur)

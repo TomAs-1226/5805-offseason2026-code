@@ -55,7 +55,7 @@ class IntakePivotSimTest {
   private static double[] turnNorth(Numbers robot, String what) throws InterruptedException {
     sticks(0, 0);
     robot.holdIntakeFacing(false);
-    robot.drive.resetPose(new Pose2d(8.0, 2.0, Rotation2d.kZero));
+    robot.drive.resetPose(new Pose2d(8.0, 2.0, Rotation2d.ZERO));
     robot.resetSharedControl();
     run(robot, 25);
     double intakeX = intake(robot)[0];
@@ -84,7 +84,7 @@ class IntakePivotSimTest {
 
   @Test
   void theIntakeKeepsItsLineAndTheBackSwingsRound() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setAllianceStationId(AllianceStationID.BLUE_1);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);

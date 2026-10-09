@@ -14,6 +14,13 @@ From 2026-10-08 the GPT agents write the code here and Claude checks it. Read, i
 
 ## What this is
 
+This checkout is the 2026-10-08 SoCal preparation branch `codex/socal-alpha7`, based on `fac4c7b`.
+It uses installed WPILib 2027 alpha-7, Phoenix 26.70.0-alpha-2, and an included source build of
+`../FrcCatalyst-alpha7`; no local Maven release is overwritten. Use this checkout to build the
+migration. Deployment and hardware/firmware changes require the shop checks in `docs/SHOP_PLAN.md`.
+The alpha-6 `systemcore` checkout remains the previously established robot line. The following
+handoff describes that older line and is retained as context:
+
 Team 5805's competition robot "Numbers": a port of Team 581's 2026 robot onto Systemcore and the
 Catalyst library. WPILib 2027 alpha-6, Commands v3, Phoenix 6 26.50.0-alpha-1, Catalyst
 `2.0.0-rc.4-a6` from the local Maven repository (built from
@@ -33,7 +40,7 @@ The remote is GitHub only (`TomAs-1226/5805-offseason2026-code`). There is no Fo
     devtools gradle -- test --tests '*SweepPathsTest'   # one class
     devtools gradle -- simulateJava                  # the simulator
     python tools/deploy.py                           # deploy; refuses while enabled; checks the commit on the robot
-    python tools/preflight.py                        # go / no-go against the robot (--camera 10.58.5.11 adds the camera)
+    python tools/preflight.py                        # read-only advisory robot/camera report; --camera 10.58.5.11 adds an explicit camera
     python tools/record.py                           # one CSV per enabled stretch, into recordings/<date>/
 
 - There is no `java` on PATH. Always `devtools gradle`, never `./gradlew` directly.
@@ -53,6 +60,7 @@ The remote is GitHub only (`TomAs-1226/5805-offseason2026-code`). There is no Fo
 - **The CAN ids and names in Tuner X are the truth.** Change the code to match the robot, never the
   robot to match the code.
 - **Never push unless Thomas asked in the session.** Never bypass the pre-push hook.
+- **Preflight is advisory only.** `python tools/preflight.py` and Driver Station Bring-up > System check (available after its updated build is deployed) report diagnostics; they never gate field loading, robot startup, or DS enable. Do not confuse the read-only System check with Bring-up > Wheel directions (on blocks), which is an actual motor test. E-stop, calibration/travel/current protections and the disabled-only deploy guard remain active.
 - **Deploy only to a disabled robot,** with `tools/deploy.py`. Nobody types on the Driver Station laptop
   while the robot is enabled: the 2027 Driver Station e-stops on the space bar even when unfocused.
 - Files are UTF-8 without a BOM. Do not write them with Windows PowerShell 5.1.
@@ -62,12 +70,14 @@ The remote is GitHub only (`TomAs-1226/5805-offseason2026-code`). There is no Fo
 
 - **`TunableNumber` is switched off at boot** (`TunableNumber.disableTuning()` in `Numbers`). Anything
   built on it returns its default whatever a dashboard says. A live knob here is a plain NetworkTables
-  entry: `/Catalyst/Numbers/Shooter/RpmTrim`, `/Catalyst/Numbers/Hopper/*`. Flywheel gains need a deploy.
+  entry: `/Catalyst/Numbers/Shooter/RpmTrim`, `/Catalyst/Numbers/Hopper/*`. Eight shot/intake settings
+  now persist separately in `numbers-tuning.properties`; flywheel kP/kS/kV apply asynchronously while
+  disabled and report native acceptance under `Numbers/Shooter/Gains`. Check saved/applied status.
 - **Driver Station options go back to their code default at every restart** (`config/DSOptions.java`).
   A switch flipped in the pit does not survive. To turn something off for a match, change the default.
-- **`/home/systemcore/numbers-setup.properties` on the robot is the only copy** of the wheel zeros and
-  of the intake and hood travel. Without it the drive guard refuses to drive. Back it up before a
-  session (`docs/SHOP_PLAN.md`, step 1).
+- **`/home/systemcore/numbers-setup.properties` stores wheel zeros and intake/hood travel.**
+  Without it the drive guard refuses to drive. Thomas waived the separate backup stage for the
+  October 8 shop session. Reuse existing calibration; if erased, redo zeros/travel before driving.
 - **The heading is the gyro's alone.** Vision never corrects it after the first fix while disabled.
   The robot must be powered on square to the field, facing away from the driver station.
 - **Commands v3 needs two `--add-opens` JVM flags** (already in `build.gradle`). Without them the robot

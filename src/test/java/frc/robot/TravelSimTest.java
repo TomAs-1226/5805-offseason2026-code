@@ -69,7 +69,7 @@ class TravelSimTest {
 
   @Test
   void theIntakeAndTheHoodTakeTheirZeroAndTheirTravelWithoutADrive() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
@@ -128,7 +128,11 @@ class TravelSimTest {
     assertTrue(deploy.isFullyExtended());
     deploy.setLengthInches(0.0);
     settle(deploy);
-    assertEquals(Deploy.MIN_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "never further in than stowed");
+    assertEquals(Deploy.STOW_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "powered stow stays clear of the bumpers");
+    assertTrue(deploy.isFullyStowed());
+    deploy.setLengthInchesMotionMagic(0.0);
+    settle(deploy);
+    assertEquals(Deploy.STOW_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "profiled moves use the same clearance floor");
     deploy.setLengthInches(99.0);
     settle(deploy);
     assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "never further out than extended");

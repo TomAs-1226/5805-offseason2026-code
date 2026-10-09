@@ -1,0 +1,110 @@
+package frc.robot;
+
+import static org.junit.jupiter.api.Assertions.*;
+import frc.robot.shooter.ShooterConfig;
+import frc.robot.shooter.ShooterGainTuning;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.wpilib.networktables.NetworkTableInstance;
+
+class NumbersTuningTest {
+  @TempDir Path directory;
+
+  @Test void disabledSaveAndRebootRestoreRealSettingsWithoutPersistingSetup() throws Exception {
+    Path file = directory.resolve("tuning.properties");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      nt.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(1.17);
+      nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).setDouble(2.5);
+      nt.getEntry(ShooterGainTuning.KP_KEY).setDouble(2.0);
+      nt.getEntry(NumbersTunables.SWEEP_SECONDS).setDouble(2.5);
+      nt.getEntry(NumbersTunables.FUEL_ABOARD).setDouble(0.60);
+      nt.getEntry(NumbersTunables.MEASURE_TRAVEL).setBoolean(true);
+      nt.getEntry(NumbersTunables.FIND_MOTOR_ID).setDouble(31.0);
+      tuning.periodic(false, 0.0);
+      tuning.periodic(false, 10.0);
+      assertFalse(Files.exists(file), "enabled loops must never write the file");
+      assertTrue(tuning.pending());
+      tuning.periodic(true, 10.1);
+      assertTrue(tuning.hasSavedFile());
+      assertFalse(tuning.pending());
+      Properties disk = new Properties();
+      try (var input = Files.newInputStream(file)) { disk.load(input); }
+      assertFalse(disk.containsKey(NumbersTunables.MEASURE_TRAVEL));
+      assertFalse(disk.containsKey(NumbersTunables.FIND_MOTOR_ID));
+      assertEquals(9, disk.size(), "eight numeric settings and a schema revision only");
+    }
+    try (var restarted = NetworkTableInstance.create()) {
+      restarted.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(0.9);
+      new NumbersTuning(restarted, file);
+      assertEquals(1.17, restarted.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0), 1e-9);
+      assertEquals(2.5, restarted.getEntry(ShooterConfig.HOOD_OFFSET_KEY).getDouble(0), 1e-9);
+      assertEquals(2.0, restarted.getEntry(ShooterGainTuning.KP_KEY).getDouble(0), 1e-9);
+      assertEquals(2.5, restarted.getEntry(NumbersTunables.SWEEP_SECONDS).getDouble(0), 1e-9);
+      assertEquals(0.60, restarted.getEntry(NumbersTunables.FUEL_ABOARD).getDouble(0), 1e-9);
+      assertFalse(restarted.getEntry(NumbersTunables.MEASURE_TRAVEL).getBoolean(false));
+    }
+  }
+
+  @Test void malformedAndUnknownRevisionCannotPreventStartupOrReplayUnboundedValues() throws Exception {
+    Path file = directory.resolve("tuning.properties");
+    Files.writeString(file, "TUNING_REVISION=1\nbroken=" + "\\" + "uZZZZ\n");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      assertFalse(tuning.error().isEmpty());
+      assertEquals(1.0, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+    }
+    Files.writeString(file, "TUNING_REVISION=99\n" + ShooterConfig.RPM_TRIM_KEY + "=1.2\n");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      assertTrue(tuning.error().contains("revision"));
+      assertEquals(1.0, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+    }
+  }
+
+  @Test void savedAndLiveNaNInfinityAndOutOfRangeAreBounded() throws Exception {
+    Path file = directory.resolve("tuning.properties");
+    Files.writeString(file, "TUNING_REVISION=1\n" + ShooterConfig.RPM_TRIM_KEY + "=50\n"
+        + ShooterGainTuning.KP_KEY + "=NaN\n" + NumbersTunables.SWEEP_INCHES + "=5\n");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      assertEquals(1.4, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+      assertEquals(ShooterConfig.KP, nt.getEntry(ShooterGainTuning.KP_KEY).getDouble(0));
+      assertEquals(7.5, nt.getEntry(NumbersTunables.SWEEP_INCHES).getDouble(0));
+      nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).setDouble(Double.POSITIVE_INFINITY);
+      nt.getEntry(ShooterGainTuning.KS_KEY).setDouble(-50);
+      tuning.periodic(false, 0.0);
+      assertEquals(0.0, nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).getDouble(99));
+      assertEquals(0.0, nt.getEntry(ShooterGainTuning.KS_KEY).getDouble(99));
+    }
+  }
+
+  @Test void failedSavePreservesPriorCompleteFileAndRetriesAtBoundedRate() throws Exception {
+    Path file = directory.resolve("tuning.properties");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      nt.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(1.1);
+      tuning.periodic(true, 0.0);
+      tuning.periodic(true, 0.6);
+      String prior = Files.readString(file);
+      Path blocked = file.resolveSibling("tuning.properties.tmp");
+      Files.createDirectory(blocked);
+      nt.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(1.2);
+      tuning.periodic(true, 3.0);
+      tuning.periodic(true, 3.6);
+      assertTrue(tuning.pending());
+      assertTrue(tuning.error().contains("Save failed"));
+      assertEquals(prior, Files.readString(file));
+      Files.delete(blocked);
+      tuning.periodic(true, 4.0);
+      assertEquals(prior, Files.readString(file), "a control-loop retry must not hit disk every tick");
+      tuning.periodic(true, 5.7);
+      assertFalse(tuning.pending());
+      assertEquals("", tuning.error());
+      assertNotEquals(prior, Files.readString(file));
+    }
+  }
+}

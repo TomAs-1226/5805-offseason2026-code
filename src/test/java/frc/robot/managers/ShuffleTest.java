@@ -1,43 +1,333 @@
 package frc.robot.managers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.conveyor.Conveyor;
+import frc.robot.config.DSOptions;
 import frc.robot.deploy.Deploy;
 import frc.robot.feeder.Feeder;
+import frc.robot.hood.Hood;
+import frc.robot.hub.HubActivity;
 import frc.robot.intake.Intake;
+import frc.robot.shooter.Shooter;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.hal.HAL;
+import org.wpilib.networktables.NetworkTableInstance;
 
-/** The intake's shuffle while shooting: in to one length every time, out less far each stroke. */
+/** Actual hopper requests on a deterministic clock: one slow sweep, including gate pauses. */
 class ShuffleTest {
-  @Test
-  void itComesInToTheSameLengthAndGoesOutLessEachTime() {
-    assert HAL.initialize(500, 0);
-    HopperManager hopper =
-        new HopperManager(new Deploy(), new Intake(), new Conveyor(), new Feeder(), () -> false, () -> false);
-    double in = hopper.shuffleLengthInches(0.0);
-    assertEquals(7.5, in, 1e-9, "the first stroke is in, and not all the way: stowed is 5.0");
-    double lastOut = Double.POSITIVE_INFINITY;
-    for (int stroke = 0; stroke < 30; stroke++) {
-      double length = hopper.shuffleLengthInches(stroke + 0.5);
-      if (stroke % 2 == 0) {
-        assertEquals(in, length, 1e-9, "every in stroke comes to the same length");
-      } else {
-        if (stroke == 1) {
-          assertEquals(Deploy.MAX_LENGTH_INCHES, length, 1e-9, "the first time out is all the way");
-        }
-        assertTrue(length >= in && length <= Deploy.MAX_LENGTH_INCHES);
-        assertTrue(length < lastOut || length == in, "each time out is shorter: " + length + " after " + lastOut);
-        lastOut = length;
-      }
-    }
-    assertEquals(in, lastOut, 1e-9, "and at the end it stays in");
+  private static double clock;
+  private static RecordingDeploy deploy;
+  private static HopperManager hopper;
+  private static RobotManager robot;
+  private static RecordingFeeder feeder;
+  private static boolean hopperFull;
+  private static RecordingIntake intake;
 
-    // A stow the driver asks for stops at that same length while there is Fuel in the hopper.
-    assertEquals(5.0, hopper.stowTargetInches(false, false), 1e-9, "empty: all the way in");
-    assertEquals(in, hopper.stowTargetInches(true, false), 1e-9, "Fuel aboard: not onto it");
-    assertEquals(5.0, hopper.stowTargetInches(true, true), 1e-9, "an auto's stow is for the trench: all the way");
+  /** Observe targets without pretending simulated motors validate real rack motion. */
+  private static class RecordingDeploy extends Deploy {
+    double measured = 9.3;
+    double goal;
+    @Override public double getLengthInches() { return measured; }
+    @Override public boolean isFullyStowed() { return measured <= Deploy.STOW_LENGTH_INCHES; }
+    @Override public void setLengthInches(double inches) { goal = inches; }
+    @Override public void periodic() {}
+  }
+
+  private static class RecordingFeeder extends Feeder {
+    boolean staging;
+    boolean shooting;
+    @Override public void ballFilling() { staging = true; }
+    @Override public void shoot() { shooting = true; }
+    @Override public void idle() { staging = false; shooting = false; }
+  }
+
+  private static class RecordingIntake extends Intake {
+    boolean assisting;
+    @Override public void retractAssist() { assisting = true; }
+    @Override public void idle() { assisting = false; }
+  }
+
+  @BeforeAll
+  static void setUpHardware() {
+    assertTrue(HAL.initialize());
+    deploy = new RecordingDeploy();
+    feeder = new RecordingFeeder();
+    intake = new RecordingIntake();
+    hopper = new HopperManager(deploy, intake, new Conveyor(), feeder,
+        () -> hopperFull, () -> DSOptions.USE_TOWER_SENSOR.get(), () -> clock);
+    robot = new RobotManager(hopper, new Hood(), new Shooter(), new HubActivity());
+  }
+
+  @BeforeEach
+  void reset() {
+    clock = 0.0;
+    hopperFull = false;
+    robot.holdScore(false);
+    robot.idleRequest();
+    hopper.setOperatorWantsStow(false);
+    hopper.setDriverWantsIntake(false);
+    hopper.setDriverWantsEject(false);
+    hopper.idleRequest();
+    deploy.measured = 9.3;
+    deploy.goal = Double.NaN;
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleInInches").setDouble(7.5);
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(3.0);
+  }
+
+  private void scoreAt(double seconds) {
+    clock = seconds;
+    hopper.scoreRequest();
+    hopper.periodic();
+  }
+
+  @Test
+  void nearSpeedPreparationStartsTheSweepWithoutFeedingTheShooter() {
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(2.4);
+    hopper.prepareScoreRequest(false);
+    hopper.periodic();
+    clock = 1.0;
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    clock = 2.2;
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    assertEquals(8.4, deploy.goal, 1e-9, "the near-speed stage advances the single inward sweep");
+    assertTrue(intake.assisting);
+    assertFalse(feeder.shooting);
+    scoreAt(2.2);
+    assertEquals(8.4, deploy.goal, 1e-9, "full readiness does not restart compaction");
+    clock = 12.0;
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    assertEquals(8.4, deploy.goal, 1e-9, "after feeding begins, even near-speed pauses must freeze");
+    assertFalse(feeder.shooting);
+    assertFalse(intake.assisting);
+    scoreAt(12.0);
+    scoreAt(13.2);
+    assertEquals(7.5, deploy.goal, 1e-9);
+  }
+
+  @Test
+  void preparationWaitsForReadinessThenImmediatelyStartsOneSweep() {
+    hopper.prepareScoreRequest();
+    hopper.periodic();
+    clock = 1.5;
+    hopper.prepareScoreRequest();
+    hopper.periodic();
+    assertEquals(9.3, deploy.goal, 1e-9, "no inward sweep during flywheel spin-up");
+    assertFalse(feeder.shooting, "preparation must never feed an unready shooter");
+    assertFalse(intake.assisting);
+    scoreAt(1.5);
+    scoreAt(3.0);
+    assertEquals(8.4, deploy.goal, 1e-9, "the sweep starts as soon as readiness opens");
+    assertTrue(feeder.shooting);
+    clock = 12.0;
+    hopper.prepareScoreRequest();
+    hopper.periodic();
+    assertEquals(8.4, deploy.goal, 1e-9, "a later readiness interruption freezes progress");
+    assertFalse(feeder.shooting);
+    assertFalse(intake.assisting);
+    scoreAt(12.0);
+    scoreAt(13.5);
+    assertEquals(7.5, deploy.goal, 1e-9);
+  }
+
+  @Test
+  void slightlyFasterSweepKeepsTheSameEndpoint() {
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(2.4);
+    scoreAt(0.0);
+    scoreAt(1.2);
+    assertEquals(8.4, deploy.goal, 1e-9);
+    scoreAt(2.4);
+    assertEquals(7.5, deploy.goal, 1e-9);
+    scoreAt(30.0);
+    assertEquals(7.5, deploy.goal, 1e-9, "the faster stroke still finishes only once");
+  }
+
+  @Test
+  void oneSlowInwardSweepThenHoldsForTheWholeShot() {
+    scoreAt(0.0);
+    assertEquals(9.3, deploy.goal, 1e-9, "start at the measured length with no extra wait");
+    scoreAt(1.5);
+    assertEquals(8.4, deploy.goal, 1e-9, "halfway through the three-second inward sweep");
+    assertTrue(intake.assisting, "the existing inward roller assist runs during the sweep");
+    double previous = deploy.goal;
+    for (int i = 0; i <= 800; i++) {
+      scoreAt(1.5 + i * 0.02);
+      assertTrue(deploy.goal <= previous + 1e-9, "a held shot never commands an outward stroke");
+      assertTrue(deploy.goal >= 7.5, "retain the Fuel-safe endpoint, not the 5-inch stow");
+      previous = deploy.goal;
+    }
+    assertEquals(7.5, deploy.goal, 1e-9);
+    assertFalse(intake.assisting, "the inward assist stops when the one sweep is complete");
+  }
+
+  @Test
+  void longShootingGatePauseHoldsProgressAndDoesNotRearm() {
+    scoreAt(0.0);
+    scoreAt(1.5);
+    assertEquals(8.4, deploy.goal, 1e-9);
+    hopper.idleRequest(); // RobotManager's PREPARE gate: not the end of the held shot.
+    clock = 12.0;
+    hopper.periodic();
+    assertEquals(8.4, deploy.goal, 1e-9, "idle-deployed must not yank it out during a gate pause");
+    hopper.setOperatorWantsStow(true);
+    hopper.idleRequest();
+    hopper.periodic();
+    assertEquals(8.4, deploy.goal, 1e-9, "idle-stowed must not shortcut the slow sweep either");
+    scoreAt(12.0);
+    assertEquals(8.4, deploy.goal, 1e-9, "resume at the old target, not a new stroke or time jump");
+    scoreAt(13.5);
+    assertEquals(7.5, deploy.goal, 1e-9);
+    hopper.idleRequest();
+    clock = 30.0;
+    hopper.periodic();
+    scoreAt(30.0);
+    assertEquals(7.5, deploy.goal, 1e-9, "a completed sweep stays completed across later pauses");
+  }
+
+  @Test
+  void releasingShootResetsAndANewPressGetsOneNewSweep() {
+    robot.holdScore(true);
+    scoreAt(0.0);
+    scoreAt(3.25);
+    assertEquals(7.5, deploy.goal, 1e-9);
+    robot.holdScore(false);
+    robot.periodic();
+    hopper.periodic();
+    assertNotEquals(HopperManagerState.SCORE, hopper.getState(), "release stops the shooting pipeline");
+    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9, "ordinary idle intent resumes after release");
+    robot.holdScore(true);
+    scoreAt(4.0);
+    assertEquals(9.3, deploy.goal, 1e-9, "a new shot starts its own sweep at the measured position");
+    scoreAt(5.5);
+    assertEquals(8.4, deploy.goal, 1e-9);
+  }
+
+  @Test
+  void beastModeSkipsTheWaitButStillSweepsSlowly() {
+    hopper.scoreRequest(true);
+    hopper.periodic();
+    assertEquals(9.3, deploy.goal, 1e-9);
+    clock = 1.5;
+    hopper.scoreRequest(true);
+    hopper.periodic();
+    assertEquals(8.4, deploy.goal, 1e-9);
+    clock = 20.0;
+    hopper.periodic();
+    assertEquals(7.5, deploy.goal, 1e-9);
+  }
+
+  @Test
+  void liveChangesCannotReverseTheActiveSweep() {
+    scoreAt(0.0);
+    scoreAt(1.5);
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleInInches").setDouble(10.0);
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(1.0);
+    scoreAt(3.25);
+    assertEquals(7.5, deploy.goal, 1e-9, "parameters are sampled once at the start");
+  }
+
+  @Test
+  void releasingDuringAGatePauseRestoresTheIdleTarget() {
+    robot.holdScore(true);
+    scoreAt(0.0);
+    scoreAt(1.5);
+    hopper.idleRequest();
+    assertEquals(8.4, deploy.goal, 1e-9);
+    robot.holdScore(false);
+    robot.periodic();
+    hopper.periodic();
+    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9);
+  }
+
+  @Test
+  void alreadyBelowTheBumperFloorCannotBeCommandedFurtherIn() {
+    deploy.measured = 6.5;
+    scoreAt(0.0);
+    assertEquals(7.5, deploy.goal, 1e-9, "bumper clearance outranks a below-floor starting position");
+    clock = 20.0;
+    hopper.periodic();
+    assertEquals(7.5, deploy.goal, 1e-9);
+  }
+
+  @Test
+  void intakeEjectUnjamAndHomingCancelTheOldSweep() {
+    Runnable[] interruptions = {
+        () -> hopper.setDriverWantsIntake(true),
+        () -> hopper.setDriverWantsEject(true),
+        hopper::unjamRequest,
+        hopper::homeDeployRequest
+    };
+    for (Runnable interrupt : interruptions) {
+      reset();
+      scoreAt(0.0);
+        scoreAt(1.5);
+      interrupt.run();
+      hopper.idleRequest();
+      hopper.periodic();
+      hopper.setDriverWantsIntake(false);
+      hopper.setDriverWantsEject(false);
+      hopper.idleRequest();
+      hopper.periodic();
+      assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9,
+          "an actual override must not leave a paused score latched in idle");
+      scoreAt(4.0);
+        assertEquals(9.3, deploy.goal, 1e-9, "the next shot gets one fresh sweep");
+      scoreAt(5.5);
+      assertEquals(8.4, deploy.goal, 1e-9);
+    }
+  }
+
+  @Test
+  void disabledManagerAndTeleopStartEndTheOldShot() {
+    robot.holdScore(true);
+    scoreAt(0.0);
+    scoreAt(1.5);
+    // HAL starts disabled in this deterministic fixture. A held level must not preserve a shot.
+    robot.periodic();
+    hopper.periodic();
+    assertNotEquals(HopperManagerState.SCORE, hopper.getState());
+    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9);
+    robot.holdScore(false);
+    robot.teleopInit();
+    robot.holdScore(true);
+    scoreAt(4.0);
+    assertEquals(9.3, deploy.goal, 1e-9);
+    scoreAt(5.5);
+    assertEquals(8.4, deploy.goal, 1e-9);
+  }
+
+  @Test
+  void absentRobotTowerSensorDefaultsOffAndCannotStagePhantomFuel() throws InterruptedException {
+    assertFalse(DSOptions.USE_TOWER_SENSOR.get());
+    hopperFull = true;
+    // The existing falling-edge tower debounce begins at its true baseline for 0.25 s.
+    hopper.periodic();
+    Thread.sleep(300);
+    hopper.periodic();
+    assertTrue(feeder.staging, "an unconnected sensor must not claim Fuel is already at the shooter");
+  }
+
+  @Test
+  void everyStowRetainsTheBumperClearanceIncludingAutoAndAnEmptyHopper() {
+    assertEquals(7.5, hopper.stowTargetInches(false, false), 1e-9);
+    assertEquals(7.5, hopper.stowTargetInches(true, false), 1e-9);
+    assertEquals(7.5, hopper.stowTargetInches(true, true), 1e-9);
+  }
+
+  @Test
+  void aLiveEndpointCannotCommandTheKnownFuelCrushingStow() {
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleInInches").setDouble(5.0);
+    deploy.measured = 11.8;
+    scoreAt(0.0);
+    scoreAt(3.5);
+    assertEquals(7.5, deploy.goal, 1e-9);
   }
 }

@@ -163,7 +163,7 @@ public final class NumbersAutos {
   CatalystCommand leave() {
     Pose2d[] target = new Pose2d[1];
     return Commands.sequence(
-            Commands.runOnce(() -> target[0] = drive.getPose().plus(new Transform2d(1.5, 0.0, Rotation2d.kZero))),
+            Commands.runOnce(() -> target[0] = drive.getPose().plus(new Transform2d(1.5, 0.0, Rotation2d.ZERO))),
             drive.driveToPose(() -> target[0], 3.0, 0.05).withTimeout(5.0),
             drive.xBrake().withTimeout(0.5))
         .withName("Leave");

@@ -18,9 +18,7 @@ import org.wpilib.system.RobotController;
  *
  * <p>{@link #preDrive} is the System check utility mode: every drivetrain motor and encoder, the
  * Pigeon, every mechanism motor and the hopper CANrange answering; battery up; every camera
- * publishing; no drivetrain placeholder left; Physics Core with a localisation fix; and then one
- * second of driving forward at half a metre a second with every wheel confirmed moving - which the
- * drive guard skips, and fails, while the wiring or a wheel zero is still a placeholder. It reports
+ * publishing; no drivetrain placeholder left; and Physics Core with a localisation fix. It reports
  * under {@code /Catalyst/SystemCheck/} and Console draws it. It changes nothing and gates nothing.
  *
  * <p>{@link #registerHealthChecks} is continuous: drive and steer motor temperatures, warned at 80 C
@@ -30,8 +28,6 @@ import org.wpilib.system.RobotController;
 final class NumbersChecks {
   private NumbersChecks() {}
 
-  private static final double DRIVE_TEST_MPS = 0.5;
-  private static final double MOVING_MPS = 0.3;
   private static final double MOTOR_WARN_C = 80.0;
   private static final double MOTOR_ERROR_C = 100.0;
 
@@ -61,16 +57,6 @@ final class NumbersChecks {
     }
     b.check("No drivetrain placeholder left", () -> robot.guard(DriveGuard.Use.DRIVE).blocking().isEmpty());
     b.check("Physics Core has a localisation fix", () -> !robot.constraints.isLocalizationLost());
-    b.timed("All four wheels drive forward",
-        () -> {
-          if (robot.guard(DriveGuard.Use.CALIBRATE).allowed()) {
-            robot.drive.driveRobotCentric(DRIVE_TEST_MPS, 0, 0);
-          }
-        },
-        1.0,
-        () -> robot.guard(DriveGuard.Use.CALIBRATE).allowed()
-            && allModulesFasterThan(robot.drive.getModuleVelocities(), MOVING_MPS),
-        () -> robot.drive.driveRobotCentric(0, 0, 0));
     return b.build();
   }
 

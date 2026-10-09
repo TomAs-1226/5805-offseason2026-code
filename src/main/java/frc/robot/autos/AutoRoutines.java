@@ -505,7 +505,7 @@ public final class AutoRoutines {
     }
 
     /** DoNothingAuto's own starting point is already blue in 581's source: {@code Point.ofBlue(kZero)}. */
-    private static final Pose2d DO_NOTHING_START = Pose2d.kZero;
+    private static final Pose2d DO_NOTHING_START = Pose2d.ZERO;
 
     /**
      * 581's literal is red; store it as blue by pathflipping by hand ({@code FIELD_LENGTH_M - x},

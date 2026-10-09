@@ -44,7 +44,7 @@ class TravelSetupSimTest {
 
   @Test
   void travelIsMeasuredOnlyDisabledAndEnablingEndsIt() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
     enabled(false);

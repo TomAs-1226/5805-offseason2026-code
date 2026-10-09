@@ -1,5 +1,93 @@
 # Numbers: handoff, 2026-10-08
 
+Pre-push review and the full 317-test Numbers build passed; see [GITHUB_REVIEW.md](GITHUB_REVIEW.md).
+Before the next intake enable, confirm its actual power-on reference: fresh zero-count Talons still
+assume the original physical fully-in position, while normal powered stow is now bumper-flush.
+Do not mark the bumper-flush position as the old fully-in zero. This hardware/reference question
+is unresolved; the current offline intake update has not been deployed.
+
+Latest shop instruction from Thomas: skip the separate backup stage and prioritize fast hardware checks. Reuse saved calibration; recalibrate only if missing or wrong. The 1.98 in radius is applied for rubber practice wheels. Slip-current calibration is deferred until competition WCP tread wheels are fitted; leave 120 A as the placeholder. Robot mass with battery and bumpers is 139.8 lb (63.411733326 kg) and is applied in source; chassis MOI remains a uniform-box estimate.
+
+## Later 2026-10-08: alpha-7 preparation branch
+
+This section supersedes the software stack and tower-sensor assumptions in the historical handoff
+below. Current local candidate: `codex/socal-alpha7`, based on `fac4c7b`, in
+`C:/Users/yu_th/dev/_worktrees/5805-offseason2026-code-socal-alpha7`. It has uncommitted changes and has not been pushed. The last deployed build is unchanged; the current offline intake source changes have not been deployed. Thomas reports a successful short moving-score test, but full competition validation remains incomplete. Tonight is documentation/source work only; no robot connection or deployment is authorized. The intake minimum, near-speed trigger and 2.4 s sweep default are source/build/test validated (25 focused tests passed), but remain unverified on hardware; the prior robot tuning file persisted 2.7 s and needs a disabled update at the next shop. Run `run-205030.csv` had 67 SCORE samples, 60 moving above 0.2 m/s and 55 explicitly SOTF, with fresh trusted pose and tag 10 visible in 62. It had no FEED or FORCE_SCORE samples; separate shuttle/feed operation and observed scoring accuracy are not established. The original `systemcore` checkout remains
+available; the measurements below are historical evidence, not fresh robot observations.
+
+- WPILib 2027 alpha-7, Phoenix 26.70.0-alpha-2, PathPlanner 2027.0.0-alpha-4.1, and LimelightLib
+  2.0.0-beta9-alpha7. The installed Driver Station is alpha-8. The event's current Systemcore update
+  is image 15. Before image/firmware changes, back up `numbers-setup.properties`; verify compatible
+  Phoenix 26.70.x device firmware. The old "do not flash 26.70" note below belongs to the a6 stack.
+- `settings.gradle` substitutes Catalyst from sibling `../FrcCatalyst-alpha7`. Both source checkouts
+  are required locally. No new Catalyst Maven artifact or release has been published; a standalone
+  Numbers clone cannot consume these changes until source or a distinct published version is supplied.
+- Numbers has CANrange 42, replacing 581's tower beam sensor. No SmartIO DigitalInput is constructed.
+  Fresh/connected/valid positive range is required to claim Fuel aboard; the measured thresholds
+  remain 0.55 m aboard and 0.090 m full. Individual shot count is explicitly invalid; hopper clears
+  are reported separately. Confirm both thresholds with real Fuel.
+- Intake compaction now makes one inward target ramp, holds its endpoint, and does not re-arm while
+  a held shot pauses at its readiness gate. New default duration is 2.4 s; during PREPARE the hopper floor runs at 2 V with the existing 4 V intake retract assist and feeder off. The minimum command and reverse soft limit are 7.5 in, while physical minimum/REST/travel mapping remain unchanged (5 in / 4.85 in / measured travel). Normal and auto/manual stow no longer command full-zero retraction. Existing robot tuning still holds 2.7 s; update it while disabled at the next shop. Intake/eject/unjam/homing/disable/release reset the sweep.
+  Thomas reports the moving-shot test succeeded, but the recording did not include FEED or FORCE_SCORE; separate shuttle/feed behavior and the revised intake controls remain hardware checks. The final focused simulation regressions passed; auto timing measured first shot 7.17 s, second 17.07 s, finish 18.50 s, simulation only.
+- Thomas confirms the rear camera mount matches 581 within millimeters. Existing numeric transform
+  is the accepted starting configuration; check a known pose and slow spin at the shop. Shooting on
+  the move has simulation coverage and still needs today's camera/real-shot validation.
+
+### Live rear-camera configuration (October 8)
+
+Limelight Hardware Manager configured the Limelight 4 on Systemcore slot 0 at `10.58.5.11` (`limelight-shooter`), OS 2026.0; pipeline 0 is Classic36h11, 165.1 mm marker, Full 3D; `FRC2026_WELDED.fmap` upload returned HTTP 200. Saved classic UI mount is `(-0.32100012 m, -0.00000508 m right, 0.4103624 m, roll 0°, pitch +20°, yaw 180°)`. Earlier live snapshot was `NO_TARGETS` / `LOST` / `Seeded=false`; later moving-shot recording had a fresh `TRUSTED` pose, tag 10 visible in 62/67 SCORE samples. This demonstrates a short moving-score interval, not full competition validation or scoring accuracy. Do not claim slot 1 or pipeline 1 configured. Detailed evidence is in `outputs/shop-live/camera-applied-settings.json` and the workspace `outputs/camera-setup.md`.
+
+Thomas supplied the shooter flywheel dimensions: 4 in diameter, 0.98 lb, 316 stainless, reported inertia 2.7 lb·in². It spins 3× faster than the shooter drum. The reflected model adds 0.0071111436 kg·m², giving total drum-reflected inertia 0.0110111436 kg·m². The shooter MOI and simulation model were updated; drum gear ratio, gains and RPM conversion were left unchanged. Evidence: `outputs/shop-live/added-flywheel.json`.
+### Final shop preparation additions (October 8)
+
+Thomas confirms the indexer is the existing transport/feeder pair CAN 24/27; hopper floor is
+25/26 and shooter 30–33 with leader 33. Intake wiring/directions still require physical confirmation.
+Physical auto tests are deferred until October 9; slow moving shots are planned today.
+
+Console now exposes eight bounded shot/intake values saved atomically to `numbers-tuning.properties`
+while disabled, separate from physical calibration. RPM multiplier, hood offset and flywheel kP/kS/kV
+are adjustable without editing source; sweep duration/endpoint and Fuel threshold also persist.
+Gains apply asynchronously only disabled and report native Phoenix acceptance separately from disk
+save. See `Numbers/Tuning/{SavePending,SavedFile,Error,File}` and
+`Numbers/Shooter/Gains/{Pending,AppliedKnown,Error,AppliedKp,AppliedKs,AppliedKv}`. Driver/DS options,
+aim settings and setup requests are not in this persistence list. Focused persistence/application,
+manifest and sweep checks pass 28 tests. Final clean full build exits 0: 310 tests across 57 suites,
+zero failures/errors/skips in 6m41. Final release assembly, installDist and native-input preparation
+exit 0: 37 application jars, 13 Systemcore JNI archives and 36 runtime artifacts resolved.
+
+After that full run, Thomas confirmed today's rubber test-wheel radius as 1.98 in (0.050292 m).
+Only `TunerConstants.kWheelRadius` and its attribution comments changed. Post-radius checks pass
+15 tests across CanPlanTest, PlaceholderGuardTest, WheelSetupTest and the active IntakePivotSimTest,
+with zero failures/errors/skips. Release/application/native-input preparation also exits 0. The
+310-test full pass predates this isolated constant change. Remeasure when competition WCP tread
+wheels are fitted; slip-current calibration is deferred until then, leaving 120 A as the placeholder.
+
+Actual WPILib alpha7 publishes its control word/alliance under `/DriverStation`, not `/FMSInfo`.
+Deployment, preflight and recording helpers now prefer the native namespace, falling back to alpha6
+only when native data is absent. Malformed native control state never permits deployment. Python
+helper tests pass 10 cases. Legacy ConsoleFeeds integer control/game aliases remain for compatibility.
+
+The event's beta15 full image and OTA update plus matching CTRE 26.70.0.0 device files are downloaded
+and verified, not flashed. A separately prepared non-actuator alpha7 bootstrap is available if no
+robot program starts after reimaging; its real HAL startup test, release assembly and dependency
+preparation pass. No robot connection, deployment or enabled test has occurred here.
+
+Autos use Numbers' own follower and CAD geometry; exported PathPlanner files do not define active robot mass. The mass with battery and bumpers is now reported as 139.8 lb (63.411733326 kg) and applied in source. Chassis MOI remains a uniform-box estimate; centre-of-mass height 0.25 m remains a placeholder. Rubber practice-wheel radius is 1.98 in. Slip-current calibration is deferred until competition WCP tread wheels are fitted; 120 A remains the placeholder. Latest telemetry shows hood homing `IDLE`, superseding the earlier `UNHOMED` snapshot. Verify it remains homed and idle before normal motion. Keep Do Nothing until a selected physical auto is proven.
+
+Earlier validation (before the final tuning additions): a full build/suite passed in 6m21s. A retained later run included a new startup-order
+chooser test: 300 tests, 299 passed, one startup publication failure, zero errors/skips. The bridge was
+fixed and its two startup cases plus seven NumbersTunables checks then passed (9/9). All 11 real
+HopperManager sweep/lifecycle tests passed in that earlier run.
+`buildSystemcoreRelease` and `installDist` succeeded; explicit configuration resolution verified
+all 13 Systemcore JNI archives (every ELF library AArch64) and 36 Java runtime artifacts. The local
+application is `build/install/5805-offseason2026-code-socal-alpha7/` with 37 jars including Numbers;
+Systemcore JNI archives remain separate GradleRIO deployment inputs, not part of that application ZIP.
+
+The shop sequence is the current `docs/SHOP_PLAN.md`. Preserve calibration and complete the hardware
+checks before enabling this candidate.
+
+---
+
 For the agent that takes this robot over. Written at the end of three days on the robot (2026-10-06 to
 2026-10-08) by the agent that did the work. Everything here was read from the repo or the robot unless
 it says otherwise. `AGENTS.md` at the root has the rules and the traps; this page is the state.

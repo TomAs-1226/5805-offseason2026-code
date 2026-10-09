@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ctre.phoenix6.hardware.CANrange;
 import frc.robot.aiming.NumbersAiming;
 import frc.robot.managers.RobotManagerState;
 import java.util.EnumSet;
@@ -92,7 +93,7 @@ class ShootButtonSimTest {
 
   @Test
   void theRobotShootsAndShuttlesOnlyWhileTheirButtonsAreDown() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
@@ -100,6 +101,12 @@ class ShootButtonSimTest {
     Thread.sleep(100);
 
     Numbers robot = new Numbers();
+    // Model a healthy loaded hopper explicitly. A zero/absent CANrange is not "full".
+    // This handle addresses the same simulated device Numbers reads, without a second CAN claim.
+    CANrange range = new CANrange(Constants.Mechanisms.HOPPER_CANRANGE,
+        Constants.phoenixBus(Constants.SENSOR_BUS));
+    range.getSimState().setSupplyVoltage(12.0);
+    range.getSimState().setDistance(0.05);
     // Blue, in the blue alliance zone 2.5 m west of the hub: the shoot button scores here.
     Pose2d inZone = new Pose2d(NumbersAiming.BLUE_HUB[0] - 2.5, NumbersAiming.BLUE_HUB[1],
         Rotation2d.fromDegrees(180));
@@ -187,10 +194,10 @@ class ShootButtonSimTest {
     // ---- The unjam, B (the back-right paddle): a tap. It runs about a second with the button up,
     // and stops by itself.
     double tapped = org.wpilib.system.Timer.getTimestamp();
-    driver.setEastFaceButton(true);
+    driver.setFaceRightButton(true);
     driver.notifyNewData();
     settle(robot);
-    driver.setEastFaceButton(false);
+    driver.setFaceRightButton(false);
     driver.notifyNewData();
     runIn(robot, EnumSet.of(RobotManagerState.UNJAM), 3, "B tapped and let go");
     while (robot.robotManager.getState() == RobotManagerState.UNJAM) {
@@ -252,10 +259,10 @@ class ShootButtonSimTest {
     settle(robot);
     pull(driver, false, 0.0);
     settle(robot);
-    driver.setSouthFaceButton(true);
+    driver.setFaceDownButton(true);
     driver.notifyNewData();
     settle(robot);
-    driver.setSouthFaceButton(false);
+    driver.setFaceDownButton(false);
     driver.notifyNewData();
     settle(robot);
     assertTrue(flag("Numbers/DefendMode"), "A turns defend mode on");
@@ -268,10 +275,10 @@ class ShootButtonSimTest {
     pull(driver, true, 0.0);
     pull(driver, false, 0.0);
     settle(robot);
-    driver.setSouthFaceButton(true);
+    driver.setFaceDownButton(true);
     driver.notifyNewData();
     settle(robot);
-    driver.setSouthFaceButton(false);
+    driver.setFaceDownButton(false);
     driver.notifyNewData();
     settle(robot);
     assertFalse(flag("Numbers/DefendMode"), "A again turns it off");

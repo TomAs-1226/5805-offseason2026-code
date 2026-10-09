@@ -2,7 +2,7 @@ package frc.robot.field;
 
 import frc.lib.catalyst.util.AllianceFlipUtil;
 import java.util.List;
-import org.wpilib.math.geometry.Rectangle2d;
+import org.wpilib.math.shape.Rectangle2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.util.Units;
 

@@ -5,11 +5,12 @@ import frc.lib.catalyst.util.InterpolatingTable;
 /**
  * Tuning constants and lookup tables for the {@link Shooter}.
  *
- * <p>Every numeric value here is ported VERBATIM from team581's {@code
+ * <p>The initial lookup tables and control settings came from team581's {@code
  * frc.robot.shooter.ShooterConfig} (comp-bot, 2026). Where 581 exposed a value through a live NT
- * tuning surface ({@code DogLog.tunable(...)} or {@code TunableInterpolatingDoubleTreeMap}), this
- * port ships the tuned value as a plain {@code static final} constant / Catalyst {@link
- * InterpolatingTable}. The 5805 port ships the numbers, not the tuning plumbing.
+ * tuning surface ({@code DogLog.tunable(...)} or {@code TunableInterpolatingDoubleTreeMap}), the initial
+ * port kept baseline values as {@code static final} constants / Catalyst {@link
+ * InterpolatingTable}. Numbers adds bounded, file-backed RPM trim, hood offset and gain settings;
+ * the shop-derived defaults and measured tables below remain the starting values.
  *
  * <p>UNITS: every RPM table and every {@code *_RPM} constant is in ROTATIONS PER MINUTE, exactly as
  * 581 authored them. The {@link Shooter} actuator API is in RPS, so the manager that reads these
@@ -35,9 +36,10 @@ public final class ShooterConfig {
   // Torque-current FOC units (NOT voltage): kP is amps per rps of error, kS is
   // amps, kV is amps per rps. In 581 the three OTHER motors carry kP=0/kV=0
   // because they are Phoenix Followers and their gains are inert; in this port
-  // there is exactly one closed loop (the CAN 26 leader), so only these gains
+  // there is exactly one closed loop (the CAN 33 leader), so only these gains
   // exist at all.
-  // 581's kP is 14. On this robot's drum (0.0039 kg m^2, a third of the torque of four Krakens per
+  // 581's kP is 14. Before the October 8 belt flywheel, this robot's drum (0.0039 kg m^2) was a third
+  // of the torque of four Krakens per
   // amp away from a 23 ms loop) that hunted between 18 and 38 rps at a 29.5 rps goal, every sample,
   // with the shot gate opening and closing with it (recording of 2026-10-07). 3 is a 100 ms loop.
   public static final double KP = 3.0;
@@ -143,26 +145,46 @@ public final class ShooterConfig {
   //   spin: each ball takes roughly a tenth of it, 5 to 6 percent of the speed, and four abreast a
   //   fifth - unless the motors put it back first, which is what FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD
   //   is for. A volley that falls short on its later balls wants more feedforward, not more RPM.
-  public static final double FLYWHEEL_INERTIA_KG_M2 = 0.0039;
+  public static final double DRUM_ROLLER_INERTIA_KG_M2 = 0.0039;
+  // Thomas's added 4 in x 0.5 in, 0.98 lb 316 stainless flywheel, October 8:
+  // specified inertia 2.7 lb*in^2 = 0.0007901270642588401 kg*m^2. The steel wheel spins
+  // THREE TIMES FASTER than the drum, so its inertia reflected to the drum is J * 3^2.
+  // This is an extra inertia shaft; the drum/motor speed conversion remains 1:1.
+  public static final double ADDED_STEEL_FLYWHEEL_INERTIA_KG_M2 = 0.0007901270642588401;
+  public static final double STEEL_FLYWHEEL_TO_DRUM_SPEED_RATIO = 3.0;
+  public static final double FLYWHEEL_INERTIA_KG_M2 = DRUM_ROLLER_INERTIA_KG_M2
+      + ADDED_STEEL_FLYWHEEL_INERTIA_KG_M2
+          * STEEL_FLYWHEEL_TO_DRUM_SPEED_RATIO * STEEL_FLYWHEEL_TO_DRUM_SPEED_RATIO;
 
   public static final double REFERENCE_FLYWHEEL_DIAMETER_IN = 4.0;
   public static final double FLYWHEEL_DIAMETER_IN = 4.0;
 
+  public static final String RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/RpmTrim";
+  public static final String HOOD_OFFSET_KEY = "/Catalyst/Numbers/Shooter/HoodOffsetDeg";
   private static final org.wpilib.networktables.NetworkTableEntry RPM_TRIM =
-      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shooter/RpmTrim");
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry HOOD_OFFSET =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(HOOD_OFFSET_KEY);
 
   static {
     RPM_TRIM.setDefaultDouble(1.0);
+    HOOD_OFFSET.setDefaultDouble(0.0);
   }
 
   /**
    * The last few percent, by hand: every scoring and feeding RPM is multiplied by this, live on
    * {@code /Catalyst/Numbers/Shooter/RpmTrim}. Shots landing short want it above 1. Held to 0.7 to 1.4
-   * so a slip of the finger is not a 9000 RPM flywheel. Put the number that works into the diameter
-   * above or the tables below; this resets to 1 when the robot code restarts.
+   * so a slip of the finger is not a 9000 RPM flywheel. Numbers saves this separately from calibration.
    */
   public static double rpmTrim() {
-    return Math.clamp(RPM_TRIM.getDouble(1.0), 0.7, 1.4);
+    double value = RPM_TRIM.getDouble(1.0);
+    return Double.isFinite(value) ? Math.clamp(value, 0.7, 1.4) : 1.0;
+  }
+
+  /** Applied to shot table angles only; hood idle/homing and physical limits remain unchanged. */
+  public static double hoodOffsetDeg() {
+    double value = HOOD_OFFSET.getDouble(0.0);
+    return Double.isFinite(value) ? Math.clamp(value, -5.0, 5.0) : 0.0;
   }
 
   /** What a table's RPM becomes on this robot: the roller's size, then the hand trim. */

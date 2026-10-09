@@ -13,8 +13,8 @@ import java.util.List;
  * setting is deliberately not declared: {@code Driver/Curve} is a string (LINEAR, QUADRATIC, CUBIC,
  * EXPO), and the Console only draws sliders and switches.
  *
- * <p>Not here on purpose: the mechanisms' gains and voltages. Those are 581's and stay in code until
- * someone tunes one deliberately (Catalyst's TunableNumber is switched off at boot, see Numbers).
+ * <p>Shot/intake settings have an explicit file-backed allowlist. Shooter gains apply only disabled;
+ * raw motor voltages and setup requests are never saved or offered as shot tuning.
  */
 final class NumbersTunables {
   private NumbersTunables() {}
@@ -102,6 +102,10 @@ final class NumbersTunables {
   /** 581's shot steadiness threshold: no shot while the averaged acceleration is above it, m/s². */
   static final String STEADY_THRESHOLD = "/Catalyst/Numbers/Shot/SteadyThresholdMps2";
 
+  static final String SWEEP_SECONDS = "/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke";
+  static final String SWEEP_INCHES = "/Catalyst/Numbers/Hopper/ShuffleInInches";
+  static final String FUEL_ABOARD = "/Catalyst/Numbers/Hopper/FuelAboardBelowMeters";
+
   /** The tunable manifest's entries, in the order the Console lists them. */
   static List<Tunable> all() {
     List<Tunable> t = new ArrayList<>();
@@ -136,6 +140,22 @@ final class NumbersTunables {
     t.add(Tunable.number(AIM_MAX_RATE, "Turn-rate limit (rad/s)", aim, 0.5, 10.0, 0.25, null));
     // 2 mm steps, so the CAD's 0.286 m is a stop on the slider.
     t.add(Tunable.number(AIM_EXIT_BEHIND, "Ball exit behind the centre (m)", aim, 0.0, 0.5, 0.002, null));
+
+    String shot = "Shot tuning (saved on disable)";
+    t.add(Tunable.number(frc.robot.shooter.ShooterConfig.RPM_TRIM_KEY, "Shot RPM multiplier", shot,
+        0.7, 1.4, 0.01, null));
+    t.add(Tunable.number(frc.robot.shooter.ShooterConfig.HOOD_OFFSET_KEY, "Shot hood offset", shot,
+        -5.0, 5.0, 0.1, "deg"));
+    t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KP_KEY, "Flywheel kP (applies disabled)", shot,
+        0.0, 14.0, 0.25, "A/rps"));
+    t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KS_KEY, "Flywheel kS (applies disabled)", shot,
+        0.0, 40.0, 0.1, "A"));
+    t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KV_KEY, "Flywheel kV (applies disabled)", shot,
+        0.0, 1.0, 0.01, "A/rps"));
+    String hopper = "Intake and hopper (saved on disable)";
+    t.add(Tunable.number(SWEEP_SECONDS, "Single inward sweep duration", hopper, 0.0, 3.0, 0.1, "s"));
+    t.add(Tunable.number(SWEEP_INCHES, "Fuel-safe inward endpoint", hopper, 7.5, 11.8, 0.1, "in"));
+    t.add(Tunable.number(FUEL_ABOARD, "Fuel aboard below range", hopper, 0.0, 0.8, 0.01, "m"));
     return t;
   }
 

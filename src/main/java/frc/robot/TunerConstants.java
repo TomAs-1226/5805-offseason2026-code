@@ -164,11 +164,11 @@ public class TunerConstants {
   private static final double kSteerGearRatio = 12.1;
 
   /**
-   * A 4 in wheel - the CAD's tread measures 0.0508 m too - until the Wheel radius calibration mode
-   * says what the worn tread really rolls.
+   * Thomas confirmed a 1.98 in radius for today's rubber test wheels (2026-10-08).
+   * Recheck the rolling radius when the competition WCP tread wheels are fitted.
    */
   public static final Distance kWheelRadius =
-      Inches.of(1.97); // nominal 2.0; 1.97 on Numbers, given by the team 2026-10-06
+      Inches.of(1.98); // rubber test wheels, confirmed by Thomas 2026-10-08
 
   // Theoretical free speed (m/s) at 12 V applied output, from the X60's FOC free speed through the
   // drive ratio to the wheel - so it follows the two placeholders it is made from.
@@ -196,7 +196,7 @@ public class TunerConstants {
 
   public static final SwerveDrivetrainConstants DrivetrainConstants =
       new SwerveDrivetrainConstants()
-          .withCANBusName(kCANBus.getName())
+          .withNetwork(kCANBus)
           .withPigeon2Id(Constants.Drivetrain.PIGEON)
           .withPigeon2Configs(pigeonConfigs);
 

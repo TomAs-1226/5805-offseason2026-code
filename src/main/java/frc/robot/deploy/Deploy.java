@@ -45,10 +45,11 @@ import org.wpilib.system.Timer;
  *       whatever the zero and the limits say, this is what a wrong one looks like.
  * </ul>
  *
- * <p><b>Lengths are 581's inches, and nominal.</b> {@value #MIN_LENGTH_INCHES} is stowed and {@value
+ * <p><b>Lengths are 581's inches, and nominal.</b> {@value #MIN_LENGTH_INCHES} is the inner reference and {@value
  * #MAX_LENGTH_INCHES} is fully out, because the hopper's sequences are written in those numbers. What
  * the two mean on this robot is wherever the hand travel put them; a length between them is the same
- * share of the way.
+ * share of the way. Normal powered retraction stops at {@value #STOW_LENGTH_INCHES}; the original
+ * inner reference remains exclusively for encoder zero and travel measurement.
  *
  * <p>Two {@link TalonFX} motors are coupled to the same carriage but mounted opposed, so they run
  * through a Phoenix&nbsp;6 {@link DifferentialMechanism}: the average axis carries the length, the
@@ -63,10 +64,11 @@ public class Deploy {
   /** Fully extended (intake) length, inches. (581 DeployConfig.MAX_LENGTH) */
   public static final double MAX_LENGTH_INCHES = 11.8;
 
-  /** Stowed, and the floor of every command. (581 MIN_LENGTH, and DeployState.STOW since 84074ccc) */
+  /** Original inner reference; retained for encoder zero and measured-travel scaling. */
   public static final double MIN_LENGTH_INCHES = 5.0;
 
-  private static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES;
+  /** October 8: normal retraction stays 2.5 nominal inches out, flush with the bumpers. */
+  public static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES + 2.5;
 
   /** How far inside each physical end the commanded range stops, inches. */
   static final double END_MARGIN_INCHES = 0.15;
@@ -289,7 +291,7 @@ public class Deploy {
         new DifferentialMechanism<>(
             TalonFX::new,
             new DifferentialMotorConstants<TalonFXConfiguration>()
-                .withCANBusName(Constants.phoenixBus(Constants.EXTENDER_BUS).getName())
+                .withNetwork(Constants.phoenixBus(Constants.EXTENDER_BUS))
                 .withLeaderId(Constants.Mechanisms.DEPLOY_LEADER)
                 .withFollowerId(Constants.Mechanisms.DEPLOY_FOLLOWER)
                 .withAlignment(MotorAlignmentValue.Opposed)
@@ -302,7 +304,7 @@ public class Deploy {
         new DifferentialLinearMechanism(
             differentialMechanism,
             DifferentialLinearMechanism.Config.builder()
-                .range(MIN_LENGTH_INCHES, MAX_LENGTH_INCHES)
+                .range(STOW_LENGTH_INCHES, MAX_LENGTH_INCHES)
                 .tolerance(POSITION_TOLERANCE_INCHES)
                 .differenceHold(0.0)
                 .torqueCurrent(PRO_LICENSED)
@@ -381,7 +383,7 @@ public class Deploy {
   /** The motor controllers' limits, and a clean slate for the stall cut-out. */
   private void armLimits() {
     mechanism.setSoftLimits(
-        MIN_LENGTH_INCHES - SOFT_LIMIT_SLACK_INCHES, MAX_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
+        STOW_LENGTH_INCHES, MAX_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
     stallLimitInches = MAX_LENGTH_INCHES;
     stall.reset();
     retry.reset();
@@ -519,7 +521,7 @@ public class Deploy {
 
   /**
    * Command an extension length in inches with plain position control. The value is clamped to
-   * {@code [MIN_LENGTH_INCHES, MAX_LENGTH_INCHES]} - and to where it last stalled extending - and
+   * {@code [STOW_LENGTH_INCHES, MAX_LENGTH_INCHES]} - and to where it last stalled extending - and
    * the request is <b>refused</b> (no-op) until there is a zero.
    */
   public void setLengthInches(double inches) {
@@ -584,7 +586,7 @@ public class Deploy {
    * unhomed or idling — nothing downstream can wait on the deploy and think it arrived.
    */
   public boolean atGoal() {
-    return mechanism.isHomed() && !idling && mechanism.atLength(goalInches);
+    return mechanism.isHomed() && !idling && !holdingBelowStow() && mechanism.atLength(goalInches);
   }
 
   /**
@@ -736,7 +738,7 @@ public class Deploy {
     if (!mechanism.isHomed()) {
       return;
     }
-    if (idling) {
+    if (idling || holdingBelowStow()) {
       mechanism.neutral();
       return;
     }
@@ -745,5 +747,10 @@ public class Deploy {
       case MOTION_MAGIC -> mechanism.setMotionMagicPosition(goalInches);
       case DESYNC_FIX -> mechanism.fixDifferentialDesync(goalInches);
     }
+  }
+
+  /** A stall on the way out from the physical zero must not be clamped into continued pushing. */
+  private boolean holdingBelowStow() {
+    return stallLimitInches < STOW_LENGTH_INCHES && retry.holding(Timer.getTimestamp());
   }
 }

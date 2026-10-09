@@ -242,17 +242,6 @@ public final class Constants {
     public static final int PDH_ID = placeholder("Power.PDH_ID", 1);
   }
 
-  /**
-   * Systemcore SmartIO ports. Systemcore has six, 0 to 5, where the roboRIO had DIO 0 to 9: 581's
-   * tower sensor on DIO 9 does not exist here, and asking for it is an out-of-range error at boot
-   * on the robot (the simulator allows 31 channels, so it never showed).
-   */
-  public static final class SmartIo {
-    private SmartIo() {}
-
-    public static final int TOWER_SENSOR = placeholder("SmartIo.TOWER_SENSOR", 0);
-  }
-
   /** Driver Station USB ports. 581 drives with two pads. */
   public static final class Controllers {
     private Controllers() {}
@@ -354,8 +343,8 @@ public final class Constants {
     /** Overall height at rest, hood retracted: the top of the CAD's bounding box. */
     public static final double HEIGHT_M = 0.555;
 
-    /** PLACEHOLDER: as it competes - battery and bumpers on the scale with it. */
-    public static final double MASS_KG = placeholder("Chassis.MASS_KG", 60.0);
+    /** Measured 2026-10-08: 139.8 lb with battery and bumpers on the scale. */
+    public static final double MASS_KG = 139.8 * 0.45359237;
     /** PLACEHOLDER: a shooter robot carries its weight higher than a bare drivebase. */
     public static final double CENTER_OF_MASS_HEIGHT_M = placeholder("Chassis.CENTER_OF_MASS_HEIGHT_M", 0.25);
     /** Uniform-box estimate: m/12 (l^2 + w^2). Refine from a swing test if it ever matters. */
@@ -415,6 +404,8 @@ public final class Constants {
      */
     public record Camera(String name, String address, Transform3d mount) {}
 
+    // Thomas confirmed matching rear-camera geometry with 581 on 2026-10-08. Use this transform
+    // as the initial configuration; the placeholder records that its pose has not been checked here.
     public static final Camera SHOOTER = placeholder("Vision.SHOOTER",
         new Camera("limelight-shooter", "10.58.5.11", from581(-12.6378, -0.0002, 16.156, 20.0, 180.0, 0.0)));
     public static final Camera LEFT = placeholder("Vision.LEFT",
@@ -584,7 +575,7 @@ public final class Constants {
    */
   private static void loadAll() {
     Object[] touch = {
-      Drivetrain.PIGEON, Mechanisms.HOOD, Power.PDH_ID, SmartIo.TOWER_SENSOR, Chassis.MASS_KG,
+      Drivetrain.PIGEON, Mechanisms.HOOD, Power.PDH_ID, Chassis.MASS_KG,
       Vision.SHOOTER, TunerConstants.FrontLeft
     };
     if (touch.length == 0) {

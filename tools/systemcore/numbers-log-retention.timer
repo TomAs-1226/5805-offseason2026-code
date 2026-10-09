@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly Numbers log cleanup
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1h
+AccuracySec=1min
+Unit=numbers-log-retention.service
+
+[Install]
+WantedBy=timers.target

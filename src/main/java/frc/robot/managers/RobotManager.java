@@ -65,7 +65,7 @@ public class RobotManager {
   // Replicates 581 shooter.atGoalDebounced(): a falling-edge debounce over the RPM-tolerance check,
   // sized (1/15 s) so a passing ball's momentary RPM dip doesn't read as "not at goal".
   private final Debouncer shooterAtSpeedDebouncer =
-      new Debouncer(ShooterConfig.AT_GOAL_DEBOUNCE_SECONDS, DebounceType.kFalling);
+      new Debouncer(ShooterConfig.AT_GOAL_DEBOUNCE_SECONDS, DebounceType.FALLING);
 
   private RobotManagerState state = RobotManagerState.IDLE;
   private double lastTransitionTimestamp = Timer.getTimestamp();
@@ -130,6 +130,10 @@ public class RobotManager {
    */
   public void periodic() {
     collectInputs();
+    // A disabled mode ends a shot even when its button was held when the mode stopped.
+    if (!RobotState.isEnabled()) {
+      idleRequest();
+    }
     // Before the state machine: a request nobody holds any more never reaches whileInState.
     endUnheldRequest();
     setStateFromRequest(getNextState(state));
@@ -357,7 +361,7 @@ public class RobotManager {
       case PREPARE_SCORE -> {
         commandShooter(scoreRpm());
         smartHoodPrepareScore();
-        hopperManager.idleRequest(); // PREPARE spins mechanisms but feeds NO fuel.
+        hopperManager.prepareScoreRequest(nearShotSpeed(shooter.getVelocityRps() * 60.0, commandedRpm));
       }
       case SCORE -> {
         commandShooter(scoreRpm());
@@ -390,7 +394,7 @@ public class RobotManager {
         } else {
           hood.setAngleDeg(hoodDeg());
         }
-        hopperManager.idleRequest(); // 581 leaves the hopper untouched here; idled for safety (prepare feeds no fuel).
+        hopperManager.prepareScoreRequest(nearShotSpeed(shooter.getVelocityRps() * 60.0, commandedRpm));
       }
       case FALLBACK_SCORE -> {
         commandShooter(scoreRpm());
@@ -422,7 +426,7 @@ public class RobotManager {
       case PREPARE_FORCE_SCORE -> {
         commandShooter(scoreRpm());
         hood.setAngleDeg(hoodDeg());
-        // No hopper feed until the FORCE_SCORE transition (581).
+        hopperManager.prepareScoreRequest(nearShotSpeed(shooter.getVelocityRps() * 60.0, commandedRpm));
       }
       case UNJAM -> {
         // 581 has no whileInState for UNJAM; the hopper unjam was latched in afterTransition.
@@ -434,6 +438,12 @@ public class RobotManager {
   // ==========================================================================================
   // Shoot gate + warmup condition
   // ==========================================================================================
+
+  /** Close to shot speed, independently of the tighter gate that permits feeding. */
+  static boolean nearShotSpeed(double measuredRpm, double targetRpm) {
+    return Double.isFinite(measuredRpm) && Double.isFinite(targetRpm) && targetRpm > 0.0
+        && measuredRpm >= 0.95 * targetRpm && measuredRpm <= 1.05 * targetRpm;
+  }
 
   /**
    * The 9-term shoot gate (PREPARE_SCORE -> SCORE). Four terms are real and portable now: shooter at
@@ -869,6 +879,7 @@ public class RobotManager {
 
   /** Drops the robot to IDLE. Also the teleop-init default. */
   public void idleRequest() {
+    hopperManager.resetScoreCompaction();
     setStateFromRequest(RobotManagerState.IDLE);
   }
 
@@ -1169,12 +1180,14 @@ public class RobotManager {
    * distance, the unjam at its literal 3 m.
    */
   private double hoodDeg() {
-    return switch (state) {
+    double tableAngle = switch (state) {
       case PREPARE_FEED, FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(feedingDistanceMeters);
       case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(PRESET_FEED_DISTANCE);
       case UNJAM -> HoodConfig.DISTANCE_TO_SCORE_DEG.get(UNJAM_SHOT_DISTANCE_METERS);
       default -> HoodConfig.DISTANCE_TO_SCORE_DEG.get(scoringDistanceMeters);
     };
+    // Hood.setAngleDeg retains the measured travel clamp. Idle and homing never use this offset.
+    return tableAngle + ShooterConfig.hoodOffsetDeg();
   }
 
   /** Should be called from {@code Robot.teleopInit()} — the robot always drops to IDLE on teleop start (581). */

@@ -36,6 +36,7 @@ class NumbersTunablesTest {
     d.put(NumbersTunables.AIM_KP, NumbersTunables.AIM_KP_DEFAULT);
     d.put(NumbersTunables.AIM_MAX_RATE, NumbersTunables.AIM_MAX_RATE_DEFAULT);
     d.put(NumbersTunables.AIM_EXIT_BEHIND, frc.robot.aiming.ShotAim.EXIT_BEHIND_M);
+    NumbersTuning.SETTINGS.forEach(setting -> d.put(setting.key(), setting.fallback()));
     return d;
   }
 

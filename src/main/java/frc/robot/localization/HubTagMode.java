@@ -45,7 +45,7 @@ public final class HubTagMode {
 
   private final List<DoubleArrayPublisher> filters = new ArrayList<>();
   private final List<DoubleArraySubscriber> raw = new ArrayList<>();
-  private final Debouncer seeingHubTag = new Debouncer(0.1, DebounceType.kBoth);
+  private final Debouncer seeingHubTag = new Debouncer(0.1, DebounceType.BOTH);
   private Mode mode = Mode.ALL_TAGS;
   private double[] written;
 

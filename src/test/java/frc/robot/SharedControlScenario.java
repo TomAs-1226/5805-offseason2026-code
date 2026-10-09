@@ -73,7 +73,7 @@ final class SharedControlScenario {
 
   static void run(AllianceStationID station) throws Exception {
     boolean red = station == AllianceStationID.RED_1;
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setAllianceStationId(station);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);

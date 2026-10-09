@@ -33,7 +33,7 @@ class NumbersLocalizationSimTest {
 
   @Test
   void lostLocalizationTakesTheFallbackAndTheOperatorCanTakeTheDrive() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
@@ -81,7 +81,7 @@ class NumbersLocalizationSimTest {
 
     // An auto started blind puts the pose at the routine's start; one started with a healthy pose
     // keeps vision's, which catches a robot set down off its mark.
-    Pose2d elsewhere = new Pose2d(1.0, 1.0, Rotation2d.kZero);
+    Pose2d elsewhere = new Pose2d(1.0, 1.0, Rotation2d.ZERO);
     robot.drive.resetPose(elsewhere);
     useTags.setBoolean(false);
     run(robot, 3);

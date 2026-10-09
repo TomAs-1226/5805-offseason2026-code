@@ -2,15 +2,29 @@
 
 Team 5805's offseason clone of [Team 581's 2026 comp-bot](https://github.com/team581/frc-2026),
 "Numbers", on Systemcore and [FrcCatalyst](https://github.com/TomAs-1226/FrcCatalyst) 2.x. This is the
-`systemcore` branch: WPILib 2027 alpha-6, Systemcore image 13, FrcCatalyst 2.0.0-rc.4-a6 (mavenLocal),
-Phoenix 26.50.0-alpha-1. Its template is Catalyst X1, the one Catalyst 2.x robot proven on this stack.
+`codex/socal-alpha7` preparation branch: WPILib 2027 alpha-7, Phoenix 26.70.0-alpha-2,
+and the local `../FrcCatalyst-alpha7` source build. PathPlanner is 2027.0.0-alpha-4.1 and
+LimelightLib is 2.0.0-beta9-alpha7. Systemcore image 15 and the matching Phoenix device firmware
+must be checked on the robot before deploying this branch.
 
 ## Status
 
 **On the robot since 2026-10-06; first competition about 2026-10-09.** The drivetrain, the intake
 extension, the hood, the flywheel, the conveyor and the feeder run on the robot with the robot's own CAN
-ids. The intake rollers are not wired and the shooter camera is not set up, so shooting on the move and
-the autos' moving shot have run in the simulator only.
+ids. Intake rollers were unavailable during the recorded shop checks; direction and loaded operation
+still need verification. The rear shooter Limelight is configured with the full 3D field map;
+tag-10 recordings show trusted poses during slow moving scoring, and Thomas reports a successful
+moving-shot test. Full competition geometry, shot accuracy and physical autos remain unverified.
+Numbers uses CANrange 42 for hopper occupancy; it has no
+SmartIO tower beam sensor and cannot derive an accurate individual shot count from occupancy.
+
+The latest offline intake changes are not deployed: normal stow and agitation use a 7.5-inch
+minimum (2.5 inches beyond the original fully-in reference), and scoring agitation begins near
+95% of requested flywheel speed with a 2.4-second stroke. The saved robot value is still 2.7 seconds;
+update it while disabled at the next deployment. Verify the bumper-flush endpoint physically.
+After a full power cycle, zero-count intake controllers still assume the original fully-in reference,
+not the bumper-flush position. Confirm the actual starting position before enabling intake motion;
+do not mark the bumper-flush position as the old fully-in zero.
 
 - **[docs/HANDOFF.md](docs/HANDOFF.md)** - where the robot stands: what is measured, what has never run
   on hardware, what is still to be decided.
@@ -25,8 +39,8 @@ blocks, measure the wheel radius and the slip current, bring the mechanisms up o
 `/Catalyst/Numbers/Placeholders` lists what is still unmeasured, and `/Catalyst/Numbers/DriveGuard`
 says why the drivetrain is being held still.
 
-Tuner X cannot generate swerve constants for Phoenix 26.50.0-alpha-1, so `TunerConstants.java` is
-written by hand and the robot measures its own wheel zeros, ratios and wheel radius.
+`TunerConstants.java` is written by hand for this Systemcore port. The robot measures its own
+wheel zeros, ratios and wheel radius.
 
 ## Op modes
 
@@ -40,11 +54,18 @@ written by hand and the robot measures its own wheel zeros, ratios and wheel rad
 
 ## Build
 
+This branch builds Catalyst from source; the `rc.1` dependency coordinate is not a published
+release of these changes. Clone [FrcCatalyst](https://github.com/TomAs-1226/FrcCatalyst) beside
+this checkout as `FrcCatalyst-alpha7`, using branch `upgrade/alpha-7` at reviewed commit
+`8fb7d6306b97f70b87255f1094e00047cff72064`. `settings.gradle` substitutes that sibling build.
+Install WPILib 2027 alpha-7 and use Java 25 through devtools; a standalone Numbers clone without
+the sibling library will not build.
+
 ```sh
 devtools gradle -- build          # compile + test (Java 25, picked per branch by devtools)
 devtools gradle -- simulateJava   # run in the simulator
 python tools/deploy.py            # deploy, then check the robot runs this commit
-python tools/preflight.py         # go / no-go against the robot
+python tools/preflight.py         # read-only advisory report; never blocks startup or enable
 ```
 
 Tests run one JVM per class (`forkEvery = 1`): Commands v3's scheduler is a process-wide singleton, and

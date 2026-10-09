@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from ds_topics import driver_station_value, valid_control_word
 
 try:
     import ntcore
@@ -35,7 +36,7 @@ def connect(address, name, timeout):
     inst = ntcore.NetworkTableInstance.create()
     inst.startClient4(name)
     inst.setServer(address, ntcore.NetworkTableInstance.kDefaultPort4)
-    keep = ntcore.MultiSubscriber(inst, ["/FMSInfo/", "/Catalyst/Numbers/Build/"], ntcore.PubSubOptions(sendAll=True))
+    keep = ntcore.MultiSubscriber(inst, ["/DriverStation/", "/FMSInfo/", "/Catalyst/Numbers/Build/"], ntcore.PubSubOptions(sendAll=True))
     end = time.time() + timeout
     while time.time() < end and not inst.isConnected():
         time.sleep(0.1)
@@ -47,6 +48,17 @@ def read(inst, key):
     return v.value() if v.isValid() else None
 
 
+def require_disabled(raw):
+    """Fail closed if the published HAL control word cannot prove disabled state."""
+    if not valid_control_word(raw):
+        raise ValueError("cannot verify disabled state: missing or invalid DriverStation/ControlWord")
+    word = int.from_bytes(raw, "little")
+    if (word >> 58) & 1:
+        raise ValueError("the robot is ENABLED: disable it, then deploy")
+    if (word >> 59) & 1:
+        raise ValueError("the robot is e-stopped: resolve the stop before deploying")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--robot", default="10.58.5.2")
@@ -56,13 +68,11 @@ def main():
     if not inst.isConnected():
         sys.exit(f"no robot at {args.robot}: nothing to deploy to")
     time.sleep(1.0)
-    raw = read(inst, "/FMSInfo/ControlWord")
-    if isinstance(raw, (bytes, bytearray)):
-        word = int.from_bytes(raw, "little")
-        if (word >> 58) & 1:
-            sys.exit("the robot is ENABLED: disable it, then deploy")
-        if (word >> 59) & 1:
-            print("the robot is e-stopped; the deploy restarts the program, which clears it")
+    raw = driver_station_value(lambda key: read(inst, key), "ControlWord")
+    try:
+        require_disabled(raw)
+    except ValueError as exc:
+        sys.exit(str(exc))
     before = read(inst, "/Catalyst/Numbers/Build/Commit")
     inst.stopClient()
     del keep

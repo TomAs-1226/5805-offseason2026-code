@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class ShooterSpinSimTest {
   @Test
   void flywheelSpinsUpInSimulation() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setEnabled(true);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.notifyNewData();

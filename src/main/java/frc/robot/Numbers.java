@@ -92,7 +92,7 @@ import org.wpilib.command3.button.CommandGamepad;
 import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.framework.RobotBase;
-import org.wpilib.hardware.discrete.DigitalInput;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.power.PowerDistribution;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Translation2d;
@@ -158,7 +158,7 @@ public final class Numbers {
    */
   private static final double FUEL_ABOARD_BELOW_METERS = 0.55;
 
-  /** Live on {@code /Catalyst/Numbers/Hopper/FuelAboardBelowMeters}; back at the value above on a restart. */
+  /** Live on {@code /Catalyst/Numbers/Hopper/FuelAboardBelowMeters}; saved on disable by NumbersTuning. */
   private final org.wpilib.networktables.NetworkTableEntry fuelAboardBelowMeters =
       org.wpilib.networktables.NetworkTableInstance.getDefault()
           .getEntry("/Catalyst/Numbers/Hopper/FuelAboardBelowMeters");
@@ -180,11 +180,9 @@ public final class Numbers {
   /** Null unless Constants.Power.PDH_PRESENT. */
   public final PowerDistribution pdh;
   public final VisionSubsystem vision;
-  // Sensors stay here so the managers depend on BooleanSuppliers, not devices. Both are in the
-  // wiring plan (Constants): the CANrange on the mechanism bus with everything else it serves, the
-  // tower sensor on a Systemcore SmartIO port - 581's DIO 9 does not exist on Systemcore.
+  // The CANrange stays here so managers depend on validated BooleanSuppliers, not a device.
+  // Numbers uses CANrange42 for bulk occupancy; it has no separate SmartIO tower sensor.
   private final CANrange hopperCanRange;
-  private final DigitalInput towerSensor;
 
   // ------------------------------------------------------------------ brains
   public final HubActivity hubActivity;
@@ -317,10 +315,12 @@ public final class Numbers {
   private final Map<Rumble, BooleanEntry> rumbleOn = rumbleSwitches();
   /** The pad's rumble, through Catalyst's RumbleEvents and the live strength. There is no second pad. */
   private final RumbleEvents rumble = new RumbleEvents(
-      new ScaledRumble(Constants.Controllers.DRIVER, this::buzzStrength), null);
+      org.wpilib.driverstation.DriverStation.getGenericHID(Constants.Controllers.DRIVER), null,
+      this::buzzStrength);
 
   // ------------------------------------------------------------------ state
   private boolean hasArmedHoming = false;
+  private final NumbersTuning tuning;
   /** Set by a bring-up mode: the managers skip their loop and every mechanism is left neutral. */
   private volatile boolean managersPaused = false;
 
@@ -372,6 +372,8 @@ public final class Numbers {
     decelLimit.set(DriverPreset.NEUTRAL.decelMpsSq);
     holdKp.set(DriverPreset.NEUTRAL.holdKp);
 
+    tuning = NumbersTuning.forRobot(); // Load shot/intake settings before constructing mechanisms.
+
     // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
     // Catalyst motor - adds itself to it (Console's Park view reads it).
     if (Constants.Power.PDH_PRESENT) {
@@ -379,7 +381,7 @@ public final class Numbers {
           "PowerDistributionHub");
     }
     pdh = Constants.Power.PDH_PRESENT
-        ? new PowerDistribution(Constants.Power.PDH_BUS_INDEX, Constants.Power.PDH_ID,
+        ? new PowerDistribution(CANPort.valueOf("CAN_S" + Constants.Power.PDH_BUS_INDEX), Constants.Power.PDH_ID,
             PowerDistribution.ModuleType.REV)
         : null;
     publishIdentity();
@@ -418,7 +420,6 @@ public final class Numbers {
     DeviceRoster.registerMotor("DeployFollower", Constants.EXTENDER_BUS, Constants.Mechanisms.DEPLOY_FOLLOWER,
         deployMotors.getFollower()::isConnected);
     hopperCanRange = newHopperCanRange();
-    towerSensor = new DigitalInput(Constants.SmartIo.TOWER_SENSOR);
     hubActivity = new HubActivity();
 
     hopperManager =
@@ -427,22 +428,14 @@ public final class Numbers {
             intake,
             conveyor,
             feeder,
-            () ->
-                // A CANrange that is not answering reads 0 m, which is "full": on the robot without
-                // one (2026-10-06) the hopper was full from the moment it was switched on.
-                frc.robot.config.DSOptions.USE_CANRANGE.get()
-                    && hopperCanRange.isConnected()
-                    && hopperCanRange.getDistance().getValueAsDouble() < HOPPER_FULL_DISTANCE_METERS,
-            // 581's tower sensor reads FALSE when fuel is present (pull-up); de-polarised here so the
-            // managers speak in "fuel present" terms, gated by the DS toggle.
-            () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
+            () -> hopperRangeBelow(HOPPER_FULL_DISTANCE_METERS),
+            // Numbers replaces 581's beam sensor with CANrange bulk occupancy. This reports Fuel
+            // remaining in the hopper, never proof of an individual ball at the shooter.
+            this::fuelAboard);
     // A sensor that is not answering reads 0 m; that is no Fuel, and the stow goes all the way in as
     // it always did.
     fuelAboardBelowMeters.setDefaultDouble(FUEL_ABOARD_BELOW_METERS);
-    hopperManager.setFuelAboard(() -> frc.robot.config.DSOptions.USE_CANRANGE.get()
-        && hopperCanRange.isConnected()
-        && hopperCanRange.getDistance().getValueAsDouble()
-            < Math.clamp(fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8));
+    hopperManager.setFuelAboard(this::fuelAboard);
     // From the first loop, not from the Drive mode's start: an autonomous or a bring-up mode that
     // leaves the managers running would otherwise slide the intake out with no button down.
     hopperManager.setOperatorWantsStow(intakeRestsIn);
@@ -549,9 +542,9 @@ public final class Numbers {
     // tools/deploy.py compare it with the laptop's checkout, so nobody drives yesterday's code.
     CatalystLog.log("Numbers/Build/Commit", BuildInfo.COMMIT);
     CatalystLog.log("Numbers/Build/Dirty", BuildInfo.DIRTY);
-    // After the autos: the feeds mirror the auto chooser, which NumbersAutos made. "Auto Selector" is
-    // the key AutoSelector's no-argument constructor publishes under.
-    feeds = new ConsoleFeeds(drive, drivetrain, "Auto Selector");
+    // After the autos: alpha-7 AutoSelector publishes its chooser directly at /Auto Selector.
+    // ConsoleFeeds retains the other status feeds used by the desktop and tablet dashboards.
+    feeds = new ConsoleFeeds(drive, drivetrain, "Auto Selector", autos.selector());
     CatalystLog.log("Tunables/.manifest", NumbersTunables.manifest());
     CatalystLog.log("Controls/.manifest", NumbersControls.manifest());
 
@@ -570,6 +563,12 @@ public final class Numbers {
 
   /** Every loop, enabled or not, from Robot.robotPeriodic(). */
   void periodic() {
+    tuning.periodic(!RobotState.isEnabled(), Timer.getTimestamp());
+    shooter.updateTuning();
+    CatalystLog.log("Numbers/Tuning/SavePending", tuning.pending());
+    CatalystLog.log("Numbers/Tuning/SavedFile", tuning.hasSavedFile());
+    CatalystLog.log("Numbers/Tuning/Error", tuning.error());
+    CatalystLog.log("Numbers/Tuning/File", tuning.path());
     // record() is the loop period, and it is what publishes /Catalyst/Loop/Robot/ - begin() and end()
     // only time the work between them (Catalyst X1 brackets with those alone, and publishes nothing).
     loop.record();
@@ -1053,15 +1052,33 @@ public final class Numbers {
         NumbersTunables.AIM_MAX_RATE_DEFAULT);
   }
 
-  /** The shot counter, from the tower sensor, while RobotManager shoots. */
+  private boolean hopperRangeBelow(double thresholdMeters) {
+    var distance = hopperCanRange.getDistance();
+    double latency = distance.getTimestamp().getLatency();
+    boolean fresh = distance.getStatus().isOK() && Double.isFinite(latency)
+        && latency >= 0.0 && latency <= 0.25;
+    return HopperFuelSensor.belowThreshold(frc.robot.config.DSOptions.USE_CANRANGE.get(),
+        hopperCanRange.isConnected(), fresh, distance.getValueAsDouble(), thresholdMeters);
+  }
+
+  private boolean fuelAboard() {
+    return hopperRangeBelow(Math.clamp(
+        fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8));
+  }
+
+  /** CANrange can observe a hopper clearing, but cannot count individual balls in a stream. */
   private void countShots() {
     RobotManagerState state = robotManager.getState();
     boolean shooting = state == RobotManagerState.SCORE || state == RobotManagerState.FEED
         || state == RobotManagerState.FALLBACK_SCORE || state == RobotManagerState.FALLBACK_FEED
         || state == RobotManagerState.FORCE_SCORE;
-    boolean ballPresent = frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get();
-    shots.update(ballPresent, shooting);
-    CatalystLog.log("Numbers/Shots/ThisMatch", (double) shots.shots());
+    boolean sensorValid = hopperRangeBelow(Double.MAX_VALUE);
+    shots.update(sensorValid && fuelAboard(), sensorValid && shooting);
+    CatalystLog.log("Numbers/Hopper/ClearsThisMatch", (double) shots.shots());
+    CatalystLog.log("Numbers/Hopper/RangeValid", sensorValid);
+    CatalystLog.log("Numbers/Shots/ThisMatch", 0.0); // Retain the dashboard key without false precision.
+    CatalystLog.log("Numbers/Shots/Valid", false);
+    CatalystLog.log("Numbers/Shots/Source", "HopperBulkOccupancy");
   }
 
   /**
@@ -1256,13 +1273,13 @@ public final class Numbers {
    * at all, and what they read. Shoot and intake are on them.
    */
   private void publishPad() {
-    var hid = driver.getHID();
+    var hid = driver.getHID().getHID();
     int axes = hid.getAxesAvailable();
     boolean triggers = hid.isConnected() && (axes & 0b110000) == 0b110000;
     CatalystLog.log("Numbers/Driver/PadConnected", hid.isConnected());
     CatalystLog.log("Numbers/Driver/TriggersSeen", triggers);
-    CatalystLog.log("Numbers/Driver/LeftTrigger", triggers ? hid.getLeftTriggerAxis() : -1.0);
-    CatalystLog.log("Numbers/Driver/RightTrigger", triggers ? hid.getRightTriggerAxis() : -1.0);
+    CatalystLog.log("Numbers/Driver/LeftTrigger", triggers ? driver.getLeftTrigger() : -1.0);
+    CatalystLog.log("Numbers/Driver/RightTrigger", triggers ? driver.getRightTrigger() : -1.0);
   }
 
   /**
@@ -1406,7 +1423,7 @@ public final class Numbers {
     if (driving) {
       // X: X-brake while held. Teleop's one drive command is the drivetrain's default, so it is back
       // the moment this ends.
-      driver.westFace().whileTrue(drive.xBrake());
+        driver.faceLeft().whileTrue(drive.xBrake());
     }
     // RB, held: overdrive - unless an intake button is down, when it gives the intake the battery
     // current instead (581's PRIORITIZE_INTAKE). One button, decided by what else is held.
@@ -1442,7 +1459,7 @@ public final class Numbers {
         .onFalse(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(false)));
     // B: unjam, a tap. It runs for a short time (Driver/UnjamTapSeconds) and stops by itself; the
     // one thing on the pad that runs with no button down.
-    driver.eastFace().onTrue(runOnceIgnoringDisable(() -> {
+      driver.faceRight().onTrue(runOnceIgnoringDisable(() -> {
       if (!defend) {
         robotManager.tapUnjam(NumbersTunables.knob(
             unjamTap.get(Constants.Driving.UNJAM_TAP_S), 0.2, 3.0, Constants.Driving.UNJAM_TAP_S));
@@ -1452,7 +1469,7 @@ public final class Numbers {
     // and the drive gets the battery.
     // Only while enabled: switched on with the robot disabled, nothing shows it, and the robot then
     // ignores every other button.
-    driver.southFace().onTrue(runOnceIgnoringDisable(() -> {
+      driver.faceDown().onTrue(runOnceIgnoringDisable(() -> {
       if (RobotState.isEnabled()) {
         setDefend(!defend);
       }
@@ -1835,12 +1852,11 @@ public final class Numbers {
 
   /**
    * The System check mode: every device answering, battery up, cameras publishing, no drivetrain
-   * placeholder left, then a second of driving forward with every wheel confirmed moving. It holds the
-   * drivetrain for its whole length, so the drivetrain's idle default cannot interleave with the
-   * drive step. Results under /Catalyst/SystemCheck/, where Console's pre-match card reads them.
+   * placeholder left. Read-only and advisory: it takes no subsystem requirements, moves nothing and
+   * does not pause managers. Results under /Catalyst/SystemCheck/, where Console reads them.
    */
   CatalystCommand systemCheck() {
-    return Commands.race(checks.run(), drive.run(() -> { }).withName("System check holds the drivetrain"))
+    return checks.run().beforeStarting(AdvisoryPreflight::run)
         .withName("System check");
   }
 

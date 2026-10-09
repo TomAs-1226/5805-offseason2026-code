@@ -7,7 +7,6 @@ import frc.robot.fieldlab.NumbersCampaigns;
 import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
 import frc.lib.catalyst.sysid.SysIdRoutine;
-import frc.lib.catalyst.util.Preflight;
 import frc.robot.autos.AutoRoutines;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
@@ -41,8 +40,8 @@ public class Robot extends OpModeRobot {
     // WpilogSink has already started DataLogManager (see Numbers); this adds the Driver Station.
     DataLogManager.start();
     DriverStation.startDataLog(DataLogManager.getLog());
-    // Is this robot fit to enable? Read once, at the laptop, before anyone walks to the field.
-    Preflight.run().printToConsole();
+    // Advisory only. Neither findings nor a diagnostic exception may gate startup or enable.
+    AdvisoryPreflight.run();
   }
 
   @Override
@@ -182,10 +181,10 @@ public class Robot extends OpModeRobot {
   }
 
   @Utility(name = "System check", group = "Bring-up",
-           description = "Devices, battery, cameras, placeholders, then wheels forward")
-  public static class SystemCheckMode extends BringUp {
+           description = "Read-only advisory device, battery and camera report")
+  public static class SystemCheckMode extends CommandOpMode {
     public SystemCheckMode() {
-      super(ROBOT::systemCheck, true, false);
+      super(ROBOT::systemCheck);
     }
   }
 

@@ -43,7 +43,7 @@ class NumbersSimTest {
 
   @Test
   void everyModeStartsAndTheRobotSaysWhatItDid() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
@@ -78,13 +78,26 @@ class NumbersSimTest {
     robot.exitBringUp();
     assertFalse(text("/Catalyst/Numbers/FindMotor/Verdict").isEmpty(), "Find motor gave no verdict");
 
-    // Wheel directions and the system check, which move the drivetrain.
+    // Wheel directions is the explicit physical check, separate from advisory diagnostics.
     robot.enterBringUp(true, false);
     runUntilDone(robot, robot.wheelDirections(), 400);
-    runUntilDone(robot, robot.systemCheck(), 200);
     robot.exitBringUp();
     assertEquals("done", text("/Catalyst/Numbers/Setup/WheelDirections"));
+
+    // The advisory check takes no control ownership and has no forward-wheel pulse.
+    Command advisory = robot.systemCheck();
+    assertTrue(advisory.requirements().isEmpty(), "advisory check must not take a subsystem");
+    runUntilDone(robot, advisory, 200);
     assertFalse(text("/Catalyst/SystemCheck/Numbers pre-drive/Report").isEmpty(), "the system check reported nothing");
+    assertTrue(robot.checks.results().all().stream()
+        .noneMatch(result -> result.name().equals("All four wheels drive forward")));
+    assertFalse(robot.checks.results().ready(), "simulation has unmeasured drivetrain constants");
+    // A failed report is not a prerequisite for starting Drive or a change to DS enable.
+    robot.startTeleop();
+    run(robot, 10);
+    assertTrue(org.wpilib.driverstation.RobotState.isEnabled());
+    assertTrue(robot.guard(DriveGuard.Use.DRIVE).allowed());
+    robot.endTeleop();
 
     Scheduler.getDefault().cancelAll();
     HAL.shutdown();

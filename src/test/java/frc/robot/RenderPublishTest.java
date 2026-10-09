@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 class RenderPublishTest {
   @Test
   void publishesRobotPoseAndFuelForAdvantageScope() throws InterruptedException {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
 
     // SimulatedArena.overrideInstance is global static state, and SwerveSimTest sets it to the
     // bare evergreen field — which has no game pieces on it. Without claiming the real 2026 arena
@@ -38,7 +38,7 @@ class RenderPublishTest {
     var drive =
         new SwerveSubsystem(drivetrain, TunerConstants.kSpeedAt12Volts.in(MetersPerSecond), null);
     var sim = new MapleSimSwerve(drive, drivetrain);
-    sim.resetPose(new Pose2d(2.0, 4.0, org.wpilib.math.geometry.Rotation2d.kZero));
+    sim.resetPose(new Pose2d(2.0, 4.0, org.wpilib.math.geometry.Rotation2d.ZERO));
 
     var nt = NetworkTableInstance.getDefault();
     var poseSub = nt.getTable("Sim").getStructTopic("TruePose", Pose2d.struct).subscribe(null);
