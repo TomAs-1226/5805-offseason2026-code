@@ -62,6 +62,7 @@ def require_disabled(raw):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--robot", default="10.58.5.2")
+    ap.add_argument("--offline", action="store_true", help="Use cached Gradle dependencies without internet")
     args = ap.parse_args()
 
     inst, keep = connect(args.robot, "numbers-deploy", 6)
@@ -86,7 +87,8 @@ def main():
     if not devtools:
         sys.exit("devtools is not on PATH (it sets the JDK); open a new terminal or see ~/dev/devtools")
     started = time.time()
-    if subprocess.run([devtools, "gradle", "--", "deploy"], cwd=ROOT).returncode != 0:
+    gradle_args = [devtools, "gradle", "--"] + (["--offline"] if args.offline else []) + ["deploy"]
+    if subprocess.run(gradle_args, cwd=ROOT).returncode != 0:
         sys.exit("deploy FAILED (see the Gradle output above); the robot keeps its old code")
 
     print("deployed; waiting for the robot program to restart...", flush=True)

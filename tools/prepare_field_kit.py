@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Prepare this Windows laptop's offline field kit from already-downloaded wheels. No robot calls."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def git(directory, *args):
+    return subprocess.check_output(['git', '-C', str(directory), *args], text=True).strip()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--wheels', type=Path, required=True, help='Local directory containing pyntcore 2026.2.2 wheels and dependencies')
+    ap.add_argument('--destination', type=Path, default=Path.home()/'Desktop/Numbers Field Kit')
+    args = ap.parse_args()
+    if sys.platform != 'win32' or sys.version_info[:2] != (3, 12):
+        raise ValueError('Prepare with the installed Windows Python 3.12 runtime used by the field helpers.')
+    wheels = args.wheels.resolve(strict=True)
+    dest = args.destination.resolve()
+    cached_wheels = dest/'wheels'
+    if wheels != cached_wheels and (cached_wheels.is_relative_to(wheels) or wheels.is_relative_to(cached_wheels)):
+        raise ValueError('Input wheels and destination wheels must not overlap recursively.')
+    if not list(wheels.glob('pyntcore-2026.2.2-*.whl')):
+        raise ValueError('Missing cached pyntcore 2026.2.2 wheel; download dependencies before leaving internet.')
+    devtools = shutil.which('devtools') or shutil.which('devtools.cmd')
+    if not devtools:
+        raise ValueError('devtools must be available before preparing the launcher.')
+    dest.mkdir(parents=True, exist_ok=True)
+    # --no-index forbids package-index access. These packages are local to the kit, not a global install.
+    subprocess.run([sys.executable, '-m', 'pip', 'install', '--no-index', '--find-links', str(wheels),
+                    '--target', str(dest/'runtime'), '--upgrade', 'pyntcore==2026.2.2'], check=True)
+    if wheels != cached_wheels:
+        shutil.copytree(wheels, cached_wheels, dirs_exist_ok=True)
+    shutil.copy2(ROOT/'docs/FIELD_CALIBRATION.md', dest/'Field Calibration.txt')
+    shutil.copy2(ROOT/'tools/field-assets/FRC2026_WELDED.fmap', dest/'FRC2026_WELDED.fmap')
+    launcher = ('@echo off\nsetlocal\n'
+                'set "PYTHONPATH=%~dp0runtime"\n'
+                f'set "PATH={Path(devtools).parent};%PATH%"\n'
+                f'"{sys.executable}" -S "{ROOT / "tools/field_kit.py"}" --kit-root "%~dp0." %*\n'
+                'if errorlevel 1 pause\nendlocal\n')
+    (dest/'StartFieldKit.cmd').write_text(launcher, encoding='utf-8')
+    (dest/'START HERE.txt').write_text(
+        'NUMBERS FIELD KIT - prepared for this laptop\n\n'
+        'Double-click StartFieldKit.cmd. Read Field Calibration.txt before measuring.\n'
+        'Start with menu 1 (local check), then 2 (advisory preflight), then 4 (camera view).\n'
+        'Camera must see mapped 3D tags. Measure robot CENTER/physical FRONT heading.\n'
+        'Use 5 for tag stand-off, 6 for disabled captures, 7 for offline analysis.\n'
+        'Only change mount when physical lens measurements support it (8 -> 9 -> 10).\n'
+        'Guide and Python NT runtime are bundled; no hotspot/AI connection is needed.\n'
+        'Robot-local Ethernet/Wi-Fi is still required for preflight/view/capture/deploy.\n'
+        'Source checkout, sibling Catalyst library, installed JDK and Gradle cache must stay on this laptop.\n'
+        'This is not a portable installer for a different computer.\n\n'
+        'Local network: Systemcore 10.58.5.2; Limelight 10.58.5.11:5801.\n'
+        'If unreachable, power camera and connect to robot LAN; laptop must be on 10.58.5.x/24,\n'
+        'using an unused address (not .2 or .11). Wait for camera startup; do not reset it.\n'
+        'An Internet connection is irrelevant to the robot LAN. Do not update packages at the field.\n\n'
+        'PRE-DEPLOY CHECK: intake fully-in sensor zero is different from new 2.5-inch-out park.\n'
+        'Confirm its power-on reference before moving it. Saved agitation 2.7 seconds needs 2.4\n'
+        'while disabled, then hardware verification. The kit does not change these values.\n'
+        'Keep DS disabled while typing: Space is E-stop even when DS is unfocused.\n'
+        'Stop captures/recorders before a match. Preflight never gates DS enable or field loading.\n\n'
+        f'Source: {ROOT}\nMeasurements: {ROOT / "recordings/field-calibration"}\n', encoding='utf-8')
+    files = [ROOT/'tools/field_calibration.py', ROOT/'tools/field_kit.py', ROOT/'tools/deploy.py',
+             ROOT/'tools/preflight.py', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
+    manifest = {'robot_source': str(ROOT), 'robot_commit': git(ROOT, 'rev-parse', 'HEAD'),
+                'source_dirty': bool(git(ROOT, 'status', '--porcelain')),
+                'library_commit': git(ROOT.parent/'FrcCatalyst-alpha7', 'rev-parse', 'HEAD'),
+                'python': sys.executable, 'pyntcore': '2026.2.2', 'devtools': devtools,
+                'hashes': {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
+                'wheel_hashes': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in wheels.glob('*.whl')},
+                'robot_deployed_by_preparation': False}
+    (dest/'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    print(f'Prepared: {dest}\nNo robot connection or deployment was attempted.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(f'ERROR: {exc}', file=sys.stderr)
+        sys.exit(1)

@@ -38,3 +38,20 @@ competition-field checks. The successful short moving-score test does not prove 
 
 No preflight/report check blocks robot startup or enable. Calibration and mechanism protections,
 and the disabled-only deployment guard, remain in place. Pre-push hooks are not bypassed.
+
+## Offline field kit
+
+`tools/field_kit.py` provides a local terminal menu for advisory preflight, camera viewing,
+disabled-only read-only captures, map-based stand-off measurements, and saved-data analysis.
+Measured camera mounts can be previewed and written to local source, then built and deployed
+using cached dependencies through the existing disabled-only deploy helper. It introduces no
+enable action or match interlock. See `docs/FIELD_CALIBRATION.md`.
+
+Validation: 40 Python helper cases completed with 37 passes and 3 Linux-only skips, including
+eight calibration tests exercising mount conversion, frame conversion, stale/duplicate rejection,
+enable/disconnect aborts, and ambiguous fit rejection. Independent agent review found and verified
+fixes for changing mounts and unstable heading in the diagnostic fit. The actual Desktop launcher
+passed its local check using bundled pyntcore 2026.2.2. Its menu's offline package/Systemcore build
+passed, and an offline deploy dry run configured successfully with every deployment task skipped.
+Preparation neither contacted nor deployed to the robot. Field calibration still requires physical
+measurements and a matching field map; this does not certify camera accuracy.
