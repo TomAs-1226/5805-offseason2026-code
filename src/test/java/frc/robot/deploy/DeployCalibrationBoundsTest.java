@@ -8,16 +8,16 @@ class DeployCalibrationBoundsTest {
   @Test
   void widerFullyOutOpeningKeepsOriginalCalibrationGeometryAndPhysicalClearance() {
     assertEquals(11.8, Deploy.MAX_LENGTH_INCHES, 1e-9);
-    assertEquals(12.20, Deploy.DEPLOYED_LENGTH_INCHES, 1e-9);
+    assertEquals(12.35, Deploy.DEPLOYED_LENGTH_INCHES, 1e-9);
     assertEquals(4.85, Deploy.REST_INCHES, 1e-9);
     assertEquals(11.95, Deploy.FAR_INCHES, 1e-9);
     assertEquals(13.202941176470588, Deploy.STOP_INCHES, 1e-9);
     assertEquals(7.0, Deploy.STOW_LENGTH_INCHES, 1e-9);
     double hardwareForwardLimit = Deploy.DEPLOYED_LENGTH_INCHES + .05;
-    assertEquals(12.25, hardwareForwardLimit, 1e-9);
+    assertEquals(12.40, hardwareForwardLimit, 1e-9);
     assertTrue(hardwareForwardLimit < Deploy.STOP_INCHES);
-    assertTrue(Deploy.STOP_INCHES - hardwareForwardLimit >= .95,
-        "the command plus existing soft-limit slack retains at least .95 nominal inch to outer stop");
+    assertTrue(Deploy.STOP_INCHES - hardwareForwardLimit >= .80,
+        "the command plus existing soft-limit slack retains at least .80 nominal inch to outer stop");
     double recordedTravel = 19.2683947;
     double rotationsPerInch = recordedTravel / (Deploy.STOP_INCHES - Deploy.REST_INCHES);
     assertEquals(2.3067796471831, rotationsPerInch, 1e-12,

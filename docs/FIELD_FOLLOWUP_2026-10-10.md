@@ -3,11 +3,11 @@
 ## Larger intake opening after the right-only test
 
 Thomas reported two-Fuel jams with the usable right motor and requested more full extension.
-The operational fully-out goal is now 12.20 nominal inches, 0.35 farther than 11.85. Its existing
-0.05-inch forward soft-limit slack gives 12.25. Original MAX11.8, REST4.85, FAR11.95,
+The operational fully-out goal is now 12.35 nominal inches, 0.50 farther than 11.85. Its existing
+0.05-inch forward soft-limit slack gives 12.40. Original MAX11.8, REST4.85, FAR11.95,
 EXTEND_SHARE0.85 and STOP13.202941 remain unchanged, so the recorded motor travel and encoder
 mapping are preserved. Calculated clearance from the forward soft limit to the measured outer
-stop is 0.952941 nominal inch; actual clearance depends on the existing zero being correct.
+stop is 0.802941 nominal inch; actual clearance depends on the existing zero being correct.
 Stow/agitation ends at 7 inches. Right-only CAN31, CAN50 neutral, current limits, extension voltage,
 stall cutouts and all homing/travel guards remain. Observe clearance and collection with one Fuel
 before two. More opening may ease the transfer pinch, but cannot restore the missing left drive.
