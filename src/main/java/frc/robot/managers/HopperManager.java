@@ -59,7 +59,8 @@ public class HopperManager {
 
   // Never all the way: fully in with Fuel aboard, the intake crushes the hopper.
   private final LiveNumber shuffleInInches =
-      new LiveNumber("ShuffleInInches", 7.5, 7.5, Deploy.MAX_LENGTH_INCHES);
+      new LiveNumber("ShuffleInInches", Deploy.STOW_LENGTH_INCHES, Deploy.STOW_LENGTH_INCHES,
+          Deploy.MAX_LENGTH_INCHES);
 
   /** A number read from {@code /Catalyst/Numbers/Hopper/<key>} every time it is asked for, held to a range. */
   private static final class LiveNumber {
@@ -143,7 +144,7 @@ public class HopperManager {
 
   /**
    * The deploy poses this manager commands, with their 581 lengths (inches). Ported verbatim from
-   * 581 {@code DeployState}, with Numbers' bumper-flush 7.5-inch operational retraction floor.
+   * 581 {@code DeployState}, with Numbers' 7-inch operational retraction floor.
    */
   private enum DeployPose {
     INTAKE(Deploy.MAX_LENGTH_INCHES), // 581 DeployState.INTAKE (MAX_LENGTH = 11.8)

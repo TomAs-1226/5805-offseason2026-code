@@ -154,7 +154,7 @@ final class NumbersTunables {
         0.0, 1.0, 0.01, "A/rps"));
     String hopper = "Intake and hopper (saved on disable)";
     t.add(Tunable.number(SWEEP_SECONDS, "Single inward sweep duration", hopper, 0.0, 3.0, 0.1, "s"));
-    t.add(Tunable.number(SWEEP_INCHES, "Fuel-safe inward endpoint", hopper, 7.5, 11.8, 0.1, "in"));
+    t.add(Tunable.number(SWEEP_INCHES, "Fuel-safe inward endpoint", hopper, 7.0, 11.8, 0.1, "in"));
     t.add(Tunable.number(FUEL_ABOARD, "Fuel aboard below range", hopper, 0.0, 0.8, 0.01, "m"));
     return t;
   }

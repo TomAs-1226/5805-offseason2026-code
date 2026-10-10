@@ -67,8 +67,8 @@ public class Deploy {
   /** Original inner reference; retained for encoder zero and measured-travel scaling. */
   public static final double MIN_LENGTH_INCHES = 5.0;
 
-  /** October 8: normal retraction stays 2.5 nominal inches out, flush with the bumpers. */
-  public static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES + 2.5;
+  /** October 9: 0.5 inch farther inward than the previous bumper-flush stop, still 2 inches out. */
+  public static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES + 2.0;
 
   /** How far inside each physical end the commanded range stops, inches. */
   static final double END_MARGIN_INCHES = 0.15;

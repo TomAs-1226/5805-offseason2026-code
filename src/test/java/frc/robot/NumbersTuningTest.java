@@ -73,7 +73,7 @@ class NumbersTuningTest {
       NumbersTuning tuning = new NumbersTuning(nt, file);
       assertEquals(1.4, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
       assertEquals(ShooterConfig.KP, nt.getEntry(ShooterGainTuning.KP_KEY).getDouble(0));
-      assertEquals(7.5, nt.getEntry(NumbersTunables.SWEEP_INCHES).getDouble(0));
+      assertEquals(7.0, nt.getEntry(NumbersTunables.SWEEP_INCHES).getDouble(0));
       nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).setDouble(Double.POSITIVE_INFINITY);
       nt.getEntry(ShooterGainTuning.KS_KEY).setDouble(-50);
       tuning.periodic(false, 0.0);

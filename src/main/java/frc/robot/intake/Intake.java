@@ -17,12 +17,12 @@ import frc.robot.Constants;
  */
 public class Intake {
 
-  // 581 IntakeState voltages (frc.robot.intake.IntakeState) — ported verbatim.
-  private static final double INTAKE_VOLTAGE = 12.0; // INTAKE: pull fuel in
-  private static final double EJECT_VOLTAGE = -12.0; // EJECT: spit fuel out
-  private static final double SHOOT_VOLTAGE = 5.0; // SHOOT: low-speed agitate while shooting
+  // Reduced on hardware October 9: the original 581 voltages ran these rollers too fast.
+  private static final double INTAKE_VOLTAGE = 6.0; // INTAKE: pull fuel in
+  private static final double EJECT_VOLTAGE = -6.0; // EJECT: spit fuel out
+  private static final double SHOOT_VOLTAGE = 3.0; // SHOOT: low-speed agitate while shooting
   /** While the intake slides back in: enough to roll Fuel in ahead of it, so none is pinched under it. */
-  private static final double RETRACT_VOLTAGE = 4.0;
+  private static final double RETRACT_VOLTAGE = 2.5;
   // IDLE = 0 V -> NeutralOut (coast), emitted by idle() below rather than a 0 V hold.
 
   // 581 IntakeConfig current limits: 75 A stator, 25 A supply. The supply value is only the boot
@@ -54,12 +54,11 @@ public class Intake {
                 .build());
   }
 
-  /** Runs the intake forward at 12 V to pull fuel into the hopper (581 IntakeState.INTAKE). */
+  /** Runs the intake forward at 6 V to pull fuel into the hopper. */
   public void intake() {
     mechanism.getMotor().setVoltage(INTAKE_VOLTAGE);
   }
 
-  /** Reverses the intake at -12 V to spit fuel out (581 IntakeState.EJECT). */
   /**
    * Inward, slowly, for while the intake is being pulled in: a ball caught between the rollers and the
    * bumper as it comes back jams it part-way (the drive team, 2026-10-07).
@@ -68,11 +67,12 @@ public class Intake {
     mechanism.getMotor().setVoltage(RETRACT_VOLTAGE);
   }
 
+  /** Reverses the intake at -6 V to spit fuel out. */
   public void eject() {
     mechanism.getMotor().setVoltage(EJECT_VOLTAGE);
   }
 
-  /** Runs a low-speed 5 V agitate to keep fuel moving while shooting (581 IntakeState.SHOOT). */
+  /** Runs a low-speed 3 V agitate to keep fuel moving while shooting. */
   public void shoot() {
     mechanism.getMotor().setVoltage(SHOOT_VOLTAGE);
   }

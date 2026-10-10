@@ -29,7 +29,7 @@ final class NumbersTuning {
       new Number(ShooterGainTuning.KS_KEY, ShooterConfig.KS, 0.0, 40.0),
       new Number(ShooterGainTuning.KV_KEY, ShooterConfig.KV, 0.0, 1.0),
       new Number(NumbersTunables.SWEEP_SECONDS, 2.4, 0.0, 3.0),
-      new Number(NumbersTunables.SWEEP_INCHES, 7.5, 7.5, 11.8),
+      new Number(NumbersTunables.SWEEP_INCHES, 7.0, 7.0, 11.8),
       new Number(NumbersTunables.FUEL_ABOARD, 0.55, 0.0, 0.8));
 
   private final NetworkTableInstance nt;
