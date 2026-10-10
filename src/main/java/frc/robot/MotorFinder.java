@@ -183,6 +183,9 @@ final class MotorFinder {
       return "Find motor: id " + id + " is the " + planned.name() + " (" + planned.type()
           + ") in the plan, not a motor. Blink it from Tuner X instead.";
     }
+    if (frc.robot.intake.Intake.RIGHT_ONLY && planned.name().equals("IntakeLeft")) {
+      return "Find motor: left intake CAN 50 is isolated because its pulley is damaged; test right CAN 31 instead.";
+    }
     if (planned.name().startsWith("Deploy")) {
       return "Find motor: id " + id + " is the " + planned.name() + ". The deploy's two motors are one"
           + " mechanism and one side run alone racks it: check them together with the Home deploy mode.";

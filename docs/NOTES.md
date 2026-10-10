@@ -1,5 +1,9 @@
 # What the port found
 
+October 10 Q24: Thomas confirmed a slipping left intake pulley and authorized right-only CAN 31
+on can_s4. CAN 50 stays neutral; Find motor refuses it. See the field follow-up for log evidence,
+limits, repair/restoration instructions and the required one-ball check.
+
 Current Q7 follow-up (October 10): whole-body bump clearance and bounded traversal momentum,
 OUT-triggered autonomous collection with cleanup, and an explicit guarded manual-shuttle chord.
 Evidence and current controls: [Field follow-up](FIELD_FOLLOWUP_2026-10-10.md). The historical port

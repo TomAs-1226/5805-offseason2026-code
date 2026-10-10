@@ -795,6 +795,39 @@ public final class AutoRoutines {
     /** How hard the heading is pulled to the path's, and the most it may turn, while a path is followed. */
     private static final double PATH_HEADING_KP = 5.0;
     private static final double PATH_MAX_TURN_RADPS = 4.5;
+    private static final double BUMP_MAX_TURN_RADPS = 1.5;
+    private static final double BUMP_TURN_INCLINATION_DEG = 3.0;
+    private static final double BUMP_TRANSLATING_MPS = .8;
+
+    /** Identify an authored straight, square bump crossing without depending on its display label. */
+    static boolean containsBumpCrossing(List<PathPoint> points) {
+        double centerX = RebuiltField.BLUE_HUB_CENTER.getX();
+        double halfRampX = 44.4 * .0254 / 2.0;
+        for (int i = 1; i < points.size(); i++) {
+            PathPoint a = points.get(i - 1);
+            PathPoint b = points.get(i);
+            boolean spansRamp = Math.min(a.x(), b.x()) < centerX - halfRampX
+                    && Math.max(a.x(), b.x()) > centerX + halfRampX;
+            boolean inLane = Math.abs(a.y() - b.y()) < 1e-6
+                    && (Math.abs(a.y() - BUMP_Y) < 1e-6
+                        || Math.abs(a.y() - (RebuiltField.FIELD_WIDTH_Y - BUMP_Y)) < 1e-6);
+            boolean square = Math.abs(Math.IEEEremainder(a.headingDeg(), 90.0)) < 1e-6
+                    && Math.abs(Math.IEEEremainder(b.headingDeg() - a.headingDeg(), 360.0)) < 1e-6;
+            if (spansRamp && inLane && square) return true;
+        }
+        return false;
+    }
+
+    /** Keep wheel-speed headroom for translation while a fresh IMU says the bump is loaded. */
+    static double pathTurnRate(double requestedRadps, boolean bumpPath, boolean holdingAtGate,
+            double vxMps, double vyMps, double freshInclinationDeg) {
+        boolean loadedTransit = bumpPath && !holdingAtGate
+                && Math.hypot(vxMps, vyMps) >= BUMP_TRANSLATING_MPS
+                && Double.isFinite(freshInclinationDeg)
+                && freshInclinationDeg >= BUMP_TURN_INCLINATION_DEG;
+        double cap = loadedTransit ? BUMP_MAX_TURN_RADPS : PATH_MAX_TURN_RADPS;
+        return Math.clamp(requestedRadps, -cap, cap);
+    }
 
     /**
      * Follow a path with {@link PathFollower}. The points are mirrored for Red as the leg starts, so one
@@ -807,6 +840,7 @@ public final class AutoRoutines {
         double[] last = new double[1];
         PathArrival arrival = new PathArrival();
         boolean[] asked = new boolean[1];
+        boolean bumpPath = containsBumpCrossing(step.bluePoints());
         Unstick unstick = new Unstick();
         return drive.run(() -> {
                     // The race's waiting child can finish before its parent cancels this loop.
@@ -828,7 +862,12 @@ public final class AutoRoutines {
                     CatalystLog.log("Numbers/Auto/IntakeTucked", tucked);
                     double error = Math.toRadians(
                             Math.IEEEremainder(out.headingDeg() - pose.getRotation().getDegrees(), 360.0));
-                    double turn = Math.clamp(PATH_HEADING_KP * error, -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS);
+                    // Q24 showed saturated yaw correction while tilted, with near-total slip.
+                    // The manager's cached angle is finite only with the existing fresh native IMU
+                    // checks. Lower turn allocation preserves translation headroom, without
+                    // changing the path heading or stationary pre-crossing alignment gates.
+                    double turn = pathTurnRate(PATH_HEADING_KP * error, bumpPath, out.holdingAtGate(),
+                            out.vx(), out.vy(), ctx.robotManager().chassisInclinationDeg());
                     arrival.observe(out);
                     // Wheel slip on a bump can advance XY odometry without clearing the incline.
                     // Keep travel power and path heading until the gyro also confirms a level chassis.

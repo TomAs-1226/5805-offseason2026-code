@@ -1,5 +1,50 @@
 # October 10 field follow-up
 
+## Q24 pulley damage and emergency right-only intake
+
+Thomas confirmed that the left intake drive pulley is slipping and requested right-only operation.
+`Intake.RIGHT_ONLY=true` makes CAN 31 on `can_s4` the standalone powered roller, with clockwise-positive
+output matching its previous opposed-follower direction. CAN 50 on the same bus receives only
+`NeutralOut` at startup and every robot loop, including disabled/paused-manager loops. Find motor
+refuses to energize the damaged left motor. Power allocation and mechanism health now use CAN 31;
+there is no powered follower. The established 75 A stator limit and collection voltage/boost remain.
+After pulley repair, restoring paired operation requires setting `RIGHT_ONLY=false`, rebuilding and
+verified disabled deployment. Do not change CAN IDs or treat the inactive left motor as repaired.
+
+Both Q24 logs are saved locally under this chat's `outputs/latest-match-2026-10-10/` directory.
+They report build `3751937`. During collection, recorded left-motor speed stayed approximately
+65–79 RPS; no recorded sample with at least 7 V applied had speed below 20 RPS. Collection stator
+current peaked at 59.18 A, below the configured 75 A limit. These samples agree with a slipping
+pulley/lightly loaded motor, but do not establish the cause of its mechanical damage: follower
+speed/current and short mechanical torque transients were not recorded. More voltage cannot restore
+lost mechanical torque transfer. One usable motor provides less available intake torque.
+
+The Q24 auto waited 2.76 seconds at its pre-bump tuck gate, then showed approximately 9 degrees
+of chassis inclination with severe Physics Core slip and little gyro-heading change, while wheel
+odometry continued advancing. Requested yaw reached 4.5 rad/s during 3 m/s translation. The new
+path control limits yaw to 1.5 rad/s on authored square bump crossings only while translating at
+least 0.8 m/s with fresh finite inclination of at least 3 degrees. Stationary/gate alignment and
+flat-ground behavior retain the existing turn limit. Path geometry, heading targets, current limits,
+tuck/level guards and timing remain. This leaves wheel-speed headroom for translation; it does not
+prove that underside clearance or physical traction is sufficient. Individual drive current and
+voltage were not recorded, so motor current saturation remains unproven.
+
+Before match use, the operator should briefly hold LT with one Fuel from clear of the mechanism:
+confirm CAN 31 turns inward, CAN 50 stays unpowered, and Fuel crosses the intake into the hopper.
+If Fuel remains pinched, repair the pulley/compression/drive linkage before trying more power.
+Software checks cannot establish that a damaged single-motor intake will collect a large pile.
+
+Source/native-request validation passed 52 focused checks across intake output/isolation, boost,
+hopper sequencing, CAN metadata/Find motor and pure autonomous path/controller tests. The native
+full-robot autonomous check failed in both combined and isolated runs: the first missed its endpoint
+while the controller had long real-clock gaps; the isolated run reached the first shot at 7.72 s,
+returned without Lost, and deliberately skipped pass two after its admission deadline. It failed
+on only 1.305 s of actual SCORE state against a greater-than-1.5 s assertion, with heading readiness
+cycling during the 2.2 s volley. These failures remain unresolved. The desktop model has no physical
+bump, so it cannot validate ramp traction/clearance or the new inclination-dependent turn allocation.
+Independent source review found no actionable blockers. A compiled distribution is preparation;
+only an exact robot-reported commit confirms deployment. No physical right-only test is claimed.
+
 ## Q7 follow-up and current controls
 
 The closed `WPILIB_20261010_174917_CAEL_Q7.wpilog` is saved on this laptop under this Codex chat's

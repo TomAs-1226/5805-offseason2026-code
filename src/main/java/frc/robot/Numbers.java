@@ -582,6 +582,7 @@ public final class Numbers {
   /** Every loop, enabled or not, from Robot.robotPeriodic(). */
   void periodic() {
     tuning.periodic(!RobotState.isEnabled(), Timer.getTimestamp());
+    intake.periodic(); // Keep the damaged left roller neutral, even while managers are paused.
     shooter.updateTuning();
     CatalystLog.log("Numbers/Tuning/SavePending", tuning.pending());
     CatalystLog.log("Numbers/Tuning/SavedFile", tuning.hasSavedFile());

@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.lib.catalyst.util.AllianceFlipUtil;
+import frc.robot.Constants;
+import frc.robot.TunerConstants;
 import frc.robot.power.PowerState;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,47 @@ import org.wpilib.math.geometry.Pose2d;
 class AutoRoutinesTest {
 
     private static final double EPS = 1e-6;
+
+    @Test
+    void onlyTheActualSquareBumpRoutesReceiveTheLoadedTurnBudget() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                List<List<PathPoint>> paths = AutoRoutines.trenchBumpPaths(right, deep);
+                assertFalse(AutoRoutines.containsBumpCrossing(paths.get(0)), "the trench/Fuel pass is unchanged");
+                assertTrue(AutoRoutines.containsBumpCrossing(paths.get(1)), "first square return");
+                assertFalse(AutoRoutines.containsBumpCrossing(paths.get(2)), "stationary volley is unchanged");
+                assertTrue(AutoRoutines.containsBumpCrossing(paths.get(3)), "second square departure");
+                assertTrue(AutoRoutines.containsBumpCrossing(paths.get(4)), "second square return");
+            }
+        }
+    }
+
+    @Test
+    void aLoadedBumpRetainsTranslationHeadroomInsteadOfSaturatingTheCornerWheels() {
+        double turn = AutoRoutines.pathTurnRate(-4.5, true, false, -3, 0, 9);
+        assertEquals(-1.5, turn, EPS);
+        assertEquals(1.5, AutoRoutines.pathTurnRate(4.5, true, false, -3, 0, 3), EPS);
+        double radius = Math.hypot(Constants.Chassis.MODULE_X_IN, Constants.Chassis.MODULE_Y_IN) * .0254;
+        double freeSpeed = TunerConstants.kSpeedAt12Volts.in(org.wpilib.units.Units.MetersPerSecond);
+        // Translation plus the largest possible rotational contribution bounds every module,
+        // regardless of robot heading. This avoids normalizing away the 3 m/s crossing command.
+        assertTrue(3 + Math.abs(turn) * radius < freeSpeed);
+        double oldCornerSpeed = Math.hypot(3 + 4.5 * Constants.Chassis.MODULE_Y_IN * .0254,
+                4.5 * Constants.Chassis.MODULE_X_IN * .0254);
+        assertTrue(oldCornerSpeed > freeSpeed, "the old saturated correction exceeded wheel-speed headroom");
+    }
+
+    @Test
+    void theLoadedBudgetLeavesFlatMissingImuAndStationaryAlignmentUnchanged() {
+        for (double inclination : new double[] {0, 2.99, Double.NaN, Double.POSITIVE_INFINITY}) {
+            assertEquals(4.5, AutoRoutines.pathTurnRate(8, true, false, 3, 0, inclination), EPS);
+        }
+        assertEquals(4.5, AutoRoutines.pathTurnRate(8, false, false, 3, 0, 9), EPS);
+        assertEquals(4.5, AutoRoutines.pathTurnRate(8, true, true, 3, 0, 9), EPS);
+        assertEquals(4.5, AutoRoutines.pathTurnRate(8, true, false, 0, 0, 9), EPS);
+        assertEquals(4.5, AutoRoutines.pathTurnRate(8, true, false, .2, 0, 9), EPS);
+        assertEquals(.5, AutoRoutines.pathTurnRate(.5, true, false, 3, 0, 9), EPS);
+    }
 
     @Test
     void anEndpointReachedBeforeRaceCancellationCannotBecomeALostPath() {

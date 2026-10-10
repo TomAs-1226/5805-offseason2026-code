@@ -287,8 +287,11 @@ public final class Constants {
     }
     plan.add(new CanDevice("DeployLeader", ex, Mechanisms.DEPLOY_LEADER, "TalonFX", "", "the deploy extends"));
     plan.add(new CanDevice("DeployFollower", ex, Mechanisms.DEPLOY_FOLLOWER, "TalonFX", "DeployLeader", ""));
-    plan.add(new CanDevice("IntakeLeft", in, Mechanisms.INTAKE_LEFT, "TalonFX", "", "the intake rollers pull fuel in"));
-    plan.add(new CanDevice("IntakeRight", in, Mechanisms.INTAKE_RIGHT, "TalonFX", "IntakeLeft", ""));
+    plan.add(new CanDevice("IntakeLeft", in, Mechanisms.INTAKE_LEFT, "TalonFX", "",
+        frc.robot.intake.Intake.RIGHT_ONLY ? "damaged pulley; held neutral" : "the intake rollers pull fuel in"));
+    plan.add(new CanDevice("IntakeRight", in, Mechanisms.INTAKE_RIGHT, "TalonFX",
+        frc.robot.intake.Intake.RIGHT_ONLY ? "" : "IntakeLeft",
+        frc.robot.intake.Intake.RIGHT_ONLY ? "the intake rollers pull fuel in" : ""));
     plan.add(new CanDevice("ConveyorTop", sh, Mechanisms.CONVEYOR_TOP, "TalonFX", "",
         "the conveyor carries fuel toward the feeder"));
     plan.add(new CanDevice("ConveyorBottom", sh, Mechanisms.CONVEYOR_BOTTOM, "TalonFX", "ConveyorTop", ""));
