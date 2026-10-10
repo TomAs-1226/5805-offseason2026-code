@@ -190,6 +190,12 @@ public class HopperManager {
   private boolean driverWantsEject = false;
   private boolean operatorWantsStow = false;
   private boolean wantsSafeStow = false;
+  private boolean autonomousCollectionRequested;
+
+  /** OUT arms collection only for the active autonomous action; end/abort must disarm it. */
+  public void setAutonomousCollectionRequested(boolean requested) {
+    autonomousCollectionRequested = requested;
+  }
 
   // Latched by scoreRequest(shouldBeastMode); drives the SCORE beast-mode branch in whileInState.
   private boolean shouldBeastMode = false;
@@ -502,6 +508,10 @@ public class HopperManager {
   // ==========================================================================================
 
   private HopperManagerState resolveIdleState() {
+    return resolveIdleState(true);
+  }
+
+  private HopperManagerState resolveIdleState(boolean allowAutonomousCollection) {
     if (driverWantsEject) {
       return HopperManagerState.EJECTING;
     }
@@ -513,6 +523,13 @@ public class HopperManager {
     }
     if (wantsSafeStow) {
       return HopperManagerState.IDLE_SAFE_KICKER_STOW;
+    }
+    // OUT is a collection intent in auto, even before a later INTAKE path marker fires. Fuel
+    // occupancy/full may stop transport, but must not leave the deployed collection rollers idle.
+    // Teleop remains held-only; explicit stow/eject and active shooting states retain precedence.
+    if (allowAutonomousCollection && autonomousCollectionRequested
+        && RobotState.isAutonomous() && RobotState.isEnabled()) {
+      return HopperManagerState.INTAKING;
     }
     return HopperManagerState.IDLE_DEPLOYED;
   }
@@ -565,7 +582,9 @@ public class HopperManager {
   /** Before feeding starts, compaction may begin once the flywheel is close to its shot speed. */
   public void prepareScoreRequest(boolean nearShotSpeed) {
     prepareCompactionAllowed = nearShotSpeed;
-    HopperManagerState intent = resolveIdleState();
+    // An explicit shot preparation/pause outranks implicit OUT collection. In particular, never
+    // re-enter INTAKING after a speed dip: it resets and re-extends the one-shot compaction sweep.
+    HopperManagerState intent = resolveIdleState(false);
     setStateFromRequest(intent == HopperManagerState.IDLE_DEPLOYED
         ? HopperManagerState.PREPARE_SCORE : intent);
   }

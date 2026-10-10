@@ -159,7 +159,7 @@ class AutoRoutinesTest {
                 for (List<RoutineStep> cycle : List.of(first, second.steps())) {
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    assertEquals(new RoutineStep.AimedShot(1.5, 3.0), finish.whenPoseIsFresh());
+                    assertEquals(new RoutineStep.AimedShot(2.2, 3.0), finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
                     assertTrue(finish.whenPoseIsFresh().maxSeconds() < AutoRoutines.AUTO_DEADLINE_S);
                 }
@@ -262,7 +262,10 @@ class AutoRoutinesTest {
                     assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), cycle.get(warmup + 1));
                     RoutineStep.DrivePath back = (RoutineStep.DrivePath) cycle.get(warmup + 2);
                     assertEquals(RobotRequest.PREPARE_SCORE, back.request());
-                    assertEquals(back.shootFromPoint(), back.requestAtPoint());
+                    assertEquals(back.bluePoints().size() - 2, back.requestAtPoint(),
+                            "prepare hood/RPM once the full body is clear, before stopping to shoot");
+                    assertEquals(back.bluePoints().size() - 1, back.shootFromPoint(),
+                            "path aim takes over only at the stationary shot point");
                     assertTrue(back.timeoutSeconds() <= 7.0);
                 }
             }

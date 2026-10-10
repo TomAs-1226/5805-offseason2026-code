@@ -47,9 +47,9 @@ class TrenchBumpAutoSimTest {
         + ", pose now " + robot.drive.getPose());
     Scheduler.getDefault().schedule(auto);
 
-    // Where each moving shot ends: in front of the trench's mouth.
-    double shotX = 3.05;
-    double shotY = 7.10;
+    // Full stationary volley after the entire bumper footprint clears the bump.
+    double shotX = 2.55;
+    double shotY = 5.464;
     double furthestX = 0;
     int visitsToShot = 0;
     boolean away = true;
@@ -116,7 +116,7 @@ class TrenchBumpAutoSimTest {
     assertTrue(furthestX > 7.2 && furthestX < 8.2,
         "it reached the lane in the Fuel and stayed our side of the centre line: furthest x " + furthestX);
     String skipped = autoTopics.getEntry("Skipped").getString("");
-    assertTrue(visitsToShot >= 1, "the first sweep reached its moving-shot endpoint");
+    assertTrue(visitsToShot >= 1, "the first sweep reached its clear stationary-shot endpoint");
     if (skipped.startsWith("no time left for the rest:")) {
       // Real-clock Phoenix simulation can finish sweep 1 after the second-cycle admission
       // deadline. That is a deliberate one-volley outcome; never relax the auto end deadline.
@@ -126,12 +126,12 @@ class TrenchBumpAutoSimTest {
       assertTrue(finishedAt < 12.0 + (3.0 - 0.4),
           "a skipped second sweep ends within its revised bounded finish reserve: " + finishedAt);
     } else {
-      assertTrue(visitsToShot >= 2, "an admitted second sweep reaches its moving-shot endpoint");
+      assertTrue(visitsToShot >= 2, "an admitted second sweep reaches its clear stationary-shot endpoint");
     }
     assertTrue(finishedAt > 0, "the routine ended by itself");
     assertTrue(finishedAt < 20.0, "and inside auto: " + finishedAt + " s");
-    assertTrue(shotSeconds > 1.5, "it shot, mostly on the move, for " + shotSeconds + " s over the two sweeps");
-    assertTrue(firstShotAt < 10.5, "the first sweep and its moving shot were done in " + firstShotAt + " s");
+    assertTrue(shotSeconds > 1.5, "it scored for " + shotSeconds + " s over the two sweeps");
+    assertTrue(firstShotAt < 10.5, "the first sweep reached its clear shot point in " + firstShotAt + " s");
 
     Scheduler.getDefault().cancelAll();
     HAL.shutdown();

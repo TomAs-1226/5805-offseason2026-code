@@ -27,6 +27,8 @@ class PoseShotWaitTest {
   private static boolean headingReady;
   private static double pitchDeg;
   private static double rollDeg;
+  private static double manualSpeedMps = Double.NaN;
+  private static double manualTurnRateRadps = Double.NaN;
   private static RecordingFeeder feeder;
   private static HopperManager hopper;
   private static RobotManager robot;
@@ -46,8 +48,9 @@ class PoseShotWaitTest {
 
   private static class ReadyHood extends Hood {
     double requestedAngle;
-    @Override public boolean atGoal() { return true; }
-    @Override public boolean atGoal(double toleranceDeg) { return true; }
+    boolean ready = true;
+    @Override public boolean atGoal() { return ready; }
+    @Override public boolean atGoal(double toleranceDeg) { return ready; }
     @Override public void setAngleDeg(double angleDeg) { requestedAngle = angleDeg; }
   }
 
@@ -55,6 +58,8 @@ class PoseShotWaitTest {
     boolean shooting;
     @Override public void shoot() { shooting = true; }
     @Override public void idle() { shooting = false; }
+    @Override public void intaking() { shooting = false; }
+    @Override public void ballFilling() { shooting = false; }
   }
 
   @BeforeAll
@@ -76,6 +81,8 @@ class PoseShotWaitTest {
     robot.setAutoWarmup(() -> false);
     robot.setLocalization(() -> healthy, () -> healthy);
     robot.setChassisInclination(() -> pitchDeg, () -> rollDeg);
+    robot.setMeasuredChassisSpeedMps(() -> manualSpeedMps);
+    robot.setMeasuredChassisTurnRateRadps(() -> manualTurnRateRadps);
     robot.setAimingStatus(new AimingStatus() {
       @Override public boolean atGoal(double seconds) { return headingReady; }
       @Override public boolean movingBeyondSafeSpeed() { return false; }
@@ -99,6 +106,143 @@ class PoseShotWaitTest {
   private void tickAfter(double seconds) {
     SimHooks.stepTimingAsync(seconds);
     tick();
+  }
+
+  @Test
+  void explicitManualShuttleUsesFixedFeedTuneWithoutPoseAndStopsOnReleaseOrLostReadiness() {
+    robot.holdScore(false);
+    robot.holdShoot(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    robot.holdManualShuttle(false);
+    healthy = headingReady = false;
+    pitchDeg = rollDeg = 0;
+    manualSpeedMps = 0;
+    manualTurnRateRadps = 0;
+    shooter.measuredRpm = Double.NaN;
+    var trim = NetworkTableInstance.getDefault().getEntry(ShooterConfig.FEED_RPM_TRIM_KEY);
+    double oldTrim = trim.getDouble(1.0);
+    trim.setDouble(1.1);
+    try {
+      robot.holdManualShuttle(true);
+      tick();
+      tick();
+      assertEquals(RobotManagerState.FALLBACK_FEED, robot.getState());
+      assertEquals(2530.0, shooter.target * 60.0, 1e-9, "fixed2300RPM knot applies savedfeedtrim once");
+      assertEquals(Hood.MAX_ANGLE_DEG, hood.requestedAngle, 1e-9);
+      assertTrue(feeder.shooting, "explicit stationary manualaim does not borrow an unknown pose");
+
+      manualSpeedMps = .201;
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FALLBACK_FEED, robot.getState());
+      assertEquals("STOP TO SHUTTLE", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      manualSpeedMps = 0;
+      shooter.measuredRpm = 1800;
+      tick();
+      assertEquals("SPIN-UP", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = Double.NaN;
+      tick();
+      tick();
+      assertTrue(feeder.shooting, "the sameheld manualrequest resumes after recovery");
+      hood.ready = false;
+      tick();
+      assertFalse(feeder.shooting);
+      assertEquals("HOOD", robot.blockedBy());
+      hood.ready = true;
+      robot.holdManualShuttle(false);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      trim.setDouble(oldTrim);
+      shooter.measuredRpm = Double.NaN;
+      manualSpeedMps = Double.NaN;
+      manualTurnRateRadps = Double.NaN;
+      healthy = headingReady = hood.ready = true;
+      robot.holdManualShuttle(false);
+      tick();
+    }
+  }
+
+  @Test
+  void manualShuttleRejectsUnknownMotionTiltAndAutonomousAndNeverReplacesNormalY() throws Exception {
+    robot.holdScore(false);
+    robot.holdShoot(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    healthy = headingReady = false;
+    pitchDeg = rollDeg = 0;
+    shooter.measuredRpm = Double.NaN;
+    manualTurnRateRadps = 0;
+    try {
+      robot.holdShuttle(true);
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
+      assertEquals("POSE LOST", robot.blockedBy());
+      assertFalse(feeder.shooting, "normalY never silently selects blindshuttle");
+      robot.holdShuttle(false);
+      for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY, -.1}) {
+        manualSpeedMps = invalid;
+        robot.holdManualShuttle(true);
+        tick();
+        assertEquals("DRIVE SPEED UNKNOWN", robot.blockedBy());
+        assertFalse(feeder.shooting);
+        robot.holdManualShuttle(false);
+      }
+      manualSpeedMps = .2;
+      for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY}) {
+        manualTurnRateRadps = invalid;
+        robot.holdManualShuttle(true);
+        tick();
+        assertEquals("DRIVE SPEED UNKNOWN", robot.blockedBy());
+        assertFalse(feeder.shooting);
+        robot.holdManualShuttle(false);
+      }
+      for (double turning : new double[] {-.351, .351}) {
+        manualTurnRateRadps = turning;
+        robot.holdManualShuttle(true);
+        tick();
+        assertEquals("STOP TO SHUTTLE", robot.blockedBy());
+        assertFalse(feeder.shooting);
+        robot.holdManualShuttle(false);
+      }
+      manualTurnRateRadps = -.35;
+      robot.holdManualShuttle(true);
+      pitchDeg = 6;
+      tick();
+      assertEquals("ROBOT TILTED", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      pitchDeg = Double.NaN;
+      tick();
+      assertEquals("IMU NOT READY", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      pitchDeg = 0;
+      tick();
+      tick();
+      assertTrue(feeder.shooting, "exactstationary boundary is accepted");
+      DriverStationSim.setRobotMode(RobotMode.AUTONOMOUS);
+      DriverStationSim.notifyNewData();
+      Thread.sleep(100);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState(), "manualshuttle cannot latch intoauto");
+      assertFalse(feeder.shooting);
+      robot.holdManualShuttle(true);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+    } finally {
+      DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
+      DriverStationSim.notifyNewData();
+      Thread.sleep(100);
+      pitchDeg = rollDeg = 0;
+      manualSpeedMps = Double.NaN;
+      manualTurnRateRadps = Double.NaN;
+      healthy = headingReady = true;
+      robot.holdManualShuttle(false);
+      robot.holdShuttle(false);
+      tick();
+    }
   }
 
   @Test

@@ -249,12 +249,21 @@ class SweepPathsTest {
                 assertTrue(offSquare < 4.0, String.format(
                         "%s is turning under the trench at t=%.2f: heading %.1f", run.label, s.t(), s.headingDeg()));
             }
-            boolean onBump = Math.abs(s.x() - LINE_X) < BUMP_HALF_X && !underTrench;
-            if (onBump) {
+            double bodyMinX = Double.POSITIVE_INFINITY;
+            double bodyMaxX = Double.NEGATIVE_INFINITY;
+            for (double[] corner : quad) {
+                bodyMinX = Math.min(bodyMinX, corner[0]);
+                bodyMaxX = Math.max(bodyMaxX, corner[0]);
+            }
+            boolean touchingBump = bodyMaxX > LINE_X - BUMP_HALF_X
+                    && bodyMinX < LINE_X + BUMP_HALF_X && !underTrench;
+            if (touchingBump) {
                 // Square to it either way: end-on, or sideways with the intake toward the trench.
                 double offSquare = Math.abs(Math.IEEEremainder(s.headingDeg(), 90.0));
                 assertTrue(offSquare < 6.0, String.format(
                         "%s is not square to the bump at t=%.2f: heading %.1f", run.label, s.t(), s.headingDeg()));
+            }
+            if (Math.abs(s.x() - LINE_X) < BUMP_HALF_X && !underTrench) {
                 assertTrue(s.speed() <= AutoRoutines.BUMP_SPEED + 0.10,
                         run.label + " exceeds the bounded ramp traversal cap: " + s.speed());
             }
@@ -690,7 +699,7 @@ class SweepPathsTest {
         PathPoint last = points.get(n - 1);
         return "{\n  \"version\": \"2025.0\",\n  \"waypoints\": [\n" + w + "  ],\n  \"rotationTargets\": [\n" + rot + "\n  ],\n"
                 + "  \"constraintZones\": [],\n  \"pointTowardsZones\": [],\n  \"eventMarkers\": [],\n"
-                + "  \"globalConstraints\": {\"maxVelocity\": 3.2, \"maxAcceleration\": 3.0, \"maxAngularVelocity\": 258.0, \"maxAngularAcceleration\": 720.0, \"nominalVoltage\": 12.0, \"unlimited\": false},\n"
+                + "  \"globalConstraints\": {\"maxVelocity\": 3.8, \"maxAcceleration\": 3.5, \"maxAngularVelocity\": 258.0, \"maxAngularAcceleration\": 720.0, \"nominalVoltage\": 12.0, \"unlimited\": false},\n"
                 + String.format(Locale.ROOT, "  \"goalEndState\": {\"velocity\": 0, \"rotation\": %.1f},\n", last.headingDeg())
                 + "  \"reversed\": false,\n  \"folder\": \"Trench out bump in\",\n"
                 + String.format(Locale.ROOT, "  \"idealStartingState\": {\"velocity\": 0, \"rotation\": %.1f},\n", first.headingDeg())

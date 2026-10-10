@@ -1,5 +1,18 @@
 # Deltas, defects, and deliberate divergences
 
+## October 10 Q7 follow-up
+
+- Q7 saved locally; tracked shuttle blocked by lost pose, auto by persistent chassis inclination.
+  Travel already retained 70 A. Return geometry now accounts for the whole bumper footprint before
+  turning/braking, with bounded faster bump and collection speeds.
+- Explicit autonomous OUT collection starts without another INTAKE marker, while STOW/idle/cleanup
+  disarm its latch. Shot preparation remains dominant over this implicit collection.
+- Explicit held Y + D-pad-right manual shuttle uses the existing 8.71 m feed target and saved trim,
+  maximum measured hood, and finite stationary/level/hood/RPM guards. No automatic blind fallback.
+  Releasing Y cannot reinterpret the remaining D-pad press as a close force shot.
+- No Catalyst library edit or normal scoring retune. Current controls and physical limitations are
+  recorded in [Field follow-up](FIELD_FOLLOWUP_2026-10-10.md).
+
 ## October 10 practice follow-up
 
 - Shuttle investigation: the last deployed build automatically selected the zero-distance fallback

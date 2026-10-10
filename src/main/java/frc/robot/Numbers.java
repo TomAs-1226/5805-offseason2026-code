@@ -347,6 +347,7 @@ public final class Numbers {
 
   /** RB is down: overdrive, or intake priority while an intake button is too. */
   private boolean boostHeld = false;
+  private boolean forceShotNeedsRelease;
 
   /** Whether the intake rests pulled in when no intake button is down: until the first intake, and after D-pad up. */
   private boolean intakeRestsIn = true;
@@ -446,6 +447,11 @@ public final class Numbers {
     hopperManager.setOperatorWantsStow(intakeRestsIn);
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
     robotManager.setChassisInclination(() -> freshChassisAngle(true), () -> freshChassisAngle(false));
+    robotManager.setMeasuredChassisSpeedMps(() -> {
+      var speeds = drive.getChassisSpeeds();
+      return Math.hypot(speeds.vx, speeds.vy);
+    });
+    robotManager.setMeasuredChassisTurnRateRadps(() -> drive.getChassisSpeeds().omega);
 
     // The battery and the shot, as 581 has them for this robot (frc.robot.power, frc.robot.aiming):
     // RobotManager asks the power manager for a state on each transition, and asks the aim its
@@ -723,6 +729,7 @@ public final class Numbers {
     robotManager.holdScore(false);
     robotManager.holdShuttle(false);
     robotManager.holdForceShoot(false);
+    robotManager.holdManualShuttle(false);
     robotManager.endUnjam();
   }
 
@@ -1312,6 +1319,7 @@ public final class Numbers {
       robotManager.holdScore(false);
       robotManager.holdShuttle(false);
       robotManager.holdForceShoot(false);
+      robotManager.holdManualShuttle(false);
       robotManager.endUnjam();
       robotManager.idleRequest();
       retractIntake();
@@ -1511,18 +1519,17 @@ public final class Numbers {
     // The shots. Every one runs only while its button is down (RobotManager.endUnheldRequest), so
     // both edges go to the level methods: there is no stop button, letting go is the stop. The unjam
     // below is the exception, a timed tap.
-    // RT: shoot. In our zone it scores at the hub; anywhere else it feeds toward our zone.
-    driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED)
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShoot(!defend)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShoot(false)));
-    // Y: explicit shuttle while held, independent of the automatic zone choice on RT.
-    driver.faceUp()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShuttle(!defend)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShuttle(false)));
-    // D-pad right: the force shot, which bypasses every interlock. Held, like every shot.
-    driver.dpadRight()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(!defend)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(false)));
+    // Re-read all three buttons on either edge so the manual shuttle chord wins in either press
+    // order. RT and Y alone retain tracked shooting; D-pad right alone retains the close force shot.
+    // Y + D-pad right is a stationary, driver-aimed shuttle when field localization is unavailable.
+    var shootButton = driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED);
+    var shuttleButton = driver.faceUp();
+    var forceButton = driver.dpadRight();
+    Runnable updateShots = () -> updateShotHolds(
+        shootButton.getAsBoolean(), shuttleButton.getAsBoolean(), forceButton.getAsBoolean());
+    shootButton.onTrue(runOnceIgnoringDisable(updateShots)).onFalse(runOnceIgnoringDisable(updateShots));
+    shuttleButton.onTrue(runOnceIgnoringDisable(updateShots)).onFalse(runOnceIgnoringDisable(updateShots));
+    forceButton.onTrue(runOnceIgnoringDisable(updateShots)).onFalse(runOnceIgnoringDisable(updateShots));
     // B: unjam, a tap. It runs for a short time (Driver/UnjamTapSeconds) and stops by itself; the
     // one thing on the pad that runs with no button down.
       driver.faceRight().onTrue(runOnceIgnoringDisable(() -> {
@@ -1557,6 +1564,29 @@ public final class Numbers {
   private static Command runOnceIgnoringDisable(Runnable action) {
     return Commands.runOnce(action).ignoringDisable(true);
   }
+
+  void updateShotHolds(boolean shoot, boolean shuttle, boolean force) {
+    boolean manualShuttle = shuttle && force && !defend;
+    if (!force) {
+      forceShotNeedsRelease = false;
+    } else if (manualShuttle) {
+      forceShotNeedsRelease = true;
+    }
+    // Drop the manual pipeline before restoring a still-held single button: normal feed requests
+    // intentionally refuse to replace an active fallback shot.
+    if (!manualShuttle) {
+      robotManager.holdManualShuttle(false);
+    }
+    robotManager.holdShoot(shoot && !manualShuttle && !defend);
+    robotManager.holdShuttle(shuttle && !manualShuttle && !defend);
+    // Releasing Y after a shuttle must stop, rather than turn the remaining D-pad press into a
+    // close hub shot. The driver must release and press D-pad right again to request that shot.
+    robotManager.holdForceShoot(force && !forceShotNeedsRelease && !manualShuttle && !defend);
+    if (manualShuttle) {
+      robotManager.holdManualShuttle(true);
+    }
+  }
+
 
   // ---------------------------------------------------------------- bring-up
 

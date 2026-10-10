@@ -1,5 +1,10 @@
 # What the port found
 
+Current Q7 follow-up (October 10): whole-body bump clearance and bounded traversal momentum,
+OUT-triggered autonomous collection with cleanup, and an explicit guarded manual-shuttle chord.
+Evidence and current controls: [Field follow-up](FIELD_FOLLOWUP_2026-10-10.md). The historical port
+notes below do not describe every behavior of the game-day branch.
+
 Numbers was ported from team 581's code in July, onto Catalyst 1.x on the roboRIO (the `main` branch);
 this `systemcore` line starts from the mechanical WPILib 2027 port of 2026-08-25 (commit c3bb85e). On
 2026-09-18 the port was audited against 581's then-current code

@@ -76,8 +76,26 @@ public class RobotManager {
         && chassisInclinationDeg <= MAX_NORMAL_SHOT_INCLINATION_DEG;
   }
 
-  // 581 RobotManager.PRESET_FEED_DISTANCE: the fixed distance the FALLBACK feed pipeline shoots at.
-  private static final double PRESET_FEED_DISTANCE = 0.0;
+  /** Explicit stationary manual shuttle: the existing measured feed-table knot, not a pose guess. */
+  public static final double MANUAL_FEED_DISTANCE_METERS = 8.71;
+  private static final double PRESET_FEED_DISTANCE = MANUAL_FEED_DISTANCE_METERS;
+  public static final double MAX_MANUAL_FEED_SPEED_MPS = 0.2;
+  public static final double MAX_MANUAL_FEED_TURN_RATE_RADPS = 0.35;
+  private boolean manualShuttleHeld;
+  private DoubleSupplier measuredChassisSpeedMps = () -> Double.NaN;
+  private double observedChassisSpeedMps = Double.NaN;
+  private DoubleSupplier measuredChassisTurnRateRadps = () -> Double.NaN;
+  private double observedChassisTurnRateRadps = Double.NaN;
+
+  /** Independent measured motion for stationary manual shuttle; unknown motion prevents feeding. */
+  public void setMeasuredChassisSpeedMps(DoubleSupplier speedMps) {
+    measuredChassisSpeedMps = Objects.requireNonNull(speedMps);
+  }
+
+  /** Translation alone cannot prove stationary: a rapidly spinning robot cannot manual-shuttle. */
+  public void setMeasuredChassisTurnRateRadps(DoubleSupplier turnRateRadps) {
+    measuredChassisTurnRateRadps = Objects.requireNonNull(turnRateRadps);
+  }
 
   // Default aiming distances (meters), used until the aiming task pushes live pose-derived values.
   // Both are mid-range keys of the ShooterConfig tables so the defaults land on real tuned points.
@@ -167,6 +185,7 @@ public class RobotManager {
    */
   public void periodic() {
     if (RobotState.isAutonomous()) ShooterConfig.clearManualScoringRpm();
+    if (!RobotState.isTeleop() || !RobotState.isEnabled()) manualShuttleHeld = false;
     collectInputs();
     // A disabled mode ends a shot even when its button was held when the mode stopped.
     if (!RobotState.isEnabled()) {
@@ -183,6 +202,8 @@ public class RobotManager {
 
   private void collectInputs() {
     chassisInclinationDeg = inclinationDegrees(chassisPitchDeg.getAsDouble(), chassisRollDeg.getAsDouble());
+    observedChassisSpeedMps = measuredChassisSpeedMps.getAsDouble();
+    observedChassisTurnRateRadps = measuredChassisTurnRateRadps.getAsDouble();
     // Recompute the debounced "shooter at speed" against the state-appropriate RPM tolerance. Uses
     // last loop's commandedRpm — matching 581's collectInputs-before-actuation ordering.
     //
@@ -254,10 +275,8 @@ public class RobotManager {
       }
 
       case PREPARE_FALLBACK_FEED, FALLBACK_FEED ->
-          // No !isMoving() term here (unlike fallback score) — feeding is more forgiving.
-          (swerveAtGoal() && shooterAtSpeedDebounced
-              && (currentState != RobotManagerState.PREPARE_FALLBACK_FEED || shooterAtSpeedNow)
-              && hood.atGoal(Hood.FEEDING_TOLERANCE_DEG))
+          // Explicit manual aim only: never turn from an unknown pose or inherit a moving shot.
+          (manualFeedBlocker() == null)
               ? RobotManagerState.FALLBACK_FEED
               : RobotManagerState.PREPARE_FALLBACK_FEED;
 
@@ -549,6 +568,19 @@ public class RobotManager {
     return null;
   }
 
+  private String manualFeedBlocker() {
+    if (!manualShuttleHeld || !RobotState.isTeleop() || !RobotState.isEnabled()) return "HOLD MANUAL SHUTTLE";
+    if (!Double.isFinite(observedChassisSpeedMps) || observedChassisSpeedMps < 0.0) return "DRIVE SPEED UNKNOWN";
+    if (!Double.isFinite(observedChassisTurnRateRadps)) return "DRIVE SPEED UNKNOWN";
+    if (observedChassisSpeedMps > MAX_MANUAL_FEED_SPEED_MPS
+        || Math.abs(observedChassisTurnRateRadps) > MAX_MANUAL_FEED_TURN_RATE_RADPS) return "STOP TO SHUTTLE";
+    if (!Double.isFinite(chassisInclinationDeg)) return "IMU NOT READY";
+    if (!chassisLevelForShot()) return "ROBOT TILTED";
+    if (!shooterAtSpeedNow || !shooterAtSpeedDebounced) return "SPIN-UP";
+    if (!hood.atGoal(Hood.FEEDING_TOLERANCE_DEG)) return "HOOD";
+    return null;
+  }
+
   /** What is holding the current state back from shooting, for the driver's screen; "" when nothing is. */
   public String blockedBy() {
     String blocker = switch (state) {
@@ -564,9 +596,7 @@ public class RobotManager {
         yield hood.atGoal() ? null : "HOOD";
       }
       case PREPARE_FALLBACK_FEED -> {
-        if (!swerveAtGoal()) yield "HEADING";
-        if (!shooterAtSpeedDebounced) yield "SPIN-UP";
-        yield hood.atGoal(Hood.FEEDING_TOLERANCE_DEG) ? null : "HOOD";
+        yield manualFeedBlocker();
       }
       default -> null;
     };
@@ -820,7 +850,12 @@ public class RobotManager {
     }
     powerManager.request(
         powerFor(
-            newState, shouldBeastMode(), aiming.distanceToHubM(), aiming.distanceToFeedTargetM()));
+            newState, shouldBeastMode(), aiming.distanceToHubM(), powerFeedDistance(newState)));
+  }
+
+  private double powerFeedDistance(RobotManagerState state) {
+    return state == RobotManagerState.PREPARE_FALLBACK_FEED || state == RobotManagerState.FALLBACK_FEED
+        ? MANUAL_FEED_DISTANCE_METERS : aiming.distanceToFeedTargetM();
   }
 
   /**
@@ -882,7 +917,7 @@ public class RobotManager {
     }
     PowerState again =
         powerWhileIn(
-            currentState, shouldBeastMode(), aiming.distanceToHubM(), aiming.distanceToFeedTargetM());
+            currentState, shouldBeastMode(), aiming.distanceToHubM(), powerFeedDistance(currentState));
     if (again != null) {
       powerManager.request(again);
     }
@@ -973,6 +1008,7 @@ public class RobotManager {
 
   /** Drops the robot to IDLE. Also the teleop-init default. */
   public void idleRequest() {
+    hopperManager.setAutonomousCollectionRequested(false);
     hopperManager.resetScoreCompaction();
     setStateFromRequest(RobotManagerState.IDLE);
   }
@@ -1067,7 +1103,9 @@ public class RobotManager {
    * nothing, and no button holds it.
    */
   private void endUnheldRequest() {
-    if (!RobotState.isAutonomous() && !heldFor(state)) {
+    boolean manualFeedUnheld = (state == RobotManagerState.PREPARE_FALLBACK_FEED
+        || state == RobotManagerState.FALLBACK_FEED) && (!manualShuttleHeld || !RobotState.isTeleop());
+    if (manualFeedUnheld || (!RobotState.isAutonomous() && !heldFor(state))) {
       idleRequest();
     }
   }
@@ -1090,7 +1128,8 @@ public class RobotManager {
     return switch (s) {
       // The score-or-feed button holds either pipeline; the split buttons hold their own only.
       case PREPARE_SCORE, SCORE, PREPARE_FALLBACK_SCORE, FALLBACK_SCORE -> shootHeld || scoreHeld;
-      case PREPARE_FEED, FEED, PREPARE_FALLBACK_FEED, FALLBACK_FEED -> shootHeld || shuttleHeld;
+      case PREPARE_FEED, FEED -> shootHeld || shuttleHeld;
+      case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> manualShuttleHeld && RobotState.isTeleop();
       // In bring-up the driver's button is a force shot too (prepareScoreOrFeedRequest, holdScore).
       case PREPARE_FORCE_SCORE, FORCE_SCORE ->
           forceShootHeld || ((shootHeld || scoreHeld) && FeatureFlags.BRING_UP.getAsBoolean());
@@ -1125,6 +1164,24 @@ public class RobotManager {
   public void prepareFeedRequest() {
     if (state != RobotManagerState.FALLBACK_FEED && state != RobotManagerState.FEED) {
       setStateFromRequest(RobotManagerState.PREPARE_FEED);
+    }
+  }
+
+  /** Explicit Y + force-shot chord, manually aimed while stationary; never selected by pose loss. */
+  public void holdManualShuttle(boolean held) {
+    boolean pressed = held && !manualShuttleHeld;
+    manualShuttleHeld = held && RobotState.isTeleop() && RobotState.isEnabled();
+    if (pressed && manualShuttleHeld) prepareManualFeedRequest();
+    if (!manualShuttleHeld && (state == RobotManagerState.PREPARE_FALLBACK_FEED
+        || state == RobotManagerState.FALLBACK_FEED)) idleRequest();
+    endUnheldRequest();
+  }
+
+  /** Only the explicit held teleop manual-shuttle control can enter the preset pipeline. */
+  public void prepareManualFeedRequest() {
+    if (!manualShuttleHeld || !RobotState.isTeleop() || !RobotState.isEnabled()) return;
+    if (state != RobotManagerState.FALLBACK_FEED) {
+      setStateFromRequest(RobotManagerState.PREPARE_FALLBACK_FEED);
     }
   }
 
@@ -1206,11 +1263,13 @@ public class RobotManager {
 
   /** Latches the operator's full-stow request into the hopper. */
   public void stowDeployRequest() {
+    hopperManager.setAutonomousCollectionRequested(false);
     hopperManager.setOperatorWantsStow(true);
   }
 
   /** Clears the operator's full-stow request. */
   public void cancelStowDeployRequest() {
+    hopperManager.setAutonomousCollectionRequested(RobotState.isAutonomous() && RobotState.isEnabled());
     hopperManager.setOperatorWantsStow(false);
   }
 
@@ -1341,6 +1400,9 @@ public class RobotManager {
     CatalystLog.log("RobotManager/BlockedBy", blockedBy());
     CatalystLog.log("RobotManager/ShootHeld", shootHeld || scoreHeld);
     CatalystLog.log("RobotManager/ShuttleHeld", shuttleHeld);
+    CatalystLog.log("RobotManager/ManualShuttleHeld", manualShuttleHeld);
+    CatalystLog.log("RobotManager/ManualShuttleSpeedMps", observedChassisSpeedMps);
+    CatalystLog.log("RobotManager/ManualShuttleTurnRateRadps", observedChassisTurnRateRadps);
     CatalystLog.log("RobotManager/ShotFeedforwardRequestedAmps", requestedShotFeedforwardAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardAppliedAmps", appliedShotFeedforwardAmps);
     CatalystLog.log("RobotManager/ShotRecoveryAssistAmps", shotRecoveryAssistAmps);

@@ -10,15 +10,19 @@ import frc.robot.feeder.Feeder;
 import frc.robot.intake.Intake;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.hal.HAL;
+import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.simulation.DriverStationSim;
 
 /** Bulk hopper occupancy must not masquerade as a staged ball and stop intake transport. */
 class HopperIntakeTest {
   private static RecordingDeploy deploy;
   private static RecordingConveyor conveyor;
   private static RecordingFeeder feeder;
+  private static RecordingIntake intake;
   private static HopperManager hopper;
   private static boolean full;
   private static boolean occupied;
@@ -28,6 +32,15 @@ class HopperIntakeTest {
     @Override public boolean isFullyStowed() { return stowed; }
     @Override public void setLengthInches(double inches) {}
     @Override public void periodic() {}
+  }
+
+  private static class RecordingIntake extends Intake {
+    String request;
+    @Override public void intake() { request = "intake"; }
+    @Override public void idle() { request = "idle"; }
+    @Override public void eject() { request = "eject"; }
+    @Override public void shoot() { request = "shoot"; }
+    @Override public void retractAssist() { request = "retract"; }
   }
 
   private static class RecordingConveyor extends Conveyor {
@@ -51,20 +64,109 @@ class HopperIntakeTest {
     deploy = new RecordingDeploy();
     conveyor = new RecordingConveyor();
     feeder = new RecordingFeeder();
-    hopper = new HopperManager(deploy, new Intake(), conveyor, feeder,
+    intake = new RecordingIntake();
+    hopper = new HopperManager(deploy, intake, conveyor, feeder,
         () -> full, () -> occupied, () -> 0.0);
   }
 
   @BeforeEach
-  void reset() {
+  void reset() throws InterruptedException {
+    mode(RobotMode.TELEOPERATED, false);
     full = false;
     occupied = true;
     deploy.stowed = false;
     hopper.setDriverWantsIntake(false);
     hopper.setDriverWantsEject(false);
+    hopper.setWantsSafeStow(false);
+    hopper.setAutonomousCollectionRequested(false);
+    hopper.setOperatorWantsStow(true);
+    hopper.idleRequest();
     hopper.setOperatorWantsStow(false);
     hopper.idleRequest();
     hopper.periodic();
+  }
+
+  private static void mode(RobotMode mode, boolean enabled) throws InterruptedException {
+    DriverStationSim.setDsAttached(true);
+    DriverStationSim.setEnabled(enabled);
+    DriverStationSim.setRobotMode(mode);
+    DriverStationSim.notifyNewData();
+    Thread.sleep(100);
+  }
+
+  @AfterEach
+  void restoreDriverStation() throws InterruptedException {
+    mode(RobotMode.TELEOPERATED, false);
+  }
+
+  @Test
+  void autonomousOutStartsCollectionWithoutWaitingForIntakeMarkerOrEmptyHopper() throws Exception {
+    full = true;
+    mode(RobotMode.AUTONOMOUS, true);
+    hopper.setAutonomousCollectionRequested(true);
+    hopper.periodic();
+    assertEquals(HopperManagerState.INTAKING, hopper.getState());
+    assertEquals("intake", intake.request);
+    assertEquals("idle", conveyor.request, "full protection still stops the floor");
+    assertEquals("idle", feeder.request, "full protection still stops the feeder");
+    full = false;
+    hopper.periodic();
+    assertEquals("assist", conveyor.request);
+    assertEquals("reverse", feeder.request);
+    hopper.setAutonomousCollectionRequested(false);
+    hopper.periodic();
+    assertEquals(HopperManagerState.IDLE_DEPLOYED, hopper.getState(), "action end must not restart OUT collection");
+    assertEquals("idle", intake.request);
+  }
+
+  @Test
+  void autonomousOutDoesNotOverrideExplicitStowSafeStowEjectOrShooting() throws Exception {
+    mode(RobotMode.AUTONOMOUS, true);
+    hopper.setAutonomousCollectionRequested(true);
+    hopper.setOperatorWantsStow(true);
+    hopper.periodic();
+    assertEquals(HopperManagerState.IDLE_STOWED, hopper.getState());
+    assertEquals("retract", intake.request, "only the existing bounded retraction assist runs");
+    hopper.setOperatorWantsStow(false);
+    hopper.setWantsSafeStow(true);
+    hopper.idleRequest();
+    hopper.periodic();
+    assertEquals(HopperManagerState.IDLE_SAFE_KICKER_STOW, hopper.getState());
+    assertEquals("idle", intake.request);
+    hopper.setWantsSafeStow(false);
+    hopper.setDriverWantsEject(true);
+    hopper.idleRequest();
+    hopper.periodic();
+    assertEquals(HopperManagerState.EJECTING, hopper.getState());
+    assertEquals("eject", intake.request);
+    hopper.setDriverWantsEject(false);
+    hopper.scoreRequest();
+    hopper.periodic();
+    assertEquals(HopperManagerState.SCORE, hopper.getState());
+    hopper.prepareScoreRequest();
+    hopper.periodic();
+    assertEquals(HopperManagerState.PREPARE_SCORE, hopper.getState(),
+        "a shot readiness pause outranks implicit OUT collection without restarting its sweep");
+    assertEquals("idle", intake.request);
+    hopper.feedRequest();
+    hopper.periodic();
+    assertEquals(HopperManagerState.FEED, hopper.getState());
+  }
+
+  @Test
+  void disabledAutoAndReleasedTeleopNeverBorrowAutomaticCollection() throws Exception {
+    hopper.setAutonomousCollectionRequested(true);
+    mode(RobotMode.AUTONOMOUS, false);
+    hopper.periodic();
+    assertEquals(HopperManagerState.IDLE_DEPLOYED, hopper.getState());
+    assertEquals("idle", intake.request);
+    mode(RobotMode.AUTONOMOUS, true);
+    hopper.periodic();
+    assertEquals("intake", intake.request);
+    mode(RobotMode.TELEOPERATED, true);
+    hopper.periodic();
+    assertEquals(HopperManagerState.IDLE_DEPLOYED, hopper.getState());
+    assertEquals("idle", intake.request, "released teleop remains held-only");
   }
 
   @Test
