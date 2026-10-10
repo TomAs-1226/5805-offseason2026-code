@@ -17,6 +17,18 @@ the actual moving match log is still needed. Desktop `auto.mp4` and `match.mp4` 
 inspect `CAEL_P7` recursively on reconnection for synchronized telemetry.
 Keep existing hood/intake travel and wheel zeros. Do not treat the normal 7-inch intake park as fully-in zero.
 
+October 10 shuttle follow-up fixes permissive under-speed launches: 100 RPM entry / 300 RPM loaded,
+raw speed required on re-entry, and sustained speed loss pauses normal feeding even with optional
+cancellation disabled. Both feeding states now allow scoring's 50 A shooter supply. Safe-feed gating
+uses the selected backup target. Held Y is shuttle-only; RT retains zone-based selection. The current
+581 feed tables were verified unchanged; physical loaded range/TOF and voltage still require the
+short pre-first-match acceptance sequence in the game-day guide. No overnight hardware deployment.
+The final shuttle-focused run passed **46 tests across nine classes** including physical-button
+simulation, speed-loss/re-entry regression, both alliances' safe backups and ordered power writes.
+Two independent agents audited the table-to-actuator path and an agent reviewed the changes.
+No unit conversion defect was found. kP/feedforward and loaded physical shot accuracy remain unresolved;
+do not describe this build as a fully calibrated robot from software tests alone.
+
 The final focused run passed 44 tests across eight classes and built the Systemcore application
 distribution. The library's full suite passed 978 tests; Console's frontend passed 447 tests and
 33 deterministic native tests. An independent agent reviewed the inclination, auto-power,

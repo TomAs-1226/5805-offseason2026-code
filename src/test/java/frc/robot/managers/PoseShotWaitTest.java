@@ -33,8 +33,11 @@ class PoseShotWaitTest {
 
   private static class ReadyShooter extends Shooter {
     double target;
+    double measuredRpm = Double.NaN;
     @Override public void setTarget(double rps) { target = rps; }
-    @Override public double getVelocityRps() { return target; }
+    @Override public double getVelocityRps() {
+      return Double.isNaN(measuredRpm) ? target : measuredRpm / 60.0;
+    }
   }
 
   private static class ReadyHood extends Hood {
@@ -85,6 +88,77 @@ class PoseShotWaitTest {
   private void tick() {
     robot.periodic();
     hopper.periodic();
+  }
+
+  @Test
+  void shuttleWaitsForSpeedAndPausesASustainedLoadedDipEvenWithCancellationOff() throws Exception {
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
+    var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
+    cancel.setBoolean(false);
+    robot.holdScore(false);
+    robot.holdShuttle(false);
+    healthy = true;
+    headingReady = true;
+    pitchDeg = 0;
+    rollDeg = 0;
+    robot.setFeedingDistanceMeters(8.71);
+    shooter.measuredRpm = 1850.0;
+    try {
+      robot.holdShuttle(true);
+      tick();
+      Thread.sleep(100); // Expire any ready answer carried from a previous test/idle speed.
+      tick();
+      tick();
+      assertEquals(2300.0, shooter.target * 60.0, 1e-9);
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(),
+          "the former 500 RPM gate could launch at 1850 toward a 2300 RPM target");
+      assertEquals("SPIN-UP", robot.blockedBy());
+      assertFalse(feeder.shooting);
+
+      shooter.measuredRpm = 2300.0;
+      tick();
+      tick();
+      assertEquals(RobotManagerState.FEED, robot.getState());
+      assertTrue(feeder.shooting);
+      shooter.measuredRpm = 1800.0;
+      tick();
+      assertEquals(RobotManagerState.FEED, robot.getState(), "brief ball impacts keep the volley moving");
+      Thread.sleep(100);
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(),
+          "sustained speed loss pauses transport despite optional cancellation being disabled");
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = 2050.0;
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(),
+          "recovery must meet the tighter entry tolerance, not just the active tolerance");
+      shooter.measuredRpm = 2300.0;
+      tick();
+      tick();
+      assertEquals(RobotManagerState.FEED, robot.getState(), "held Y resumes without a fresh press");
+      shooter.measuredRpm = 2050.0; // Inside the active 300 RPM tolerance, outside prepare's tighter one.
+      healthy = false;
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
+      healthy = true;
+      tick(); // Pose recovered before the falling debounce expired.
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(),
+          "cannot borrow the active-speed debounce to restart at an under-speed wheel");
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = 2300.0;
+      tick();
+      tick();
+      assertEquals(RobotManagerState.FEED, robot.getState());
+      robot.holdShuttle(false);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      shooter.measuredRpm = Double.NaN;
+      cancel.setBoolean(true);
+      robot.holdShuttle(false);
+      tick();
+    }
   }
 
   @Test

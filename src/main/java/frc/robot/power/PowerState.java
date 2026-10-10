@@ -20,8 +20,10 @@ public enum PowerState {
     SCORING(50, 20, 15, 40, 20, 20, 30),
     SCORING_FAR(50, 20, 15, 40, 15, 15, 20),
     BEAST_MODE(50, 10, 15, 40, 30, 30, 20),
-    FEEDING(35, 20, 15, 40, 30, 30, 35),
-    FEEDING_FAR(35, 20, 15, 40, 15, 15, 30),
+    // Match scoring's shooter allowance for the higher-RPM shuttle; retain the feeder cadence
+    // limits and existing 80 A peak torque / 150 A stator protections in ShooterConfig.
+    FEEDING(50, 20, 15, 40, 30, 30, 35),
+    FEEDING_FAR(50, 20, 15, 40, 15, 15, 30),
     TURBO(30, 5, 18, 10, 10, 10, 70);
 
     /**

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Translation2d;
 
 /**
  * RebuiltFieldAnswers wires NumbersAiming.Field to RebuiltField for whichever alliance its BooleanSupplier
@@ -14,6 +15,20 @@ import org.junit.jupiter.api.Test;
  * some cached alliance - decides), not the field arithmetic again.
  */
 class RebuiltFieldAnswersTest {
+
+    @Test
+    void anObstructedPrimaryDoesNotRejectTheSafeSelectedBackupOnEitherAlliance() {
+        for (boolean red : new boolean[] {true, false}) {
+            Translation2d robot = red ? new Translation2d(10.0, 3.0)
+                    : new Translation2d(6.541, 5.069);
+            RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red);
+            assertTrue(RebuiltField.feedPathObstructed(robot, RebuiltField.primaryFeedLocation(robot, red)));
+            assertArrayEquals(red ? new double[] {15.15, 1.0} : new double[] {1.391, 7.069},
+                    answers.feedTarget(robot.getX(), robot.getY()), 1e-9);
+            assertTrue(answers.feedPathClear(robot.getX(), robot.getY()),
+                    "check the backup actually aimed at, rather than vetoing its obstructed primary");
+        }
+    }
 
     @Test
     void redAnswersMatchRebuiltFieldWithRedTrue() {

@@ -118,6 +118,7 @@ public class RobotManager {
   private double shotSpeedErrorRpm = Double.NaN;
   // Debounced result of the state-appropriate RPM tolerance check, recomputed each loop.
   private boolean shooterAtSpeedDebounced = false;
+  private boolean shooterAtSpeedNow = false;
 
   // Hood homing is driven to completion once armed (Hood.home() must be called every loop until
   // Hood.hasHomed()). Set by homeShooterHoodRequest().
@@ -191,6 +192,7 @@ public class RobotManager {
             : shooterToleranceRpmForState();
     boolean rawAtSpeed =
         commandedRpm > 0.0 && Math.abs(shooter.getVelocityRps() * 60.0 - commandedRpm) <= toleranceRpm;
+    shooterAtSpeedNow = rawAtSpeed;
     // The debounce rides through a ball's dip at one speed. Across a change of speed it would carry
     // the old speed's answer - "at 250 RPM" for three loops after the shot asks for 1700 - and a
     // gate with nothing else to wait for fed Fuel into an idling wheel.
@@ -253,7 +255,9 @@ public class RobotManager {
 
       case PREPARE_FALLBACK_FEED, FALLBACK_FEED ->
           // No !isMoving() term here (unlike fallback score) — feeding is more forgiving.
-          (swerveAtGoal() && shooterAtSpeedDebounced && hood.atGoal(Hood.FEEDING_TOLERANCE_DEG))
+          (swerveAtGoal() && shooterAtSpeedDebounced
+              && (currentState != RobotManagerState.PREPARE_FALLBACK_FEED || shooterAtSpeedNow)
+              && hood.atGoal(Hood.FEEDING_TOLERANCE_DEG))
               ? RobotManagerState.FALLBACK_FEED
               : RobotManagerState.PREPARE_FALLBACK_FEED;
 
@@ -313,6 +317,10 @@ public class RobotManager {
           yield RobotManagerState.PREPARE_SCORE;
         }
         logFeedTransition();
+        // A sustained speed loss launches short even if optional heading/path cancellation is off.
+        // The existing falling-edge debounce rides through individual ball impacts; PREPARE then
+        // waits for the tighter entry tolerance before resuming the same held shuttle request.
+        if (!shooterAtSpeedDebounced) yield RobotManagerState.PREPARE_FEED;
         boolean stay = !FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean() || feedRecheck();
         yield stay ? currentState : RobotManagerState.PREPARE_FEED;
       }
@@ -529,7 +537,8 @@ public class RobotManager {
     if (!chassisLevelForShot()) return "ROBOT TILTED";
     if (!swerveAtGoal()) return "HEADING";
     if (swerveMovingBeyondSafeSpeed()) return "MOVING TOO FAST";
-    if (!shooterAtSpeedDebounced) return "SPIN-UP";
+    // Entry may not borrow a true falling-edge debounce from the looser active-shot tolerance.
+    if (!shooterAtSpeedNow || !shooterAtSpeedDebounced) return "SPIN-UP";
     if (!isInSafeFeedingLocation()) return "FEED PATH BLOCKED";
     if (!hood.atGoal(Hood.FEEDING_TOLERANCE_DEG)) return "HOOD";
     return null;
@@ -734,14 +743,15 @@ public class RobotManager {
   }
 
   /**
-   * The state-appropriate shooter RPM tolerance (581's 50 / 300 / 500 ladder): tight (50) while
-   * preparing/warming, loose (300) while actively scoring so a ball knocking RPM down doesn't cancel
-   * the shot, loosest (500) while feeding.
+   * Tight entry tolerances prevent launching into an under-speed wheel. Active score/feed tolerate
+   * a 300 RPM dip plus the falling-edge debounce for individual ball impacts.
    */
   private double shooterToleranceRpmForState() {
     return switch (state) {
       case SCORE, FALLBACK_SCORE, FORCE_SCORE -> ShooterConfig.RPM_TOLERANCE_ACTIVELY_SHOOTING;
-      case PREPARE_FEED, FEED, PREPARE_FALLBACK_FEED, FALLBACK_FEED, WARMUP_FEED ->
+      case PREPARE_FEED, PREPARE_FALLBACK_FEED, WARMUP_FEED ->
+          ShooterConfig.RPM_TOLERANCE_PREPARING_FEED;
+      case FEED, FALLBACK_FEED ->
           ShooterConfig.RPM_TOLERANCE_FEEDING;
       default -> ShooterConfig.RPM_TOLERANCE;
     };

@@ -96,7 +96,7 @@ public class Shooter {
                     ShooterConfig.PEAK_FORWARD_TORQUE_CURRENT,
                     ShooterConfig.PEAK_REVERSE_TORQUE_CURRENT)
                 // Catalyst tolerance is RPS; 581's tight PREPARE_SCORE tolerance is 50 RPM. The
-                // manager applies the per-state 50/300/500 RPM ladder itself against getVelocityRps().
+                // manager applies the score/feed entry and loaded tolerances against getVelocityRps().
                 .velocityTolerance(
                     // Hardware uses 581's verbatim tolerance. Simulation gets a wider one: even a
                     // clean voltage loop settles with some steady-state ripple against FlywheelSim.

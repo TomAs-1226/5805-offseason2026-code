@@ -84,7 +84,7 @@ class PowerManagerTest {
         // Back to what was requested meanwhile, feeding - not IDLE, where 581 lands.
         assertEquals(PowerState.FEEDING, pm.applied());
         // And back: the drive gives up its turbo before the mechanisms get theirs.
-        assertEquals(List.of("DEPLOY=15", "DRIVE=40", "SHOOTER=35", "INTAKE=20", "HOOD=40", "FEEDER=30", "CONVEYOR=30"),
+        assertEquals(List.of("DEPLOY=15", "DRIVE=40", "SHOOTER=50", "INTAKE=20", "HOOD=40", "FEEDER=30", "CONVEYOR=30"),
                 writes);
     }
 
@@ -112,7 +112,7 @@ class PowerManagerTest {
         assertNull(pm.applied());
         later.poll().run();
         assertEquals(PowerState.FEEDING_FAR, pm.applied());
-        assertEquals(List.of("SHOOTER=35", "INTAKE=20", "DEPLOY=15", "HOOD=40", "FEEDER=15", "CONVEYOR=15", "DRIVE=40"),
+        assertEquals(List.of("SHOOTER=50", "INTAKE=20", "DEPLOY=15", "HOOD=40", "FEEDER=15", "CONVEYOR=15", "DRIVE=40"),
                 writes);
     }
 

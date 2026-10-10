@@ -2,6 +2,23 @@
 
 ## October 10 practice follow-up
 
+- Shuttle investigation: the last deployed build automatically selected the zero-distance fallback
+  (1500 RPM / 35 degrees) on unhealthy localization; its 500 RPM tolerance could feed at 1000 RPM.
+  Normal held requests now wait for valid pose. FEED entry uses 100 RPM, loaded FEED uses 300 RPM
+  with the existing falling debounce; a sustained loss pauses transport independently of the optional
+  cancellation flag. Raw speed must also qualify entry, avoiding carry from the looser active tolerance.
+- Near/far feeding now allows the same 50 A shooter supply as scoring instead of 35 A, preserving
+  existing peak torque, stator and feeder limits. This is available recovery power, not proof that
+  the old limit caused the practice miss. No blind RPM/PID increase or TOF change was made.
+- The safe-feed-path gate now checks the selected backup target, matching aiming and current 581,
+  instead of vetoing a clear backup because its primary route crosses a hub. Both alliances are tested.
+- 581 main `649dae6fc80779b1bc2dac7d0db4b810ca5ba6ee` was checked directly October 10:
+  feed RPM remains 1500/2300/2500 at 6/8.71/13.6 m, with the same hood and TOF tables.
+  The inherited 500 RPM gate is intentionally tightened on Numbers. Current 581 reference:
+  https://github.com/team581/offseason-2026/blob/649dae6fc80779b1bc2dac7d0db4b810ca5ba6ee/comp-bot/src/main/java/frc/robot/shooter/ShooterConfig.java
+  CTRE documents the interaction of supply, stator and torque limits:
+  https://v6.docs.ctr-electronics.com/en/stable/docs/hardware-reference/talonfx/improving-performance-with-current-limits.html
+
 Current behavior and field checks: [Game-day checks](GAMEDAY_2026-10-10.md).
 Vision findings and evidence limitations: [Practice vision review](PRACTICE_VISION_REVIEW.md).
 - Collection uses bounded live 8 V (4–10 V); hopper floor assists through bulk occupancy, with full/stowed guards.

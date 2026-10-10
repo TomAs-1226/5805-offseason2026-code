@@ -82,8 +82,8 @@ public final class ShooterConfig {
   // Current limits — 581 ShooterConfig.createMotorConfig()
   // ===========================================================================
   /**
-   * Baseline supply current limit (A). 581 overrides this at runtime per PowerManager state (50 A
-   * scoring / 35 A feeding / 30 A turbo); this is only the build-time floor.
+   * Baseline supply current limit (A). Numbers overrides it per PowerManager state (50 A
+   * scoring/feeding, 30 A turbo); this is only the build-time floor.
    */
   public static final double SUPPLY_CURRENT_LIMIT = 25.0;
 
@@ -105,8 +105,11 @@ public final class ShooterConfig {
   /** SCORE tolerance: loose, so a ball knocking RPM down mid-shot does not cancel the shot. */
   public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 300.0;
 
-  /** PREPARE_FEED and FEED tolerance (feeding is accuracy-insensitive). */
-  public static final double RPM_TOLERANCE_FEEDING = 500.0;
+  /** Shuttle entry must reach the distance-table speed before transport starts. */
+  public static final double RPM_TOLERANCE_PREPARING_FEED = 100.0;
+
+  /** Loaded shuttle tolerance; persistent larger dips pause transport until the wheel recovers. */
+  public static final double RPM_TOLERANCE_FEEDING = 300.0;
 
   /**
    * atGoal debounce window (s), applied falling-edge, sized for a 15 balls-per-second cadence so a

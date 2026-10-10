@@ -181,6 +181,16 @@ class ShootButtonSimTest {
     robot.drive.resetPose(inZone);
     settle(robot);
 
+    // Y is an explicit shuttle even inside our alliance zone; releasing it always stops.
+    driver.setFaceUpButton(true);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, SHUTTLING, 10, "Y held inside our zone");
+    driver.setFaceUpButton(false);
+    driver.notifyNewData();
+    settle(robot);
+    runIn(robot, IDLE, 10, "Y released inside our zone");
+
     // ---- The force shot, D-pad right (the pad's small right bumper).
     driver.setDpadRightButton(true);
     driver.notifyNewData();

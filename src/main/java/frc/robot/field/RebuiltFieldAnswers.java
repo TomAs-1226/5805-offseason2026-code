@@ -26,13 +26,12 @@ public final class RebuiltFieldAnswers implements NumbersAiming.Field {
         return RebuiltField.pastObstacleTowardAllianceZone(new Translation2d(x, y), red.getAsBoolean());
     }
 
-    /** 581: !FieldUtil.isFeedPathObstructed, against whichever feed location {@link #feedTarget} would
-     *  currently pick before any backup substitution - see RebuiltField.primaryFeedLocation. */
+    /** Check the same selected primary/backup destination the aiming solve actually targets. */
     @Override
     public boolean feedPathClear(double x, double y) {
         Translation2d robot = new Translation2d(x, y);
         boolean isRed = red.getAsBoolean();
-        return !RebuiltField.feedPathObstructed(robot, RebuiltField.primaryFeedLocation(robot, isRed));
+        return !RebuiltField.feedPathObstructed(robot, RebuiltField.closestFeedLocation(robot, isRed));
     }
 
     /** 581: FieldUtil.inTrench (the SwerveAssist.ableToTrenchAssist half of AimingStatus.nearTrench() is not

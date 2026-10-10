@@ -42,6 +42,46 @@ All six downloaded pit logs report loaded global RpmTrim 1.0 and HoodOffsetDeg 0
 
 An additional suspect is shooting feedforward: Numbers uses kP 3 A/RPS while the reference uses 14, but retains the reference's additive 15/20 A initial boosts and feeder-current table. Positive boost can support a loaded volley or raise speed above target when load is absent. A proposed 50-RPM feedback taper was rejected during independent review because it would introduce a much stronger sampled gain, and the desktop voltage simulation ignores this additive current. The candidate leaves finite feedforward behavior unchanged and adds `RobotManager/ShotFeedforwardRequestedAmps`, `ShotFeedforwardAppliedAmps`, and `ShotSpeedErrorRpm` (actual minus final commanded RPM). Menu 13 records these automatically. First compare target/actual speed and boost through a loaded stationary volley before changing gains, feedforward or range trims. Simulation verifies sequencing, not real launch accuracy or loaded current-control stability.
 
+## October 10: table-to-actuator and shuttle audit
+
+Two independent agents checked current 581 main `649dae6fc80779b1bc2dac7d0db4b810ca5ba6ee`, the
+deployed Numbers `dbc4842`, and the overnight candidate. Matching lookup entries alone does not
+establish matched output: controller gains, measured speed, field-pose acceptance and request mode matter.
+
+- No demonstrated factor-of-60, extra-11-degree, alliance mirror or stationary center-distance bug:
+  RPM is divided by 60 once for native RPS, measured RPS is multiplied by 60 once; the hood's
+  119.35:1 native ratio uses absolute angles / 360, seeded at 11 degrees. The steel flywheel's
+  3x belt speed affects reflected simulation inertia, not drum RPM commands.
+- 581 has polynomial RPM/hood/TOF models, but its published regression flags default false.
+  Default interpolation and table values therefore still match. Its actual saved runtime flags are unknown.
+- Deployed Numbers automatically entered a blind fallback feed with zero-distance lookup:
+  **1500 RPM / 35 degrees anywhere**, even when a real feed target would require 2300–2500 RPM.
+  With the inherited 500 RPM tolerance it could start feeding at 1000 RPM. Normal held requests
+  now wait for usable pose rather than selecting this fallback. Blind scoring also bypassed normal
+  localization trust; it is no longer selected by normal score requests.
+- FEED preparation now requires 100 RPM hardware readiness, with raw readiness required so a
+  300-RPM active-state debounce cannot leak into re-entry. Loaded FEED retains a 300 RPM tolerance
+  and 1/15-second falling debounce; sustained loss pauses transport even when optional cancellation
+  is disabled. Both feed states allow the same 50 A shooter supply as scoring. These are available
+  recovery current and launch-readiness changes, not numerical shot-range calibration.
+- A confirmed port error checked obstruction against a primary landing target after aiming chose
+  a backup. The gate now checks the selected target and still rejects any intersected hub clearance.
+- A separate feedforward divergence remains: 581 applies its early 20 A floor when Fuel is present
+  at the tower; Numbers applies it only for a full hopper. Partial loads can lose the floor after 0.1 s.
+  Extending that floor without matching the weaker Numbers speed controller could also worsen
+  the already recorded overspeed. This audit does not silently change that behavior or copy kP 14,
+  which previously hunted on this robot. The supplied simulation ignores additive FOC feedforward,
+  so a passing simulation cannot select those loaded control gains.
+
+Physics Core does not provide an independent absolute field fix. Wheel/gyro odometry continues
+through a camera gap, with the bounded agreeing-fix carry described above; slip/collision or a bad
+initial pose can invalidate it. Neither video nor the available pit logs establish the actual commanded
+range, actual flywheel speed and hood angle during the practice misses. The video supports the
+observed misses, but does not make a numerical table refit or a guaranteed first-match calibration possible.
+
+Primary comparison: [581 shooter](https://github.com/team581/offseason-2026/blob/649dae6fc80779b1bc2dac7d0db4b810ca5ba6ee/comp-bot/src/main/java/frc/robot/shooter/Shooter.java)
+and [regression flags](https://github.com/team581/offseason-2026/blob/649dae6fc80779b1bc2dac7d0db4b810ca5ba6ee/comp-bot/src/main/java/frc/robot/config/FeatureFlags.java).
+
 Six downloaded WPILogs contain stationary/pit activity and no accepted vision fixes, not the moving match. They cannot identify the miss distance, tag visibility, collision recovery or feed failure in that match. When reconnected, inspect the separate `CAEL_P7` log directory recursively and save the actual enabled driving session plus video. The field kit's read-only enabled-run recorder provides additional local evidence without internet.
 
 Thomas subsequently supplied Desktop `auto.mp4` and `match.mp4`. Auto enables around 18.4–18.8 s into its video, collects after exiting the trench, then remains beside the return bump approximately 26.5–37.5 s. Airborne Fuel appears during the stalled interval, consistent with his report of shooting while stuck. The match video shows a near volley around 29–31 s with broad flight paths and later bump traversals; the hub/launch point are partly obscured. These images support investigating physical clearance and shot geometry, but do not give synchronized RPM, camera-reported range, exact landing positions or a numerical shot-table correction.
