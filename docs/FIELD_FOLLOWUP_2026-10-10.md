@@ -16,7 +16,7 @@ Shot preparation takes precedence; a loaded-shot recovery cannot restart the int
 The return keeps the full chassis square until it clears the bump and delays braking until clear.
 Bump travel now requests 3.0 m/s, collection up to 3.2 m/s, trench travel 3.4 m/s, with bounded turn-in segments to avoid
 losing time rejoining after a fast corner. Standard sweeps finish with a bounded stationary volley at the clear return pose
-(Blue left: 2.10 m, 5.464 m), first volley lasting 2.2 seconds and second 2.2–2.6 seconds. Hood/RPM preparation begins at the earlier clear
+(Blue left: 2.10 m, 5.464 m), each volley lasting 2.2 seconds. Hood/RPM preparation begins at the earlier clear
 point; an explicit scoring request follows arrival. Custom moving-shot paths
 retain the 0.75 m/s scoring cap. Existing current, slip and level limits remain.
 This does not prove the chassis can physically clear the bump; check for underside contact if it

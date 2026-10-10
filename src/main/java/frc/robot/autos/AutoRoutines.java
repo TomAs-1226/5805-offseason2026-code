@@ -466,7 +466,7 @@ public final class AutoRoutines {
      * meaningful finish window whether or not the camera is fresh; all normal shot gates still apply.
      */
     private static final double BLIND_SHOT_SHORTEST_S = 2.2;
-    private static final double BLIND_SHOT_LONGEST_S = 2.6;
+    private static final double BLIND_SHOT_LONGEST_S = 2.2;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {
