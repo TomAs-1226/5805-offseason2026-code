@@ -1,5 +1,25 @@
 # Numbers: handoff, 2026-10-08
 
+## October 10: deeper shot investigation and fixed close-shot backup
+
+See [shot investigation](SHOT_INVESTIGATION_2026-10-10.md) for source comparisons, actual recorded
+speed errors and the simulator's limits. Thomas confirms normal RT during practice overshoot.
+An October 8 stationary normal-SCORE sample was +262.134 RPM with trusted localization, 0.0081 m/s
+motion, and -0.0366-degree hood encoder error. Vision loss is not necessary for the recorded speed errors.
+The six downloaded WPILogs still do not contain the actual moving practice-match session.
+
+The focused candidate adds raw +/-50 RPM score entry, asymmetric active scoring tolerance
+(+100/-300 RPM with the existing falling debounce), and persistent speed recovery independent of
+optional cancellation. Held force-shoot is the user-selected **1.42 m center-to-hub close shot**:
+base1350 RPM and12.5-degree hood table, existing13-degree clamp and trims, manual aim, independent
+of odometry range. It keeps mechanism readiness and stops on release. Moving-shot ballistic motion
+is measured separately from the requested velocity used to shape driving. Native gains, additive
+feedforward and measured tables are unchanged; the desktop voltage model omits dynamic current FF
+and models stronger feedback, so it cannot establish loaded physical shot accuracy.
+
+Robot is offline: this is a source/build candidate, not a deployed or physically calibrated robot.
+Use the latest verification report and game-day guide for the exact resulting build and checks.
+
 ## October 9 at home: post-practice candidate
 
 This section supersedes the dated status below. Active checkout remains

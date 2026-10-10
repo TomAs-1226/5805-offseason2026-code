@@ -43,7 +43,8 @@ PREFIXES = ["/Catalyst/RobotManager/", "/Catalyst/HopperManager/", "/Catalyst/Ho
             "/Catalyst/HubActivity/", "/Catalyst/Aim/", "/Catalyst/Shooter/", "/Catalyst/ShooterPrimary/",
             "/Catalyst/Numbers/Shooter/", "/Catalyst/Numbers/Hopper/",
             "/Catalyst/Numbers/Localization/", "/Catalyst/Numbers/Shared/",
-            "/Catalyst/Numbers/Shot/", "/Catalyst/Numbers/Auto/"]
+            "/Catalyst/Numbers/Shot/", "/Catalyst/Numbers/Auto/",
+            "/Catalyst/Feeder/", "/Catalyst/FeederMotor/"]
 OUT = Path(__file__).resolve().parent.parent / "recordings"
 OPTS = ntcore.PubSubOptions(periodic=0.01, sendAll=True, keepDuplicates=True)
 

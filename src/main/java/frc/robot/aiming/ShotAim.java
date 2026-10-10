@@ -22,8 +22,9 @@ import java.util.function.DoubleUnaryOperator;
  * leaves is {@link #EXIT_BEHIND_M} behind the centre by the CAD (the hood pivot); 581 models it at the centre, which
  * {@link #setExitBehindM} can reproduce. Turning at 3 rad/s, 0.286 m gives the exit 0.86 m/s of its own.
  *
- * <p>Plain doubles: field metres, m/s, radians counter-clockwise. One {@link #update} a loop between {@link #start}
- * and {@link #stop}.
+ * <p>Plain doubles: field metres, m/s, radians counter-clockwise. Production calls
+ * {@link #updateMeasuredMotion} each loop between {@link #start} and {@link #stop}; the command-driven
+ * {@link #update} remains available to the existing comparison harnesses.
  */
 public final class ShotAim {
 
@@ -157,6 +158,22 @@ public final class ShotAim {
      */
     public void update(double now, double x, double y, double headingRad, double gyroRateRadps, double driverVx,
             double driverVy, double tx, double ty) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, tx, ty, null);
+    }
+
+    /**
+     * Production shot update: requested velocity shapes driving; measured Blue-field velocity and
+     * gyro rate determine ballistic compensation, including motion of the offset shooter exit.
+     */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double driverVx, double driverVy, double measuredVx, double measuredVy,
+            double tx, double ty) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, tx, ty,
+                new double[] {measuredVx, measuredVy});
+    }
+
+    private void updateMotion(double now, double x, double y, double headingRad, double gyroRateRadps,
+            double driverVx, double driverVy, double tx, double ty, double[] measuredVelocity) {
         if (!active) {
             return;
         }
@@ -176,12 +193,16 @@ public final class ShotAim {
             vy *= s;
         }
 
-        // As on the X1: the governor first, so the aim leads the velocity that will actually be sent; then V8 on the
-        // shooter's heading; then the allocation, in the robot's own frame (the wheel positions are), with the whole
-        // turn the facing request will ask for - feedforward plus its heading loop's correction.
+        // The governor/allocation still shape the driver's command. Ballistic compensation on
+        // the robot uses independently measured motion; the legacy command-driven harness remains.
         double[] g = shaper.govern(dt, vx, vy, x, y, tx, ty);
         double shooterHeading = HeadingTracker.wrap(headingRad + SHOOTER_FACING_RAD);
-        tracker.update(now, x, y, shooterHeading, gyroRateRadps, g[0], g[1], tx, ty);
+        if (measuredVelocity == null) {
+            tracker.update(now, x, y, shooterHeading, gyroRateRadps, g[0], g[1], tx, ty);
+        } else {
+            tracker.updateMeasuredMotion(now, x, y, shooterHeading, gyroRateRadps,
+                    measuredVelocity[0], measuredVelocity[1], tx, ty);
+        }
         HeadingTracker.Aim aim = tracker.aim();
         if (aim == null || !Double.isFinite(tracker.directionRad()) || !Double.isFinite(tracker.feedforwardRadps())) {
             // No usable aim this loop (a pose or velocity that is not a number): nothing it could not use reaches the
@@ -210,7 +231,8 @@ public final class ShotAim {
 
     /** The heading to hand Phoenix's facing request, rad - the robot's front, so the shooter faces the aim. */
     public double robotDirectionRad() {
-        return HeadingTracker.wrap(tracker.directionRad() - SHOOTER_FACING_RAD);
+        return tracker.aim() == null ? Double.NaN
+                : HeadingTracker.wrap(tracker.directionRad() - SHOOTER_FACING_RAD);
     }
 
     /** The turn rate fed forward to the facing request, rad/s. */

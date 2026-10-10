@@ -142,6 +142,27 @@ public final class NumbersAiming implements AimingStatus {
      */
     public void update(double now, RobotManagerState state, boolean red, double x, double y, double headingRad,
             double gyroRateRadps, double driverVx, double driverVy, double speedMps) {
+        updateMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy, speedMps, null);
+    }
+
+    /**
+     * Production motion input. Chassis observations are robot-relative; rotate them by the current
+     * Blue-field heading, without an operator/alliance flip. Driver commands remain separate.
+     */
+    public void updateMeasuredMotion(double now, RobotManagerState state, boolean red, double x, double y,
+            double headingRad, double gyroRateRadps, double driverVx, double driverVy,
+            double measuredRobotVx, double measuredRobotVy) {
+        double c = Math.cos(headingRad);
+        double s = Math.sin(headingRad);
+        double[] measuredField = {measuredRobotVx * c - measuredRobotVy * s,
+                measuredRobotVx * s + measuredRobotVy * c};
+        updateMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                Math.hypot(measuredRobotVx, measuredRobotVy), measuredField);
+    }
+
+    private void updateMotion(double now, RobotManagerState state, boolean red, double x, double y,
+            double headingRad, double gyroRateRadps, double driverVx, double driverVy, double speedMps,
+            double[] measuredField) {
         this.x = x;
         this.y = y;
         this.headingRad = headingRad;
@@ -163,7 +184,12 @@ public final class NumbersAiming implements AimingStatus {
             aim.setTimeOfFlight(mode == ShotAim.Mode.SCORE ? scoreTof : feedTof);
             aim.start(mode, now);
         }
-        aim.update(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, target[0], target[1]);
+        if (measuredField == null) {
+            aim.update(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, target[0], target[1]);
+        } else {
+            aim.updateMeasuredMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                    measuredField[0], measuredField[1], target[0], target[1]);
+        }
         publish(target);
     }
 
@@ -199,6 +225,8 @@ public final class NumbersAiming implements AimingStatus {
     private void publish(double[] target) {
         HeadingTracker.Aim a = aim.tracker().aim();
         if (a == null) {
+            AimPublisher.publishTurret(false, Double.NaN, "stick");
+            AimPublisher.idle();
             return;
         }
         // Ready as RobotManager's gate means it: on target by the time a ball has gone from the feeder to the shooter.

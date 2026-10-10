@@ -19,6 +19,7 @@ import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.simulation.SimHooks;
 
 /** Real manager transitions with ready mechanisms: pose loss and tilt must stop normal transport. */
 class PoseShotWaitTest {
@@ -30,6 +31,7 @@ class PoseShotWaitTest {
   private static HopperManager hopper;
   private static RobotManager robot;
   private static ReadyShooter shooter;
+  private static ReadyHood hood;
 
   private static class ReadyShooter extends Shooter {
     double target;
@@ -41,9 +43,10 @@ class PoseShotWaitTest {
   }
 
   private static class ReadyHood extends Hood {
+    double requestedAngle;
     @Override public boolean atGoal() { return true; }
     @Override public boolean atGoal(double toleranceDeg) { return true; }
-    @Override public void setAngleDeg(double angleDeg) {}
+    @Override public void setAngleDeg(double angleDeg) { requestedAngle = angleDeg; }
   }
 
   private static class RecordingFeeder extends Feeder {
@@ -64,7 +67,8 @@ class PoseShotWaitTest {
     hopper = new HopperManager(new Deploy(), new Intake(), new Conveyor(), feeder,
         () -> false, () -> true);
     shooter = new ReadyShooter();
-    robot = new RobotManager(hopper, new ReadyHood(), shooter, new HubActivity() {
+    hood = new ReadyHood();
+    robot = new RobotManager(hopper, hood, shooter, new HubActivity() {
       @Override public boolean willBeActiveIn(double seconds) { return true; }
     });
     robot.setAutoWarmup(() -> false);
@@ -88,6 +92,166 @@ class PoseShotWaitTest {
   private void tick() {
     robot.periodic();
     hopper.periodic();
+  }
+
+  private void tickAfter(double seconds) {
+    SimHooks.stepTimingAsync(seconds);
+    tick();
+  }
+
+  @Test
+  void normalScoreCannotBorrowActiveReadinessAndPausesPersistentSpeedErrorEvenWithCancellationOff()
+      throws Exception {
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
+    var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
+    cancel.setBoolean(false);
+    robot.holdScore(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    shooter.measuredRpm = Double.NaN;
+    healthy = true;
+    headingReady = true;
+    pitchDeg = 0;
+    rollDeg = 0;
+    robot.setScoringDistanceMeters(2.79);
+    try {
+      SimHooks.pauseTiming();
+      robot.holdScore(true);
+      tick();
+      tickAfter(.02);
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      assertEquals(1560.0, shooter.target * 60.0, 1e-9);
+      assertTrue(feeder.shooting);
+      // The instantaneous fake wheel reaches its new target before real hardware could. First
+      // establish one stable command beyond the 66ms anti-idle-readiness guard; otherwise that
+      // guard correctly pauses on the first bad sample, before falling debounce can bridge it.
+      tickAfter(.10);
+      shooter.measuredRpm = 1310; // −250: allowed during a volley, outside even sim preparation's floor.
+      healthy = false;
+      tickAfter(.02);
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      healthy = true;
+      tickAfter(.02); // The old active debounce is still true after a one-tick pose interruption.
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState(),
+          "raw preparation readiness must not borrow the looser active-speed answer");
+      assertEquals("SPIN-UP", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = 1560;
+      tickAfter(.02);
+      assertEquals(RobotManagerState.SCORE, robot.getState(), "held RT resumes at the intended speed");
+
+      shooter.measuredRpm = 1822; // Recorded normal SCORE had +262 RPM, inside the former ±300 gate.
+      tickAfter(.02);
+      assertEquals(RobotManagerState.SCORE, robot.getState(), "one noisy sample keeps the falling debounce");
+      tickAfter(.08);
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState(),
+          "persistent overspeed cannot continue feeding with cancellation disabled");
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = 1560;
+      tickAfter(.02);
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+
+      shooter.measuredRpm = 1080; // −480 RPM: a sustained loaded loss also pauses the volley.
+      tickAfter(.02);
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      tickAfter(.08);
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = 1310;
+      tickAfter(.02);
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      shooter.measuredRpm = 1560;
+      tickAfter(.02);
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      robot.holdScore(false);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      try {
+        shooter.measuredRpm = Double.NaN;
+        cancel.setBoolean(true);
+        robot.holdScore(false);
+        tick();
+      } finally {
+        SimHooks.resumeTiming();
+      }
+    }
+  }
+
+  @Test
+  void heldForceUsesFixedCloseTargetsAndRecoversSpeedWithoutPoseOrHeading() throws Exception {
+    robot.holdScore(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    shooter.measuredRpm = 900;
+    healthy = false;
+    headingReady = false;
+    pitchDeg = 12;
+    rollDeg = 0;
+    robot.setScoringDistanceMeters(4.92);
+    var nt = NetworkTableInstance.getDefault();
+    var global = nt.getEntry(ShooterConfig.RPM_TRIM_KEY);
+    var near = nt.getEntry(ShooterConfig.NEAR_RPM_TRIM_KEY);
+    var far = nt.getEntry(ShooterConfig.FAR_RPM_TRIM_KEY);
+    var offset = nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY);
+    global.setDouble(1);
+    near.setDouble(1);
+    far.setDouble(1);
+    offset.setDouble(0);
+    try {
+      robot.holdForceShoot(true);
+      tick();
+      Thread.sleep(100);
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FORCE_SCORE, robot.getState());
+      assertEquals(1350, shooter.target * 60, 1e-9);
+      assertEquals(12.5, hood.requestedAngle, 1e-9,
+          "the existing real hood clamps this close-table endpoint to its 13-degree minimum");
+      assertFalse(feeder.shooting);
+
+      global.setDouble(1.1);
+      near.setDouble(1.2);
+      far.setDouble(0.7);
+      offset.setDouble(2);
+      robot.setScoringDistanceMeters(20);
+      tick();
+      assertEquals(1350 * 1.1 * 1.2, shooter.target * 60, 1e-9);
+      assertEquals(14.5, hood.requestedAngle, 1e-9);
+      robot.setScoringDistanceMeters(0.2);
+      tick();
+      assertEquals(1350 * 1.1 * 1.2, shooter.target * 60, 1e-9,
+          "odometry range and far trim cannot change the operator's close shot");
+      shooter.measuredRpm = shooter.target * 60;
+      tick();
+      assertEquals(RobotManagerState.FORCE_SCORE, robot.getState(), "manual aim bypasses pose and heading");
+      assertTrue(feeder.shooting);
+      shooter.measuredRpm += 262;
+      tick();
+      Thread.sleep(100);
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FORCE_SCORE, robot.getState());
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = shooter.target * 60;
+      tick();
+      assertEquals(RobotManagerState.FORCE_SCORE, robot.getState(), "held force resumes when speed recovers");
+      robot.holdForceShoot(false);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      robot.holdForceShoot(false);
+      global.setDouble(1);
+      near.setDouble(1);
+      far.setDouble(1);
+      offset.setDouble(0);
+      shooter.measuredRpm = Double.NaN;
+      healthy = true;
+      headingReady = true;
+      pitchDeg = 0;
+      robot.setScoringDistanceMeters(2.79);
+      tick();
+    }
   }
 
   @Test

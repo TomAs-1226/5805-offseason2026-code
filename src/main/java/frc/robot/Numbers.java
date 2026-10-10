@@ -1188,9 +1188,10 @@ public final class Numbers {
 
     Pose2d pose = drive.getPose();
     double[] asked = driverFieldVelocity();
-    aiming.update(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
-        pose.getRotation().getRadians(), Math.toRadians(pigeon.getYawRate()), asked[0], asked[1],
-        drive.getCurrentSpeed());
+    ChassisVelocities measured = drive.getChassisSpeeds();
+    aiming.updateMeasuredMotion(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
+        pose.getRotation().getRadians(), drive.getYawRateRadPerSec(), asked[0], asked[1],
+        measured.vx, measured.vy);
     // From a pose nothing has placed, no distance: RobotManager keeps its own (2.79 m to the hub),
     // which is the shot to make from a known spot when the robot does not know where it is.
     double scoring = aiming.scoringDistanceM();
@@ -1205,7 +1206,8 @@ public final class Numbers {
 
   /**
    * The velocity teleop is sending, on the field in the Blue Alliance's frame, m/s - the sticks after
-   * the shared control and the acceleration limit; nothing outside teleop. The aim leads its shot by it.
+   * the shared control and the acceleration limit; nothing outside teleop. This shapes driving;
+   * ballistic compensation separately uses measured chassis motion.
    */
   private double[] driverFieldVelocity() {
     double[] auto = autoShotVelocity;

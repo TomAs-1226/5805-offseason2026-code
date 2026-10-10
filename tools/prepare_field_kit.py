@@ -41,6 +41,7 @@ def main():
     shutil.copy2(ROOT/'docs/FIELD_CALIBRATION.md', dest/'Field Calibration.txt')
     shutil.copy2(ROOT/'docs/FIELD_QUICKSTART.md', dest/'Quick Checklist.txt')
     shutil.copy2(ROOT/'docs/GAMEDAY_2026-10-10.md', dest/'Game Day Checks.txt')
+    shutil.copy2(ROOT/'docs/SHOT_INVESTIGATION_2026-10-10.md', dest/'Shot Investigation.txt')
     shutil.copy2(ROOT/'tools/field-assets/FRC2026_WELDED.fmap', dest/'FRC2026_WELDED.fmap')
     launcher = ('@echo off\nsetlocal\n'
                 'set "PYTHONPATH=%~dp0runtime"\n'
@@ -71,13 +72,17 @@ def main():
         'to 7 inches, starting at 90% flywheel speed. Verify saved settings while disabled,\n'
         'then actual motion with Fuel. The kit does not change these values.\n'
         'Keep DS disabled while typing: Space is E-stop even when DS is unfocused.\n'
-        'Stop captures/recorders before a match. Preflight never gates DS enable or field loading.\n\n'
+        'Stop captures/recorders before a match. Preflight never gates DS enable or field loading.\n'
+        'Emergency shot: hold D-pad right, manual rear aim at 1.42m CENTER-to-HUB-center.\n'
+        'Base 1350 RPM, hood table 12.5deg clamped to13deg; existing trims still apply.\n'
+        'Force waits for speed/hood, ignores field pose, and stops on release.\n'
+        'See Shot Investigation.txt for the confirmed faults and test limits.\n\n'
         f'Source: {ROOT}\nMeasurements: {ROOT / "recordings/field-calibration"}\n', encoding='utf-8')
     files = [ROOT/'tools/field_calibration.py', ROOT/'tools/field_kit.py', ROOT/'tools/deploy.py',
              ROOT/'tools/preflight.py', ROOT/'tools/record.py', ROOT/'tools/ds_topics.py',
-             ROOT/'docs/GAMEDAY_2026-10-10.md', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'docs/FIELD_QUICKSTART.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
+             ROOT/'docs/GAMEDAY_2026-10-10.md', ROOT/'docs/SHOT_INVESTIGATION_2026-10-10.md', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'docs/FIELD_QUICKSTART.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
     manifest = {'robot_source': str(ROOT), 'robot_commit': git(ROOT, 'rev-parse', 'HEAD'),
-                'source_dirty': bool(git(ROOT, 'status', '--porcelain')),
+                'source_dirty': bool(git(ROOT, 'status', '--porcelain', '--untracked-files=no')),
                 'library_commit': git(ROOT.parent/'FrcCatalyst-alpha7', 'rev-parse', 'HEAD'),
                 'python': sys.executable, 'pyntcore': '2026.2.2', 'devtools': devtools,
                 'hashes': {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files},

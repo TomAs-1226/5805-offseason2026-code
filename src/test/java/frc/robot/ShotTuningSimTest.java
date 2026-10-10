@@ -67,7 +67,7 @@ class ShotTuningSimTest {
       nt.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(1.2);
       nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).setDouble(2.5);
       manager.setScoringDistanceMeters(2.38); // Measured table sample: hood20deg.
-      manager.holdForceShoot(true);
+      manager.holdScore(true); // Normal range tuning; force now deliberately uses the fixed close preset.
       manager.periodic();
       assertEquals(22.5, nt.getEntry("/Catalyst/Hood/GoalAngle").getDouble(0), 1e-6);
       assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(2.38)*1.2,
@@ -77,7 +77,7 @@ class ShotTuningSimTest {
       manager.periodic();
       assertEquals(Hood.MIN_ANGLE_DEG, nt.getEntry("/Catalyst/Hood/GoalAngle").getDouble(0), 1e-6,
           "the offset must not defeat the physical lower stop");
-      manager.holdForceShoot(false);
+      manager.holdScore(false);
       manager.periodic();
       assertEquals(Hood.MIN_ANGLE_DEG, nt.getEntry("/Catalyst/Hood/GoalAngle").getDouble(0), 1e-6,
           "idle never inherits a shot offset");

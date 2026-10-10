@@ -16,6 +16,23 @@ class HeadingTrackerTest {
     /** Numbers' measured scoring time of flight: longer at 2.42 m than at 3.54 m. */
     private static final DoubleUnaryOperator NUMBERS_TOF = frc.robot.shooter.ShooterConfig.DISTANCE_TO_SCORE_TOF::get;
 
+    @Test
+    void measuredAngularVelocityLeadsTheOffsetExitRatherThanTheReferencesRequestedTurn() {
+        HeadingTracker tracker = new HeadingTracker();
+        tracker.setShooterExit(-.29, 0);
+        tracker.setTimeOfFlight(d -> 1.0);
+        // First observation: the reference has not yet built a requested turn, but the chassis
+        // already rotates at 2 rad/s. The physical exit velocity must enter this very first solve.
+        tracker.updateMeasuredMotion(0, 5, 4, 0, 2, 0, 0, HUB[0], HUB[1]);
+        HeadingTracker.Aim solved = tracker.aim();
+        assertTrue(solved.converged());
+        double[] impact = land(5, 4, solved.headingRad(), 0, 0, 2, -.29, 0,
+                solved.timeOfFlightS(), solved.distanceM());
+        assertEquals(HUB[0], impact[0], 1e-3);
+        assertEquals(HUB[1], impact[1], 1e-3);
+        assertTrue(solved.aimY() > HUB[1] + .5, "measured exit motion needs substantial compensation");
+    }
+
     /**
      * Where a ball lands: it leaves the exit - robot frame (ex, ey), robot at (x, y) facing {@code heading},
      * moving at (vx, vy) and turning at {@code omega} - along the heading at whatever speed covers the

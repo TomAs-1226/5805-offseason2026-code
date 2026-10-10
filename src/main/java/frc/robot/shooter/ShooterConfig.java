@@ -38,10 +38,10 @@ public final class ShooterConfig {
   // because they are Phoenix Followers and their gains are inert; in this port
   // there is exactly one closed loop (the CAN 33 leader), so only these gains
   // exist at all.
-  // 581's kP is 14. Before the October 8 belt flywheel, this robot's drum (0.0039 kg m^2) was a third
-  // of the torque of four Krakens per
-  // amp away from a 23 ms loop) that hunted between 18 and 38 rps at a 29.5 rps goal, every sample,
-  // with the shot gate opening and closing with it (recording of 2026-10-07). 3 is a 100 ms loop.
+  // 581's kP is 14. Numbers changed it to 3 after the October 7 recorded hunting. Phoenix's native
+  // loop runs at 1 kHz; the historical 23/100 ms estimates describe mechanical response at the old
+  // 0.0039 kg m^2 inertia, not the PID update period. Added steel increases reflected inertia about
+  // 2.82x. These unchanged defaults still require loaded hardware validation.
   public static final double KP = 3.0;
   public static final double KS = 6.4;
   public static final double KV = 0.13;
@@ -55,25 +55,13 @@ public final class ShooterConfig {
   // licensed and keep running torque-current FOC on the robot; only RobotBase.isSimulation() (in
   // Shooter's constructor) switches to a plain VelocityVoltage request with the gains below instead.
   //
-  // Converted from KP/KS/KV above via the standard DC motor relationship V = I*R + Ke*v, using
-  // MotorType.KRAKEN_X60's per-motor spec (12 V nominal, 366 A stall, 2.0 A free current, 6000 RPM
-  // free speed):
-  //   R  = 12.0 / 366.0                      = 0.032787 ohm     (volts per amp of armature current)
-  //   Ke = (12.0 - R * 2.0) / (6000.0 / 60.0) = 0.119344 V/rps  (back-EMF constant)
-  //   SIM_KP_VOLTS = KP * R          (amps-of-error -> volts-of-error; the cross term with Ke would
-  //                                   only matter away from steady state, where P is already driving
-  //                                   the error down)
-  //   SIM_KS_VOLTS = KS * R          (amps -> volts: at zero speed, holding current I ~= V / R)
-  //   SIM_KV_VOLTS = KV * R + Ke     (the amp-domain KV current also costs R * I volts, plus the
-  //                                   back-EMF volts an amp-domain model never has to account for)
-  //
-  // An earlier version of this fix found that, run alongside ShootSequenceSimTest in the same JVM,
-  // this R-scaled kP converged too slowly (~26-30 of the 40 target rps in 3 s) and reached for a
-  // much larger empirically-tuned kP instead. That was chasing the wrong cause: build.gradle's
-  // `test { forkEvery = 1 }` (see its comment) is what actually made the sim reliable, by giving each
-  // HAL-based sim test its own JVM instead of sharing a JVM (and Scheduler.getDefault()'s
-  // never-cleaned periodic registrations) with whichever sim test ran before it. With that fixed, the
-  // plain R-scaled gains below converge cleanly and repeatedly (5+ consecutive full-suite passes).
+  // Independent legacy voltage-model baseline for sequencing tests; these are not equivalent to
+  // hardware KP/KS/KV. R=12/366 ohm, Ke=(12-R*2)/100≈0.119344 V/rps. SIM_KP_VOLTS/R≈14 A/rps,
+  // whereas hardware KP is 3. Including target back-EMF in voltage kV adds another Ke/R≈3.64 A/rps
+  // of error feedback in a simple unsaturated DC model. The simulated default command also omits
+  // additive shot feedforward. ShooterGainTuning converts live gain deltas using R while preserving
+  // this baseline. Neither passing HAL sequences nor that conversion validates loaded hardware
+  // tracking. Tests use separate JVMs to avoid shared HAL/scheduler state.
   public static final double SIM_KP_VOLTS = 0.4590; // V per rps of error
   public static final double SIM_KS_VOLTS = 0.2098; // V
   public static final double SIM_KV_VOLTS = 0.1236; // V per rps
@@ -102,8 +90,14 @@ public final class ShooterConfig {
   /** PREPARE_SCORE tolerance: tight, gates entry into SCORE. */
   public static final double RPM_TOLERANCE = 50.0;
 
-  /** SCORE tolerance: loose, so a ball knocking RPM down mid-shot does not cancel the shot. */
+  /** Active scoring underspeed allowance: a ball impact can briefly remove wheel speed. */
   public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 300.0;
+
+  /** Active scoring overspeed allowance; a load impact does not justify a sustained fast shot. */
+  public static final double RPM_TOLERANCE_SCORING_OVERSPEED = 100.0;
+
+  /** Manual close shot selected by the operator; independent of pose and moving-shot range. */
+  public static final double FORCE_SCORING_DISTANCE_METERS = 1.42;
 
   /** Shuttle entry must reach the distance-table speed before transport starts. */
   public static final double RPM_TOLERANCE_PREPARING_FEED = 100.0;

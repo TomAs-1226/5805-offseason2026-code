@@ -116,6 +116,8 @@ public class RobotManager {
   private double requestedShotFeedforwardAmps;
   private double appliedShotFeedforwardAmps;
   private double shotSpeedErrorRpm = Double.NaN;
+  private double shotFeedforwardSourceFeederAmps = Double.NaN;
+  private double shotFeedforwardStateSeconds = Double.NaN;
   // Debounced result of the state-appropriate RPM tolerance check, recomputed each loop.
   private boolean shooterAtSpeedDebounced = false;
   private boolean shooterAtSpeedNow = false;
@@ -182,16 +184,10 @@ public class RobotManager {
     // Recompute the debounced "shooter at speed" against the state-appropriate RPM tolerance. Uses
     // last loop's commandedRpm — matching 581's collectInputs-before-actuation ordering.
     //
-    // Simulation gets a wider floor: Phoenix's torque-request sim settles ~4% (≈66 RPM at scoring
-    // speed) above the setpoint — a model equilibrium offset, not a control bug — which parks the
-    // 581-verbatim 50 RPM tolerance permanently false and stalls PREPARE -> SCORE. Hardware runs
-    // 581's number untouched; sim verifies sequencing.
-    double toleranceRpm =
-        org.wpilib.framework.RobotBase.isSimulation()
-            ? Math.max(shooterToleranceRpmForState(), 180.0)
-            : shooterToleranceRpmForState();
-    boolean rawAtSpeed =
-        commandedRpm > 0.0 && Math.abs(shooter.getVelocityRps() * 60.0 - commandedRpm) <= toleranceRpm;
+    // The voltage simulation needs a wider preparation floor and omits additive shot feedforward.
+    // It verifies sequencing, not hardware tracking. Active scoring keeps the same asymmetric window.
+    boolean rawAtSpeed = shooterSpeedInWindow(shooter.getVelocityRps() * 60.0, commandedRpm,
+        state, org.wpilib.framework.RobotBase.isSimulation());
     shooterAtSpeedNow = rawAtSpeed;
     // The debounce rides through a ball's dip at one speed. Across a change of speed it would carry
     // the old speed's answer - "at 250 RPM" for three loops after the shot asks for 1700 - and a
@@ -218,14 +214,16 @@ public class RobotManager {
 
   private RobotManagerState getNextState(RobotManagerState currentState) {
     return switch (currentState) {
-      // No auto transitions for these — they hold until externally requested out. Outside
-      // autonomous FORCE_SCORE lasts only as long as its button and UNJAM as long as its tap's
-      // time (endUnheldRequest).
-      case UNJAM, FORCE_SCORE, WARMUP_FEED -> currentState;
+      // UNJAM holds for its tap's time; warmup holds until requested out (endUnheldRequest).
+      case UNJAM, WARMUP_FEED -> currentState;
+
+      // Manual aim bypasses pose/heading, but cannot keep transporting at a persistently bad speed.
+      case FORCE_SCORE -> shooterAtSpeedDebounced
+          ? currentState : RobotManagerState.PREPARE_FORCE_SCORE;
 
       case PREPARE_FORCE_SCORE -> {
         // Tuning path: only raw mechanism readiness, no pose/hub/trench/swerve checks.
-        if (shooterAtSpeedDebounced && hood.atGoal()) {
+        if (shooterAtSpeedNow && shooterAtSpeedDebounced && hood.atGoal()) {
           yield RobotManagerState.FORCE_SCORE;
         }
         yield currentState;
@@ -282,6 +280,9 @@ public class RobotManager {
         if (!localizationHealthy() || !localizationTrustworthy() || !chassisLevelForShot()) {
           yield RobotManagerState.PREPARE_SCORE;
         }
+        // Wheel readiness is mandatory. The optional cancellation flag controls aiming/path terms,
+        // not a sustained fast or slow wheel; the falling debounce still bridges brief ball impacts.
+        if (!shooterAtSpeedDebounced) yield RobotManagerState.PREPARE_SCORE;
         if (!isInAllianceZone()) {
           if (zoneFlipsToFeed()) {
             yield RobotManagerState.PREPARE_FEED;
@@ -343,16 +344,18 @@ public class RobotManager {
     requestedShotFeedforwardAmps = 0.0;
     appliedShotFeedforwardAmps = 0.0;
     shotSpeedErrorRpm = Double.NaN;
+    shotFeedforwardSourceFeederAmps = Double.NaN;
+    shotFeedforwardStateSeconds = Double.NaN;
     switch (newState) {
       case IDLE -> {
         idleShooterAndHood();
       }
       case PREPARE_FORCE_SCORE -> {
-        commandShooter(scoreRpm());
+        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
         hood.setAngleDeg(hoodDeg());
       }
       case FORCE_SCORE -> {
-        commandShooter(scoreRpm());
+        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
         hood.setAngleDeg(hoodDeg());
       }
       case WARMUP_SCORE -> {
@@ -422,7 +425,7 @@ public class RobotManager {
         hopperManager.scoreRequest(shouldBeastMode());
       }
       case FORCE_SCORE -> {
-        commandShooter(scoreRpm());
+        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
         applyShootingFeedforward();
         hood.setAngleDeg(hoodDeg());
         hopperManager.scoreRequest(shouldBeastMode());
@@ -476,7 +479,7 @@ public class RobotManager {
         hopperManager.idleRequest();
       }
       case PREPARE_FORCE_SCORE -> {
-        commandShooter(scoreRpm());
+        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
         hood.setAngleDeg(hoodDeg());
         hopperManager.prepareScoreRequest(nearShotSpeed(shooter.getVelocityRps() * 60.0, commandedRpm));
       }
@@ -519,7 +522,7 @@ public class RobotManager {
     if (swerveMovingBeyondSafeSpeed()) return "MOVING TOO FAST";
     if (swerveDriverStillDecidingSotm()) return "STEADY THE STICK";
     if (!imuAccelerationLowEnoughToShoot()) return "ROBOT BUMPED";
-    if (!shooterAtSpeedDebounced) return "SPIN-UP";
+    if (!shooterAtSpeedNow || !shooterAtSpeedDebounced) return "SPIN-UP";
     if (!hood.atGoal()) return "HOOD";
     if (!localizationTrustworthy()) return "POSE NOT TRUSTED";
     if (!hubActive()) return "HUB OFF";
@@ -547,6 +550,8 @@ public class RobotManager {
   /** What is holding the current state back from shooting, for the driver's screen; "" when nothing is. */
   public String blockedBy() {
     String blocker = switch (state) {
+      case PREPARE_FORCE_SCORE -> !shooterAtSpeedNow || !shooterAtSpeedDebounced
+          ? "SPIN-UP" : hood.atGoal() ? null : "HOOD";
       case PREPARE_SCORE -> !localizationHealthy() ? "POSE LOST"
           : isInAllianceZone() ? scoreBlocker() : "OUT OF ZONE";
       case PREPARE_FEED -> feedBlocker();
@@ -706,6 +711,8 @@ public class RobotManager {
     double base = ShooterConfig.FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD.get(
         Double.isFinite(feederAmps) ? feederAmps : 0.0);
     double sec = timeInState();
+    shotFeedforwardSourceFeederAmps = feederAmps;
+    shotFeedforwardStateSeconds = sec;
     double ff;
     if (sec <= ShooterConfig.FULL_HOPPER_FF_WINDOW_SECONDS && hopperManager.isFull()) {
       ff = Math.max(base, ShooterConfig.FULL_HOPPER_INITIAL_FF);
@@ -742,12 +749,15 @@ public class RobotManager {
     return ShooterConfig.DISTANCE_TO_SCORE_TOF.get(scoringDistanceMeters);
   }
 
-  /**
-   * Tight entry tolerances prevent launching into an under-speed wheel. Active score/feed tolerate
-   * a 300 RPM dip plus the falling-edge debounce for individual ball impacts.
-   */
-  private double shooterToleranceRpmForState() {
-    return switch (state) {
+  /** Hardware window: tight entry, wider impact dip, and a smaller active-scoring overspeed limit. */
+  static boolean shooterSpeedInWindow(double measuredRpm, double targetRpm,
+      RobotManagerState state, boolean simulation) {
+    if (!Double.isFinite(measuredRpm) || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return false;
+    boolean activeScoring = switch (state) {
+      case SCORE, FALLBACK_SCORE, FORCE_SCORE -> true;
+      default -> false;
+    };
+    double underspeedTolerance = switch (state) {
       case SCORE, FALLBACK_SCORE, FORCE_SCORE -> ShooterConfig.RPM_TOLERANCE_ACTIVELY_SHOOTING;
       case PREPARE_FEED, PREPARE_FALLBACK_FEED, WARMUP_FEED ->
           ShooterConfig.RPM_TOLERANCE_PREPARING_FEED;
@@ -755,6 +765,14 @@ public class RobotManager {
           ShooterConfig.RPM_TOLERANCE_FEEDING;
       default -> ShooterConfig.RPM_TOLERANCE;
     };
+    double overspeedTolerance = activeScoring
+        ? ShooterConfig.RPM_TOLERANCE_SCORING_OVERSPEED : underspeedTolerance;
+    if (simulation && !activeScoring) {
+      underspeedTolerance = Math.max(underspeedTolerance, 180.0);
+      overspeedTolerance = Math.max(overspeedTolerance, 180.0);
+    }
+    double error = measuredRpm - targetRpm;
+    return error >= -underspeedTolerance && error <= overspeedTolerance;
   }
 
   private boolean hubActive() {
@@ -1069,7 +1087,7 @@ public class RobotManager {
   }
 
   /**
-   * Starts the pit/tuning force-shoot. Guarded so it doesn't restart the prepare phase mid-force-score.
+   * Starts the fixed close manual shot. Guarded so it doesn't restart the prepare phase mid-force-score.
    * Outside autonomous it lasts one loop unless {@link #holdForceShoot} holds it.
    */
   public void forceShootRequest() {
@@ -1237,6 +1255,8 @@ public class RobotManager {
    */
   private double hoodDeg() {
     double tableAngle = switch (state) {
+      case PREPARE_FORCE_SCORE, FORCE_SCORE ->
+          HoodConfig.DISTANCE_TO_SCORE_DEG.get(ShooterConfig.FORCE_SCORING_DISTANCE_METERS);
       case PREPARE_FEED, FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(feedingDistanceMeters);
       case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(PRESET_FEED_DISTANCE);
       case UNJAM -> HoodConfig.DISTANCE_TO_SCORE_DEG.get(UNJAM_SHOT_DISTANCE_METERS);
@@ -1296,6 +1316,7 @@ public class RobotManager {
     CatalystLog.log("RobotManager/State", state.name());
     CatalystLog.log("RobotManager/CommandedRpm", commandedRpm);
     CatalystLog.log("RobotManager/ShooterAtSpeedDebounced", shooterAtSpeedDebounced);
+    CatalystLog.log("RobotManager/ShooterAtSpeedNow", shooterAtSpeedNow);
     CatalystLog.log("RobotManager/ScoringDistanceMeters", scoringDistanceMeters);
     CatalystLog.log("RobotManager/HoodHoming", hoodHoming);
     CatalystLog.log("RobotManager/BlockedBy", blockedBy());
@@ -1303,6 +1324,8 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ShuttleHeld", shuttleHeld);
     CatalystLog.log("RobotManager/ShotFeedforwardRequestedAmps", requestedShotFeedforwardAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardAppliedAmps", appliedShotFeedforwardAmps);
+    CatalystLog.log("RobotManager/ShotFeedforwardSourceFeederAmps", shotFeedforwardSourceFeederAmps);
+    CatalystLog.log("RobotManager/ShotFeedforwardStateSeconds", shotFeedforwardStateSeconds);
     CatalystLog.log("RobotManager/ShotSpeedErrorRpm", shotSpeedErrorRpm);
   }
 }

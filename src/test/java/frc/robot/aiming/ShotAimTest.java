@@ -18,6 +18,65 @@ class ShotAimTest {
         return new ShotAim(new AimDriveShaper(new AimDriveShaper.Config(), WHEELS));
     }
 
+    private static ShotAim measuredAim() {
+        ShotAim a = aim();
+        a.setExitBehindM(0.0);
+        a.setTimeOfFlight(d -> 1.2);
+        a.start(ShotAim.Mode.SCORE, 0.0);
+        return a;
+    }
+
+    @Test
+    void stalledRobotGetsNoBallisticLeadEvenWithAFullDriveCommand() {
+        ShotAim a = measuredAim();
+        for (int i = 0; i < 60; i++) {
+            a.updateMeasuredMotion(i * .02, HUB_X + 3, HUB_Y, 0, 0, -4, 0, 0, 0, HUB_X, HUB_Y);
+        }
+        assertEquals(HUB_X, a.tracker().aim().aimX(), 1e-12);
+        assertEquals(HUB_Y, a.tracker().aim().aimY(), 1e-12);
+        assertEquals(3, a.distanceM(), 1e-12);
+        assertEquals(.75, Math.hypot(a.velocity()[0], a.velocity()[1]), 1e-9,
+                "drive shaping still caps the command independently of actual stalled motion");
+    }
+
+    @Test
+    void brakingMomentumStillLeadsTheShotWhenTheDriveCommandIsZero() {
+        ShotAim a = measuredAim();
+        a.updateMeasuredMotion(0, HUB_X + 3, HUB_Y, 0, 0, 0, 0, -.5, .3, HUB_X, HUB_Y);
+        double flight = ShotAim.effectiveTimeOfFlight(1.2);
+        assertEquals(HUB_X + .5 * flight, a.tracker().aim().aimX(), 1e-12);
+        assertEquals(HUB_Y - .3 * flight, a.tracker().aim().aimY(), 1e-12);
+        assertEquals(0, Math.hypot(a.velocity()[0], a.velocity()[1]), 1e-12);
+    }
+
+    @Test
+    void ballisticLeadFollowsMeasuredDirectionThroughACommandReversal() {
+        ShotAim a = measuredAim();
+        // Driver asks to reverse east, while the robot is still moving west. Do not lead east.
+        a.updateMeasuredMotion(0, HUB_X + 3, HUB_Y, 0, 0, .5, 0, -.5, 0, HUB_X, HUB_Y);
+        double flight = ShotAim.effectiveTimeOfFlight(1.2);
+        assertEquals(HUB_X + .5 * flight, a.tracker().aim().aimX(), 1e-12);
+        // Measured motion reverses next loop; neither delivery learning nor the command filter
+        // may carry the old ballistic direction through this observation.
+        a.updateMeasuredMotion(.02, HUB_X + 3, HUB_Y, 0, 0, -.5, 0, .5, 0, HUB_X, HUB_Y);
+        assertEquals(HUB_X - .5 * flight, a.tracker().aim().aimX(), 1e-12);
+    }
+
+    @Test
+    void missingMeasuredMotionRejectsReadinessAndFacingUntilTheNextValidObservation() {
+        ShotAim a = measuredAim();
+        a.updateMeasuredMotion(0, HUB_X + 3, HUB_Y, 0, 0, 0, 0, 0, 0, HUB_X, HUB_Y);
+        assertTrue(a.atGoal(.15));
+        a.updateMeasuredMotion(.02, HUB_X + 3, HUB_Y, 0, 0, 0, 0, Double.NaN, 0, HUB_X, HUB_Y);
+        assertFalse(a.atGoal(.15));
+        assertTrue(Double.isNaN(a.robotDirectionRad()));
+        a.updateMeasuredMotion(.04, HUB_X + 3, HUB_Y, 0, Double.NaN, 0, 0, 0, 0, HUB_X, HUB_Y);
+        assertFalse(a.atGoal(.15), "missing angular motion must not assume a stationary offset exit");
+        a.updateMeasuredMotion(.06, HUB_X + 3, HUB_Y, 0, 0, 0, 0, 0, 0, HUB_X, HUB_Y);
+        assertTrue(a.atGoal(.15));
+        assertTrue(Double.isFinite(a.robotDirectionRad()));
+    }
+
     /** Standing {@code loops} loops at (x, y) with the robot's front at {@code heading}, the driver still. */
     private static void stand(ShotAim a, double x, double y, double heading, int loops) {
         for (int i = 0; i < loops; i++) {

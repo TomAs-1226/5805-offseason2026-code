@@ -10,8 +10,9 @@ import java.util.function.DoubleUnaryOperator;
  * as it is. {@code SotfComparisonTest} runs it against X1's earlier turret modes and 5805's V7 on a model
  * of X1 fitted to its recordings; docs/sotf-v8.md has the numbers.
  *
- * <p>Each main loop, {@link #update} takes the fused pose, the gyro's own turn rate, the velocity the driver
- * is commanding and the target, and gives the facing request what it needs: a direction to face
+ * <p>Each main loop, {@link #updateMeasuredMotion} takes fused pose and measured chassis motion for the
+ * ballistic solve. The legacy {@link #update} command-driven model remains for comparison harnesses.
+ * Both give the facing request what it needs: a direction to face
  * ({@link #directionRad}) and a turn rate to feed forward ({@link #feedforwardRadps}). How it gets there,
  * and why each step is the way it is:
  * <ol>
@@ -20,7 +21,8 @@ import java.util.function.DoubleUnaryOperator;
  *       and flies for a time that depends on how far it has to go. {@link #solve} finds the heading that
  *       lands it by fixed-point iteration - which needs no monotonic time-of-flight table, unlike a
  *       bisection - and says whether it converged.
- *   <li><b>The velocity is the commanded one, scaled to what the drivetrain delivers.</b> The command is
+ *   <li><b>The production lead uses measured velocity, independently of drive shaping.</b> The legacy
+ *       command-driven harness instead scales commanded velocity to what the drivetrain delivers. Its command is
  *       smooth and a loop ahead of the robot; the measured velocity is neither. But a drivetrain need not
  *       make good all it is asked for - X1's pose moved 0.75-0.83 of its command on 2026-09-17 - so the
  *       ratio the fused pose actually moves by is learned, slowly, and the command scaled by it.
@@ -361,12 +363,29 @@ public final class HeadingTracker {
      */
     public void update(double now, double x, double y, double headingRad, double gyroRateRadps, double vx,
             double vy, double tx, double ty) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, vx, vy, tx, ty, false);
+    }
+
+    /**
+     * Track a shot using measured field velocity and measured angular velocity. The ballistic solve
+     * uses these observations directly, independently of the drive command and delivery learning.
+     * Reference smoothing, heading feedback and the disturbance observer remain unchanged.
+     * A missing motion observation invalidates readiness instead of assuming the robot is still.
+     */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double measuredVx, double measuredVy, double tx, double ty) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, measuredVx, measuredVy, tx, ty, true);
+    }
+
+    private void updateMotion(double now, double x, double y, double headingRad, double gyroRateRadps,
+            double vx, double vy, double tx, double ty, boolean measuredMotion) {
         // A value that is not a number - a pose the estimator lost, a target never set - would otherwise ride
         // the reference and the learned share into every loop after it. Such a loop is not used: the tracker
-        // starts again from the next good one, and aim() reads null until then. (The gyro rate may be NaN;
-        // the observer rests without it.)
+        // starts again from the next good one, and aim() reads null until then. The legacy command
+        // model permits NaN gyro rate for its observer; measured ballistics requires angular motion.
         if (!(Double.isFinite(now) && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(headingRad)
-                && Double.isFinite(vx) && Double.isFinite(vy) && Double.isFinite(tx) && Double.isFinite(ty))) {
+                && Double.isFinite(vx) && Double.isFinite(vy) && Double.isFinite(tx) && Double.isFinite(ty))
+                || (measuredMotion && !Double.isFinite(gyroRateRadps))) {
             reset();
             return;
         }
@@ -383,17 +402,25 @@ public final class HeadingTracker {
         lastDt = dt;
         measuredHeading = headingRad;
 
-        learnDelivery(x, y, vx, vy, dt, gap);
-        double k = gap || config.velocitySmoothingS <= 0 ? 1.0 : 1.0 - Math.exp(-dt / config.velocitySmoothingS);
-        aimVx += k * (delivered * vx - aimVx);
-        aimVy += k * (delivered * vy - aimVy);
+        if (measuredMotion) {
+            // Braking, slip and reversals can separate actual motion from the command in both
+            // magnitude and direction. A learned scalar or command filter must not hide that.
+            aimVx = vx;
+            aimVy = vy;
+        } else {
+            learnDelivery(x, y, vx, vy, dt, gap);
+            double k = gap || config.velocitySmoothingS <= 0 ? 1.0 : 1.0 - Math.exp(-dt / config.velocitySmoothingS);
+            aimVx += k * (delivered * vx - aimVx);
+            aimVy += k * (delivered * vy - aimVy);
+        }
         double avx = aimVx;
         double avy = aimVy;
         double speed = Math.hypot(avx, avy);
 
         // ------------------------------------------------ the aim, for the shot
         double guess = started ? refRad : headingRad;
-        aim = solve(x, y, guess, avx, avy, started ? refRate : 0.0, tx, ty, timeOfFlight, exitX, exitY);
+        double exitOmega = measuredMotion ? gyroRateRadps : started ? refRate : 0.0;
+        aim = solve(x, y, guess, avx, avy, exitOmega, tx, ty, timeOfFlight, exitX, exitY);
         double goalRate = aim.rateRadps();
         // The aim's acceleration is a difference of two rates, so it is smoothed, and kept to what a robot can do.
         double rawAccel = Double.isNaN(lastGoalRate) || gap ? 0.0 : (goalRate - lastGoalRate) / dt;
