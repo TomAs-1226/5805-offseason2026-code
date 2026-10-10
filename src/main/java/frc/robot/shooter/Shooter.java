@@ -166,7 +166,7 @@ public class Shooter {
 
   /**
    * Sets the additive torque-current feedforward in amps. The manager computes this from the feeder
-   * current table plus the SCORE/FEED spin-up floor; the Shooter just applies it.
+   * current table plus the SCORE/FEED initial floor and bounded shortfall recovery; the Shooter just applies it.
    *
    * @param amps additive feedforward current in amps
    */

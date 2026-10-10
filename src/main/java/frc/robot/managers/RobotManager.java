@@ -115,6 +115,7 @@ public class RobotManager {
   private double commandedRpm = 0.0;
   private double requestedShotFeedforwardAmps;
   private double appliedShotFeedforwardAmps;
+  private double shotRecoveryAssistAmps;
   private double shotSpeedErrorRpm = Double.NaN;
   private double shotFeedforwardSourceFeederAmps = Double.NaN;
   private double shotFeedforwardStateSeconds = Double.NaN;
@@ -687,6 +688,13 @@ public class RobotManager {
     }
     commandedRpm = commanded;
     shooter.setTarget(commanded / 60.0);
+    // Clear the previous volley load floor during readiness pauses. Additional torque is bounded,
+    // only requested below target, and still subject to unchanged native/current safeguards.
+    shotRecoveryAssistAmps = state == RobotManagerState.IDLE || state == RobotManagerState.UNJAM
+        ? 0.0 : ShooterConfig.recoveryAssistAmps(shooter.getVelocityRps() * 60.0, commandedRpm);
+    requestedShotFeedforwardAmps = shotRecoveryAssistAmps;
+    appliedShotFeedforwardAmps = shotRecoveryAssistAmps;
+    shooter.setFeedforwardAmps(shotRecoveryAssistAmps);
   }
 
   private void idleShooterAndHood() {
@@ -703,7 +711,7 @@ public class RobotManager {
    * applied only in the actively-shooting states. Base = feeder-current table lookup; a
    * time-limited floor is raised over it for the first moments after entering the state. Branch order
    * is load-bearing: once past the 0.7 s window the 0.1 s branch is also false, so it degrades to
-   * the raw table.
+   * the raw table. A separate bounded shortfall assist vanishes at or above the requested speed.
    */
   private void applyShootingFeedforward() {
     // A feeder current that is not a number would come back from the table as NaN (InterpolatingTable
@@ -722,10 +730,11 @@ public class RobotManager {
     } else {
       ff = base;
     }
-    requestedShotFeedforwardAmps = ff;
     double measuredRpm = shooter.getVelocityRps() * 60.0;
     shotSpeedErrorRpm = measuredRpm - commandedRpm;
-    appliedShotFeedforwardAmps = Double.isFinite(ff) ? ff : 0.0;
+    shotRecoveryAssistAmps = ShooterConfig.recoveryAssistAmps(measuredRpm, commandedRpm);
+    requestedShotFeedforwardAmps = (Double.isFinite(ff) ? ff : 0.0) + shotRecoveryAssistAmps;
+    appliedShotFeedforwardAmps = requestedShotFeedforwardAmps;
     shooter.setFeedforwardAmps(appliedShotFeedforwardAmps);
   }
 
@@ -1258,6 +1267,9 @@ public class RobotManager {
    * distance, the unjam at its literal 3 m.
    */
   private double hoodDeg() {
+    // User-selected maximum shuttle loft, independent of scoring offsets. The actuator's measured
+    // travel/stall clamp remains authoritative; this is not a new physical calibration.
+    if (state.isFeeding() || state == RobotManagerState.WARMUP_FEED) return HoodConfig.SHUTTLE_MAX_HOOD_DEG;
     double tableAngle = switch (state) {
       case PREPARE_FORCE_SCORE, FORCE_SCORE ->
           HoodConfig.DISTANCE_TO_SCORE_DEG.get(ShooterConfig.FORCE_SCORING_DISTANCE_METERS);
@@ -1331,6 +1343,7 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ShuttleHeld", shuttleHeld);
     CatalystLog.log("RobotManager/ShotFeedforwardRequestedAmps", requestedShotFeedforwardAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardAppliedAmps", appliedShotFeedforwardAmps);
+    CatalystLog.log("RobotManager/ShotRecoveryAssistAmps", shotRecoveryAssistAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardSourceFeederAmps", shotFeedforwardSourceFeederAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardStateSeconds", shotFeedforwardStateSeconds);
     CatalystLog.log("RobotManager/ShotSpeedErrorRpm", shotSpeedErrorRpm);

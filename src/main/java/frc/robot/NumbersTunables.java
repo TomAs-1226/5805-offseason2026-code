@@ -91,9 +91,9 @@ final class NumbersTunables {
    */
   static final String AIM_KP = AIM + "Kp";
   static final double AIM_KP_DEFAULT = 6.0;
-  /** The largest turn rate the aim may command, rad/s (X1's 3.0). */
+  /** The largest turn rate the aim may command, rad/s. */
   static final String AIM_MAX_RATE = AIM + "MaxRateRadps";
-  static final double AIM_MAX_RATE_DEFAULT = 3.0;
+  static final double AIM_MAX_RATE_DEFAULT = 3.5;
   /** Where the ball leaves, behind the centre, m: 0.286 by the CAD's hood pivot, 0 for 581's model. */
   static final String AIM_EXIT_BEHIND = AIM + "ExitBehindM";
   /** Whether the aim turns the robot while it scores or feeds; off, the driver turns it. */
@@ -155,6 +155,13 @@ final class NumbersTunables {
         0.7, 1.4, 0.01, null));
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.FEED_RPM_TRIM_KEY, "Shuttle RPM correction", shot,
         0.7, 1.6, 0.01, null));
+    for (int i = 0; i < 4; i++) {
+      t.add(Tunable.number(frc.robot.shooter.ShooterConfig.tunedDistanceKey(i),
+          "Measured shot " + (i + 1) + ": center-to-hub range (0 = unused)", shot,
+          0.0, 6.0, 0.0254, "m"));
+      t.add(Tunable.number(frc.robot.shooter.ShooterConfig.tunedRpmKey(i),
+          "Measured shot " + (i + 1) + ": base RPM", shot, 0.0, 3000.0, 25.0, "RPM"));
+    }
     t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KP_KEY, "Flywheel kP (applies disabled)", shot,
         0.0, 14.0, 0.25, "A/rps"));
     t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KS_KEY, "Flywheel kS (applies disabled)", shot,

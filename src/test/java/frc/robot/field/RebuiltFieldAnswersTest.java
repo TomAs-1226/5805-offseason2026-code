@@ -78,4 +78,33 @@ class RebuiltFieldAnswersTest {
         currentlyRed[0] = false;
         assertEquals(0.791, answers.feedTarget(2.0, 5.5)[0], 1e-9, "blue target's x, same instance");
     }
+    @Test
+    void midfieldNoiseDoesNotSwitchShuttleSidesButDeliberateCrossingDoesForBothAlliances() {
+        for (boolean red : new boolean[] {false, true}) {
+            RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red);
+            double x = red ? 15.0 : 1.5; // Clear of the hubs, isolate side selection.
+            double middle = RebuiltField.FIELD_WIDTH_Y / 2.0;
+            double[] first = answers.feedTarget(x, middle - .1);
+            for (int i = 0; i < 100; i++) {
+                double[] target = answers.feedTarget(x, middle + (i % 2 == 0 ? .1 : -.1));
+                assertArrayEquals(first, target, 1e-9, "centimeter pose changes must not reverse aim");
+                assertTrue(answers.feedPathClear(x, middle));
+            }
+            double[] crossed = answers.feedTarget(x, middle + .30);
+            assertTrue(Math.abs(crossed[1] - first[1]) > 1.0, "crossing the full band selects the other side");
+            assertArrayEquals(crossed, answers.feedTarget(x, middle - .1), 1e-9);
+        }
+    }
+
+    @Test
+    void allianceChangeReselectsAndPathGateChecksTheActualBackup() {
+        boolean[] red = {true};
+        RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red[0]);
+        double[] target = answers.feedTarget(10, 4.0345);
+        assertArrayEquals(new double[] {15.15, 1.0}, target, 1e-9);
+        assertEquals(!RebuiltField.feedPathObstructed(new Translation2d(10, 4.0345),
+                new Translation2d(target[0], target[1])), answers.feedPathClear(10, 4.0345));
+        red[0] = false;
+        assertTrue(answers.feedTarget(10, 4.0345)[0] < 2.0, "no stale Red destination after DS alliance changes");
+    }
 }

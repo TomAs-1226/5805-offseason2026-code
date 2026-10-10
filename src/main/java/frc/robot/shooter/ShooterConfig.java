@@ -168,6 +168,11 @@ public final class ShooterConfig {
   public static final String MANUAL_SCORE_RPM_KEY = "/Catalyst/Numbers/Shooter/ManualScoreRpm";
   public static final double MANUAL_SCORE_MIN_RPM = 800.0;
   public static final double MANUAL_SCORE_MAX_RPM = 3000.0;
+  public static final int TUNED_POINT_COUNT = 4;
+  private static final org.wpilib.networktables.NetworkTableEntry[] TUNED_DISTANCES =
+      new org.wpilib.networktables.NetworkTableEntry[TUNED_POINT_COUNT];
+  private static final org.wpilib.networktables.NetworkTableEntry[] TUNED_RPMS =
+      new org.wpilib.networktables.NetworkTableEntry[TUNED_POINT_COUNT];
   private static final org.wpilib.networktables.NetworkTableEntry MANUAL_SCORE_RPM =
       org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(MANUAL_SCORE_RPM_KEY);
   private static final org.wpilib.networktables.NetworkTableEntry RPM_TRIM =
@@ -188,6 +193,58 @@ public final class ShooterConfig {
     FAR_RPM_TRIM.setDefaultDouble(1.0);
     FEED_RPM_TRIM.setDefaultDouble(1.0);
     MANUAL_SCORE_RPM.setDefaultDouble(0.0);
+    for (int i = 0; i < TUNED_POINT_COUNT; i++) {
+      TUNED_DISTANCES[i] = org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(tunedDistanceKey(i));
+      TUNED_RPMS[i] = org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(tunedRpmKey(i));
+      TUNED_DISTANCES[i].setDefaultDouble(0.0);
+      TUNED_RPMS[i].setDefaultDouble(0.0);
+    }
+  }
+
+  public static String tunedDistanceKey(int slot) { return "/Catalyst/Numbers/Shooter/TunedDistanceMeters" + slot; }
+  public static String tunedRpmKey(int slot) { return "/Catalyst/Numbers/Shooter/TunedRpm" + slot; }
+
+  /** A pair is accepted together; empty, partial and nonfinite measurements never change the table. */
+  public static boolean validTunedPoint(double distanceM, double rpm) {
+    return Double.isFinite(distanceM) && distanceM >= 1.0 && distanceM <= 6.0
+        && Double.isFinite(rpm) && rpm >= 800.0 && rpm <= 3000.0;
+  }
+
+  public static double baseScoringRpm(double distanceM) {
+    double[] distances = new double[TUNED_POINT_COUNT];
+    double[] rpms = new double[TUNED_POINT_COUNT];
+    for (int i = 0; i < TUNED_POINT_COUNT; i++) {
+      distances[i] = TUNED_DISTANCES[i].getDouble(0.0);
+      rpms[i] = TUNED_RPMS[i].getDouble(0.0);
+    }
+    return interpolateScoringRpm(distanceM, distances, rpms);
+  }
+
+  /** Measured points interpolate across their span; the original knots remain outside that span. */
+  static double interpolateScoringRpm(double distanceM, double[] distances, double[] rpms) {
+    if (!Double.isFinite(distanceM)) return Double.NaN;
+    var measured = new java.util.TreeMap<Double, Double>();
+    for (int i = 0; i < Math.min(TUNED_POINT_COUNT, Math.min(distances.length, rpms.length)); i++) {
+      if (!validTunedPoint(distances[i], rpms[i])) continue;
+      Double close = measured.floorKey(distances[i] + 1e-6);
+      if (close != null && Math.abs(close - distances[i]) <= 1e-6) measured.remove(close);
+      measured.put(distances[i], rpms[i]); // A later slot deterministically replaces a duplicate.
+    }
+    if (measured.isEmpty()) return DISTANCE_TO_SCORE_RPM.get(distanceM);
+    var points = new java.util.TreeMap<Double, Double>();
+    double[] baselineDistances = {1.42, 2.79, 3.46, 4.92};
+    for (double baselineDistance : baselineDistances) {
+      if (baselineDistance < measured.firstKey() - 1e-6 || baselineDistance > measured.lastKey() + 1e-6)
+        points.put(baselineDistance, DISTANCE_TO_SCORE_RPM.get(baselineDistance));
+    }
+    points.putAll(measured);
+    var low = points.floorEntry(distanceM);
+    var high = points.ceilingEntry(distanceM);
+    if (low == null) return points.firstEntry().getValue();
+    if (high == null) return points.lastEntry().getValue();
+    if (Double.compare(low.getKey(), high.getKey()) == 0) return low.getValue();
+    double fraction = (distanceM - low.getKey()) / (high.getKey() - low.getKey());
+    return low.getValue() + (high.getValue() - low.getValue()) * fraction;
   }
 
   /** Nonpersistent field-tuning override. Auto always uses the baseline; normal shot guards remain. */
@@ -233,10 +290,16 @@ public final class ShooterConfig {
 
   /** Separate near/far corrections interpolate across the existing 1.42–4.92 m score table. */
   public static double scoringRpm(double distanceM) {
+    return baseScoringRpm(distanceM) * scoringCorrectionMultiplier(distanceM);
+  }
+
+  /** Divide a successful direct RPM by this before storing a base knot, preventing double trim. */
+  public static double scoringCorrectionMultiplier(double distanceM) {
     double fraction = Double.isFinite(distanceM) ? Math.clamp((distanceM - 1.42) / 3.5, 0.0, 1.0) : 0.0;
     double near = safeTrim(NEAR_RPM_TRIM, 1.4);
     double far = safeTrim(FAR_RPM_TRIM, 1.4);
-    return onThisRobot(DISTANCE_TO_SCORE_RPM.get(distanceM)) * (near + (far - near) * fraction);
+    return (REFERENCE_FLYWHEEL_DIAMETER_IN / FLYWHEEL_DIAMETER_IN) * rpmTrim()
+        * (near + (far - near) * fraction);
   }
 
   /** Shuttle correction is independent of the near/far scoring corrections. */
@@ -283,6 +346,16 @@ public final class ShooterConfig {
   public static final double LOW_HOPPER_INITIAL_FF = 15.0;
 
   public static final double LOW_HOPPER_FF_WINDOW_SECONDS = 0.1;
+
+  /** Bounded recovery assist, in addition to the existing native gains and feeder-current model. */
+  public static final double RECOVERY_ASSIST_AMPS_PER_RPS = 3.0;
+  public static final double RECOVERY_ASSIST_MAX_AMPS = 10.0;
+
+  public static double recoveryAssistAmps(double measuredRpm, double targetRpm) {
+    if (!Double.isFinite(measuredRpm) || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return 0.0;
+    return Math.clamp((targetRpm - measuredRpm) / 60.0 * RECOVERY_ASSIST_AMPS_PER_RPS,
+        0.0, RECOVERY_ASSIST_MAX_AMPS);
+  }
 
   /**
    * Ball travel time feeder-to-shooter (s). Not used inside the Shooter — RobotManager passes it as

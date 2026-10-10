@@ -90,7 +90,12 @@ class NumbersShootingSimTest {
     // The aim turns the robot until its back faces the hub, to the east: the front west, 180 degrees.
     run(robot, 150);
     double off = Math.abs(Math.IEEEremainder(headingDeg(robot) - 180.0, 360.0));
-    assertTrue(off < 5.0, "the robot turned its back onto the hub: heading " + headingDeg(robot));
+    var tracker = robot.aiming.shotAim().tracker();
+    assertTrue(off < 5.0, "the robot turned its back onto the hub: heading " + headingDeg(robot)
+        + ", measured omega=" + robot.drive.getChassisSpeeds().omega
+        + ", aim=" + tracker.aim() + ", reference=" + tracker.referenceRad()
+        + ", reference rate=" + tracker.referenceRateRadps()
+        + ", feedforward=" + tracker.feedforwardRadps());
     assertFalse(NetworkTableInstance.getDefault().getEntry("/Catalyst/Aim/State").getString("").isEmpty(),
         "the Console's aim contract is published");
 

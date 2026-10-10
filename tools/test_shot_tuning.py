@@ -1,9 +1,45 @@
 import math
 import unittest
-from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, wait_saved, TRIMS
+from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, wait_saved, TRIMS, POINT_KEYS, point_updates, require_alliance, successful_scoring_rpm, KEYS
 
 
 class ShotPracticeTest(unittest.TestCase):
+    def test_force_shot_with_fixed_distance_cannot_become_a_measured_normal_shot_point(self):
+        rows = [{KEYS[4]: 'FORCE_SCORE', KEYS[0]: 1300.},
+                {KEYS[4]: 'SCORE', KEYS[0]: 1450.},
+                {KEYS[4]: 'FALLBACK_SCORE', KEYS[0]: 1470.}]
+        self.assertEqual(1460., successful_scoring_rpm(rows))
+        self.assertIsNone(successful_scoring_rpm(rows[:1]))
+
+    def test_arbitrary_point_saves_measured_range_without_double_applying_trims(self):
+        values = {**TRIMS, **{key: 0. for key in POINT_KEYS}}
+        values['/Catalyst/Numbers/Shooter/RpmTrim'] = 1.1
+        values['/Catalyst/Numbers/Shooter/NearRpmTrim'] = .95
+        values['/Catalyst/Numbers/Shooter/FarRpmTrim'] = 1.05
+        updates = point_updates(1.9558, 1450., values.get)
+        weight = (1.9558-1.42)/(4.92-1.42)
+        multiplier = 1.1*(.95*(1-weight)+1.05*weight)
+        self.assertEqual(1.9558, updates[POINT_KEYS[0]])
+        self.assertAlmostEqual(1450., updates[POINT_KEYS[1]]*multiplier)
+        values.update(updates)
+        self.assertEqual(set(updates), set(point_updates(1.9608, 1500., values.get)))
+
+    def test_full_or_missing_point_slots_and_invalid_measurements_preserve_saved_table(self):
+        values = {**TRIMS, **{key: 0. for key in POINT_KEYS}}
+        for i in range(4):
+            values[POINT_KEYS[2*i]], values[POINT_KEYS[2*i+1]] = 1.+i, 1400.+100*i
+        for distance, target in ((5., 1500.), (.5, 1500.), (math.nan, 1500.), (2., 0.), (2., None)):
+            with self.assertRaises(ValueError):
+                point_updates(distance, target, values.get)
+        with self.assertRaises(ValueError):
+            point_updates(1.9558, 1450., TRIMS.get)
+
+    def test_tuning_requires_matching_driver_station_alliance(self):
+        require_alliance('blue', {'/DriverStation/IsRedAlliance': False}.get)
+        require_alliance('red', {'/DriverStation/IsRedAlliance': True}.get)
+        for alliance, values in (('red', {'/DriverStation/IsRedAlliance': False}), ('blue', {})):
+            with self.assertRaises(ValueError):
+                require_alliance(alliance, values.get)
     def test_save_confirmation_waits_for_writer_and_refuses_pending_or_failed_save(self):
         status = '/Catalyst/Numbers/Tuning/'
         trim = '/Catalyst/Numbers/Shooter/NearRpmTrim'

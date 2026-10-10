@@ -174,6 +174,7 @@ public final class Numbers {
   public final Deploy deploy;
   /** The Pigeon, through Catalyst: the drivetrain's own Pigeon object is Phoenix's. */
   public final CatalystGyro pigeon;
+  private boolean physicsAccelerationFresh;
   /** Systemcore's own IMU, paired with the Pigeon for angular acceleration and a cross-check. */
   public final SystemCoreIMU onboard;
   public final DualIMU imu;
@@ -391,6 +392,9 @@ public final class Numbers {
     // plan is an exception naming both rather than two devices answering one id.
     drivetrain = NumbersDrivetrain.createDrivetrain();
     drive = NumbersDrivetrain.createSubsystem(drivetrain);
+    // Theoretical wheel free speed at 12V, with a conservative 14.4V battery allowance. This is
+    // an unseen-travel bound, independent of the driver's lower speed cap and current velocity.
+    localization.config().maxPhysicalSpeedMps = drive.getMaxSpeedMPS() * 1.2;
     // Idle until an op mode says otherwise. A default drive command set here would take the sticks
     // during autonomous.
     drive.setDefaultCommand(drive.idle());
@@ -474,7 +478,7 @@ public final class Numbers {
         .chassisSpeedsSource(drive::getChassisSpeeds)
         .moduleStatesSource(drive::getModuleVelocities)
         .dualIMU(imu)
-        .accelerationSource(() -> pigeon.getAcceleration().orElse(new Translation2d()))
+        .accelerationSource(this::freshPhysicsAcceleration)
         .build();
     // Physics Core computes limits; applying them is this class's decision, in periodic(). The
     // chassis-only stability model ignores the deploy and the hood moving the centre of mass - a
@@ -1131,6 +1135,18 @@ public final class Numbers {
         ? signal.getValueAsDouble() : Double.NaN;
   }
 
+  /** Missing/stale accelerometer data is unknown, rather than a fabricated zero acceleration. */
+  private Translation2d freshPhysicsAcceleration() {
+    Translation2d acceleration = pigeon.getAcceleration().orElse(null);
+    double ageX = pigeon.getPigeon().getAccelerationX().getTimestamp().getLatency();
+    double ageY = pigeon.getPigeon().getAccelerationY().getTimestamp().getLatency();
+    physicsAccelerationFresh = acceleration != null && Double.isFinite(acceleration.getX())
+        && Double.isFinite(acceleration.getY()) && (RobotBase.isSimulation()
+            || (Double.isFinite(ageX) && ageX >= 0 && ageX <= .25
+                && Double.isFinite(ageY) && ageY >= 0 && ageY <= .25));
+    return physicsAccelerationFresh ? acceleration : null;
+  }
+
   /**
    * Localization, the hub-tag mode and shot steadiness, once a loop before the aim, so the manager's
    * pose and motion gates read current inputs.
@@ -1152,9 +1168,19 @@ public final class Numbers {
       posePlaced = true;
     }
     CatalystLog.log("Numbers/Localization/PosePlaced", posePlaced);
+    var analysis = physics.analyze();
+    var physicsHealth = physics.health();
+    var physicsQuality = physics.quality();
+    analysis.lastCollision().ifPresent(event -> localization.recordDisturbance(event.timestampSeconds()));
+    ChassisVelocities measured = drive.getChassisSpeeds();
+    // Normal commanded acceleration is a transient shot-steadiness gate, not evidence that the
+    // absolute pose was lost. Invalidate anchors on unexplained motion/traction loss instead.
     LocalizationStatus.Level level = localization.update(now,
         frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), groundTruth || vision.isSeeded(), onField,
-        physics.analyze().isSlipping() || !steadiness.steady(ShotSteadiness.DEFAULT_THRESHOLD_MPS2));
+        analysis.isDisturbed(), pose.getX(), pose.getY(), Math.hypot(measured.vx, measured.vy),
+        physicsAccelerationFresh && physicsHealth.isHealthy() && physicsHealth.sampleAgeSeconds() >= 0.0
+            && physicsHealth.sampleAgeSeconds() <= .25,
+        physicsQuality.translationStdDevMeters());
     RobotManagerState state = robotManager.getState();
     // The cameras go to the hub's tags while the robot scores, and already when a shot is likely
     // soon (a full hopper in our zone, roughly facing the hub): getting the pose ready moves nothing.
@@ -1169,6 +1195,10 @@ public final class Numbers {
     CatalystLog.log("Numbers/Localization/Why", localization.why());
     CatalystLog.log("Numbers/Localization/SecondsSinceFix",
         Math.min(localization.secondsSinceFix(now), 999.0));
+    CatalystLog.log("Numbers/Localization/CarryTravelMeters", localization.carryTravelMeters());
+    CatalystLog.log("Numbers/Localization/PhysicsStdDevMeters", physicsQuality.translationStdDevMeters());
+    CatalystLog.log("Numbers/Localization/PhysicsDisturbed", analysis.isDisturbed());
+    CatalystLog.log("Numbers/Localization/PhysicsAccelerationFresh", physicsAccelerationFresh);
     CatalystLog.log("Numbers/Shot/AccelerationMps2", steadiness.magnitude());
   }
 

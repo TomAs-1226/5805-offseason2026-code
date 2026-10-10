@@ -35,8 +35,10 @@ class PoseShotWaitTest {
 
   private static class ReadyShooter extends Shooter {
     double target;
+    double feedforward;
     double measuredRpm = Double.NaN;
     @Override public void setTarget(double rps) { target = rps; }
+    @Override public void setFeedforwardAmps(double amps) { feedforward = amps; }
     @Override public double getVelocityRps() {
       return Double.isNaN(measuredRpm) ? target : measuredRpm / 60.0;
     }
@@ -97,6 +99,59 @@ class PoseShotWaitTest {
   private void tickAfter(double seconds) {
     SimHooks.stepTimingAsync(seconds);
     tick();
+  }
+
+  @Test
+  void boundedRecoveryAssistsSpinupButVanishesAtSpeedAndOnRelease() {
+    robot.holdScore(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    healthy = true;
+    headingReady = true;
+    pitchDeg = rollDeg = 0;
+    robot.setScoringDistanceMeters(2.79);
+    shooter.measuredRpm = 900;
+    try {
+      robot.holdScore(true);
+      tick();
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertEquals(10.0, shooter.feedforward, 1e-9);
+      assertFalse(feeder.shooting, "extra recovery torque never bypasses feeding readiness");
+      shooter.measuredRpm = 1600;
+      healthy = false; // Keep preparation while independently observing overspeed assistance.
+      tick();
+      assertEquals(0.0, shooter.feedforward, 1e-9);
+      robot.holdScore(false);
+      tick();
+      assertEquals(0.0, shooter.feedforward, 1e-9, "release clears the entire practice recovery request");
+    } finally {
+      robot.holdScore(false);
+      shooter.measuredRpm = Double.NaN;
+      healthy = true;
+      tick();
+    }
+  }
+
+  @Test
+  void heldShuttleRequestsMaximumSafeHoodWithoutInheritingScoringOffset() {
+    robot.holdScore(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    healthy = headingReady = true;
+    pitchDeg = rollDeg = 0;
+    shooter.measuredRpm = Double.NaN;
+    var offset = NetworkTableInstance.getDefault().getEntry(ShooterConfig.HOOD_OFFSET_KEY);
+    offset.setDouble(-5);
+    try {
+      robot.setFeedingDistanceMeters(8.71);
+      robot.holdShuttle(true);
+      tick();
+      assertEquals(frc.robot.hood.Hood.MAX_ANGLE_DEG, hood.requestedAngle, 1e-9);
+    } finally {
+      offset.setDouble(0);
+      robot.holdShuttle(false);
+      tick();
+    }
   }
 
   @Test

@@ -21,5 +21,8 @@ public final class HoodConfig {
     public static final InterpolatingTable DISTANCE_TO_FEED_DEG =
             new InterpolatingTable().add(6.0, 35.0).add(8.71, 40.0).add(13.6, 40.0);
 
+    /** Requested shuttle loft; Hood applies the measured travel and stall limits below this ceiling. */
+    public static final double SHUTTLE_MAX_HOOD_DEG = Hood.MAX_ANGLE_DEG;
+
     private HoodConfig() {}
 }

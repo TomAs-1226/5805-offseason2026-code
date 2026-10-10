@@ -16,6 +16,7 @@ SHOT = '/Catalyst/Numbers/Shooter/'
 MANUAL = SHOT+'ManualScoreRpm'
 TRIMS = {SHOT+'RpmTrim': 1., SHOT+'NearRpmTrim': 1., SHOT+'FarRpmTrim': 1.,
          SHOT+'FeedRpmTrim': 1., SHOT+'HoodOffsetDeg': 0.}
+POINT_KEYS = [SHOT+name+str(i) for i in range(4) for name in ('TunedDistanceMeters', 'TunedRpm')]
 HUBS = {'blue': (4.6255, 4.0346), 'red': (11.9155, 4.0346)}
 KEYS = ['/Catalyst/RobotManager/'+k for k in ('CommandedRpm', 'ScoringBaselineRpm',
         'ScoringDistanceMeters', 'ShotSpeedErrorRpm', 'State', 'BlockedBy')]
@@ -50,6 +51,55 @@ def bounded_rpm(text):
     if not math.isfinite(rpm) or rpm != 0 and not 800 <= rpm <= 3000:
         raise ValueError('Use 0 for table baseline, or 800..3000 RPM.')
     return rpm
+
+
+def point_updates(distance, target_rpm, read):
+    """Store a successful measured target before trims, so the robot applies them only once."""
+    if not isinstance(distance, (int, float)) or not math.isfinite(distance) or not 1 <= distance <= 6:
+        raise ValueError('Measured center-to-hub distance must be 39.4..236.2 inches (1..6m).')
+    if type(target_rpm) not in (int, float) or not math.isfinite(target_rpm):
+        raise ValueError('No finite successful scoring RPM is available to save.')
+    bounded_rpm(target_rpm)
+    if target_rpm == 0:
+        raise ValueError('No successful scoring RPM is available to save.')
+    trims = [read(SHOT+k) for k in ('RpmTrim', 'NearRpmTrim', 'FarRpmTrim')]
+    if any(type(v) not in (int, float) or not math.isfinite(v) or not .7 <= v <= 1.4 for v in trims):
+        raise ValueError('Invalid scoring trim; original settings preserved.')
+    weight = min(1., max(0., (distance-1.42)/(4.92-1.42)))
+    base_rpm = target_rpm/(trims[0]*(trims[1]*(1-weight)+trims[2]*weight))
+    if not 800 <= base_rpm <= 3000:
+        raise ValueError('Base point RPM is outside800..3000; check current trims.')
+    slots = [(read(POINT_KEYS[2*i]), read(POINT_KEYS[2*i+1])) for i in range(4)]
+    if any(type(v) not in (int, float) or not math.isfinite(v) for pair in slots for v in pair):
+        raise ValueError('Measured-point controls missing; deploy the prepared build first.')
+    slot = next((i for i, (d, r) in enumerate(slots) if abs(d-distance) <= .02), None)
+    if slot is None:
+        slot = next((i for i, (d, r) in enumerate(slots) if not (1 <= d <= 6 and 800 <= r <= 3000)), None)
+    if slot is None:
+        raise ValueError('All four measured points are saved. Retest an existing distance to update it.')
+    return {POINT_KEYS[2*slot+1]: base_rpm, POINT_KEYS[2*slot]: distance}
+
+
+def log_point(point):
+    point = {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in point.items()}
+    folder = ROOT/'recordings/shot-tuning'
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder/'saved-points.jsonl').open('a', encoding='utf-8') as file:
+        file.write(json.dumps(point, allow_nan=False)+'\n')
+
+
+def successful_scoring_rpm(rows):
+    targets = [row[KEYS[0]] for row in rows
+               if row.get(KEYS[4]) in ('SCORE', 'FALLBACK_SCORE')
+               and type(row.get(KEYS[0])) in (int, float)
+               and math.isfinite(row[KEYS[0]]) and 800 <= row[KEYS[0]] <= 3000]
+    return statistics.median(targets) if targets else None
+
+
+def require_alliance(alliance, read):
+    red = driver_station_value(read, 'IsRedAlliance')
+    if type(red) is not bool or red != (alliance == 'red'):
+        raise ValueError('Tuner hub and Driver Station alliance differ. Disable and reopen with the DS alliance.')
 
 
 def validate_baseline(values):
@@ -144,7 +194,9 @@ def main():
         if alliance not in HUBS:
             raise ValueError('Choose red or blue; field poses always use Blue coordinates.')
         measured = None
+        successful_volley = None
         while True:
+            point = None
             guard()  # No typing on this laptop while DS is enabled.
             snapshot = {k: read(k) for k in KEYS}
             table = snapshot[KEYS[2]]
@@ -166,7 +218,7 @@ def main():
                 x, y, _ = struct.unpack('<3d', pose)
                 r = math.hypot(x-HUBS[alliance][0], y-HUBS[alliance][1])
                 print(f'Fused robot center-to-hub: {r:.3f}m / {r/.0254:.1f}in; seeded={snapshot["/Catalyst/Vision/Seeded"]}')
-            print('1 Set RPM   2 Test 3 balls / record range   3 Table mode   4 Save successful endpoint RPM')
+            print('1 Set RPM   2 Test 3 balls / record range   3 Table mode   4 Save successful measured RPM')
             print('5 Restore original baseline   0 Exit (manual RPM off)')
             command = input('Choose, or type an RPM directly: ').strip().lower().split()
             if not command:
@@ -180,26 +232,35 @@ def main():
                         measured = distance_m(text+'in' if text.replace('.', '', 1).isdigit() else text)
                         if not measured > 0:
                             raise ValueError('Distance must be positive.')
+                        successful_volley = None
                     command = ['v']
                 elif command == ['3']:
                     command = ['off']
                 elif command == ['4']:
-                    manual = read(MANUAL)
-                    if measured is None or not isinstance(manual, (int, float)) or manual <= 0:
-                        raise ValueError('Test a known distance with manual RPM first.')
-                    endpoint, table = ('near', 1350.) if abs(measured-1.42) <= .10 else ('far', 1900.) if abs(measured-4.92) <= .10 else (None, None)
-                    if endpoint is None:
-                        raise ValueError('Endpoint save requires55.9in close or193.7in far (within4in). At intermediate range, keep recorded results for fitting.')
-                    global_trim = read(SHOT+'RpmTrim')
-                    if not isinstance(global_trim, (int, float)) or not .7 <= global_trim <= 1.4:
-                        raise ValueError('Invalid global trim.')
-                    command = [endpoint, str(manual/(table*global_trim))]
+                    require_alliance(alliance, read)
+                    if successful_volley is None or successful_volley[0] != measured:
+                        raise ValueError('Test this measured distance with 2 and mark it made before saving.')
+                    if successful_volley[2] != {k: read(k) for k in TRIMS}:
+                        raise ValueError('Shot settings changed since the successful volley; retest before saving.')
+                    target = successful_volley[1]
+                    updates = point_updates(measured, target, read)
                     point = {'time': time.time(), 'tape_m': measured, 'alliance': alliance,
-                             'manual_rpm': manual, 'endpoint': endpoint, 'trim': float(command[1]),
-                             'global_trim': global_trim, 'hood_offset_deg': read(SHOT+'HoodOffsetDeg'),
+                             'successful_rpm': target, 'stored_values': updates,
+                             'trims': {k: read(k) for k in TRIMS},
                              'robot_table_range_m': read('/Catalyst/RobotManager/ScoringDistanceMeters'),
                              'robot_commit': read('/Catalyst/Numbers/Build/Commit')}
-                    print(f'Saving {endpoint} trim {float(command[1]):.4f} from {manual:.0f}RPM. Other endpoint unchanged.')
+                    for key, value in updates.items():
+                        write(key, value)
+                    write(MANUAL, 0.)
+                    override_changed = False
+                    wait_saved(read, guard, {**updates, MANUAL: 0.})
+                    print(f'SAVED TO ROBOT: {measured/.0254:.1f}in, {target:.0f}RPM. AUTO + SOTF table; reboot-safe.')
+                    point['robot_save_confirmed'] = True
+                    try:
+                        log_point(point)
+                    except OSError as exc:
+                        print('Robot save succeeded; local point journal could not be written:', exc)
+                    continue
                 elif command == ['5']:
                     command = ['restore']
                 elif command == ['0']:
@@ -210,17 +271,21 @@ def main():
                     write(MANUAL, 0.)
                     override_changed = False
                     if command[0] == 'restore':
-                        for key, value in baseline.items():
+                        successful_volley = None
+                        restored = {**baseline, **{key: 0. for key in POINT_KEYS if read(key) is not None}}
+                        for key, value in restored.items():
                             write(key, value)
-                        wait_saved(read, guard, baseline)
+                        wait_saved(read, guard, {**restored, MANUAL: 0.})
                         print('SAVED TO ROBOT: original baseline restored; manual RPM off. Reboot-safe.')
                     if command[0] == 'q':
                         return 0
                 elif command[0] == 'd':
                     measured = distance_m(' '.join(command[1:]))
+                    successful_volley = None
                     if not measured > 0:
                         raise ValueError('Tape distance must be positive.')
                 elif command[0] == 'rpm' and len(command) == 2:
+                    successful_volley = None
                     rpm = bounded_rpm(command[1])
                     override_changed = override_changed or rpm > 0
                     write(MANUAL, rpm)
@@ -228,6 +293,7 @@ def main():
                     time.sleep(.15)
                     print(f'Live RPM request: {rpm:.0f}. Robot manual-mode acknowledgement: '+str(read('/Catalyst/RobotManager/ManualScoreRpmActive')))
                 elif command[0] in ('near', 'far') and len(command) == 2:
+                    successful_volley = None
                     trim = float(command[1])
                     if not math.isfinite(trim) or not .7 <= trim <= 1.4:
                         raise ValueError('Trim must be .7..1.4; adjust by .02 initially.')
@@ -236,15 +302,10 @@ def main():
                     write(MANUAL, 0.)
                     override_changed = False
                     wait_saved(read, guard, {key: trim})
-                    if point is not None:
-                        point['robot_save_confirmed'] = True
-                        point = {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in point.items()}
-                        folder = ROOT/'recordings/shot-tuning'
-                        folder.mkdir(parents=True, exist_ok=True)
-                        with (folder/'saved-points.jsonl').open('a', encoding='utf-8') as file:
-                            file.write(json.dumps(point, allow_nan=False)+'\n')
                     print('SAVED TO ROBOT: table mode active for AUTO + SOTF; manual RPM off. Reboot-safe.')
                 elif command == ['v']:
+                    require_alliance(alliance, read)
+                    volley_trims = {k: read(k) for k in TRIMS}
                     folder = ROOT/'recordings/shot-tuning'
                     folder.mkdir(parents=True, exist_ok=True)
                     path = folder/time.strftime('volley-%Y%m%d-%H%M%S.csv')
@@ -279,6 +340,8 @@ def main():
                     if ranges:
                         print(f'Volley table range: {statistics.median(ranges):.3f}m / {statistics.median(ranges)/.0254:.1f}in')
                     outcome = input('Result [high/short/made/aim/feed] + notes: ').strip()
+                    target = successful_scoring_rpm(rows)
+                    successful_volley = (measured, target, volley_trims) if target is not None and outcome.lower().split()[:1] == ['made'] else None
                     path.with_suffix('.json').write_text(json.dumps({'tape_m': measured, 'alliance': alliance,
                         'manual_rpm': read(MANUAL), 'trims': {k: read(k) for k in TRIMS}, 'outcome': outcome}, indent=2), encoding='utf-8')
                 else:

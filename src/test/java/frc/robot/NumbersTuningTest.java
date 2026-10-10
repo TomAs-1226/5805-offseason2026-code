@@ -13,6 +13,34 @@ import org.wpilib.networktables.NetworkTableInstance;
 class NumbersTuningTest {
   @TempDir Path directory;
 
+  @Test void arbitraryMeasuredShotAndAimSettingsSurviveDisabledSaveAndReload() throws Exception {
+    Path file = directory.resolve("points.properties");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      nt.getEntry(ShooterConfig.tunedDistanceKey(0)).setDouble(1.9558);
+      nt.getEntry(ShooterConfig.tunedRpmKey(0)).setDouble(1450);
+      nt.getEntry(ShooterConfig.tunedDistanceKey(1)).setDouble(3.0);
+      nt.getEntry(ShooterConfig.tunedRpmKey(1)).setDouble(1600);
+      nt.getEntry(NumbersTunables.AIM_KP).setDouble(8.5);
+      nt.getEntry(NumbersTunables.AIM_MAX_RATE).setDouble(4.0);
+      tuning.periodic(false, 0);
+      assertFalse(Files.exists(file));
+      tuning.periodic(true, .6);
+      assertTrue(tuning.hasSavedFile());
+      assertFalse(tuning.pending());
+    }
+    try (var nt = NetworkTableInstance.create()) {
+      new NumbersTuning(nt, file);
+      assertEquals(1.9558, nt.getEntry(ShooterConfig.tunedDistanceKey(0)).getDouble(0));
+      assertEquals(1450, nt.getEntry(ShooterConfig.tunedRpmKey(0)).getDouble(0));
+      assertEquals(3.0, nt.getEntry(ShooterConfig.tunedDistanceKey(1)).getDouble(0));
+      assertEquals(1600, nt.getEntry(ShooterConfig.tunedRpmKey(1)).getDouble(0));
+      assertEquals(8.5, nt.getEntry(NumbersTunables.AIM_KP).getDouble(0));
+      assertEquals(4.0, nt.getEntry(NumbersTunables.AIM_MAX_RATE).getDouble(0));
+      assertEquals(0, nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).getDouble(-1));
+    }
+  }
+
   @Test void disabledSaveAndRebootRestoreRealSettingsWithoutPersistingSetup() throws Exception {
     Path file = directory.resolve("tuning.properties");
     try (var nt = NetworkTableInstance.create()) {

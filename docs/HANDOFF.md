@@ -1,5 +1,13 @@
 # Numbers: handoff, 2026-10-08
 
+## October 10: after practice-field tuning
+
+See [field follow-up](FIELD_FOLLOWUP_2026-10-10.md) for the latest recovery, alignment,
+midfield target stability, bounded tag-loss carry and persistent measured-point changes. Existing
+successful shot settings and physical calibration remain authoritative. The robot reconnected after
+source preparation; these changes require a verified disabled deployment before they take effect.
+This follow-up supersedes the older active underspeed tolerance and shuttle hood notes below.
+
 ## October 10: deeper shot investigation and fixed close-shot backup
 
 See [shot investigation](SHOT_INVESTIGATION_2026-10-10.md) for source comparisons, actual recorded
