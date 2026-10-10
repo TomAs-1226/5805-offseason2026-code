@@ -49,15 +49,13 @@ class PlaceholdersTest {
   }
 
   @Test
-  void confirmedRollerBusAndRightIdKeepUnverifiedLeftIdMarked() {
+  void confirmedRollerBusAndIdsAreNotPlaceholders() {
     // Load the device plan as robot startup does, including the nested mechanism constants.
     Constants.canPlan();
     List<String> names = Constants.placeholders();
-    // Thomas confirmed can_s4 and right roller 31; the left roller id remains unverified.
+    // Thomas confirmed can_s4, right roller 31 and left roller 50 by live discovery.
     assertFalse(names.contains("INTAKE_BUS"));
     assertFalse(names.contains("Mechanisms.INTAKE_RIGHT"));
-    for (String n : List.of("Mechanisms.INTAKE_LEFT")) {
-      assertTrue(names.contains(n), n + " must remain a placeholder until the device is identified");
-    }
+    assertFalse(names.contains("Mechanisms.INTAKE_LEFT"));
   }
 }

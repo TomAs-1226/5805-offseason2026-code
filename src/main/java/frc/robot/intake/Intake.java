@@ -11,8 +11,8 @@ import frc.robot.Constants;
  * every state by calling the plain {@code void} methods below each loop; direction and neutral
  * behavior come from the motor configuration, not from these methods.
  *
- * <p>Hardware: leader = intake left motor (CAN 16, CounterClockwise_Positive), follower = intake
- * right motor (CAN 17), mounted opposed so the pair counter-rotates. Both coast on neutral; the
+ * <p>Hardware: leader = intake left motor (CAN 50, CounterClockwise_Positive), follower = intake
+ * right motor (CAN 31), mounted opposed so the pair counter-rotates. Both coast on neutral; the
  * mechanism bus ({@link Constants#INTAKE_BUS}).
  */
 public class Intake {

@@ -126,7 +126,7 @@ public final class Constants {
 
   /**
    * The intake rollers, on can_s4 separately from the extension gearboxes, as confirmed by Thomas
-   * on 2026-10-09. The left roller device id still requires live discovery.
+   * on 2026-10-09. Both roller device ids were confirmed by live discovery that day.
    */
   public static final String INTAKE_BUS = "can_s4";
 
@@ -182,8 +182,8 @@ public final class Constants {
     public static final int DEPLOY_LEADER = 38;
     public static final int DEPLOY_FOLLOWER = 39;
 
-    /** 581 had the intake on the roboRIO's own bus; Systemcore has none, so it joins the rest. */
-    public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 26);
+    /** Left intake roller, confirmed by Thomas and discovered on can_s4 on 2026-10-09. */
+    public static final int INTAKE_LEFT = 50;
     /** Right intake roller, confirmed by Thomas and discovered on can_s4 on 2026-10-09. */
     public static final int INTAKE_RIGHT = 31;
 

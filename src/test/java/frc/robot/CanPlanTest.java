@@ -41,6 +41,7 @@ class CanPlanTest {
     assertEquals("can_s4", Constants.INTAKE_BUS);
     assertEquals("can_s3", Constants.EXTENDER_BUS);
     assertEquals(31, Constants.Mechanisms.INTAKE_RIGHT);
+    assertEquals(50, Constants.Mechanisms.INTAKE_LEFT);
     assertEquals(java.util.Set.of("can_s0", "can_s1", "can_s2", "can_s3", "can_s4"),
         new java.util.HashSet<>(Constants.allBuses()));
     assertEquals(Constants.allBuses().size(), new java.util.HashSet<>(Constants.allBuses()).size(), "no bus listed twice");
