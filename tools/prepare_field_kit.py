@@ -64,9 +64,10 @@ def main():
         'If unreachable, power camera and connect to robot LAN; laptop must be on 10.58.5.x/24,\n'
         'using an unused address (not .2 or .11). Wait for camera startup; do not reset it.\n'
         'An Internet connection is irrelevant to the robot LAN. Do not update packages at the field.\n\n'
-        'PRE-DEPLOY CHECK: intake fully-in sensor zero is different from new 2.5-inch-out park.\n'
-        'Confirm its power-on reference before moving it. Saved agitation 2.7 seconds needs 2.4\n'
-        'while disabled, then hardware verification. The kit does not change these values.\n'
+        'PRE-DEPLOY CHECK: fully-in sensor zero differs from the 7-inch park (2 inches out).\n'
+        'Confirm its power-on reference. Current agitation target is one 1.8-second inward sweep\n'
+        'to 7 inches, starting at 90% flywheel speed. Verify saved settings while disabled,\n'
+        'then actual motion with Fuel. The kit does not change these values.\n'
         'Keep DS disabled while typing: Space is E-stop even when DS is unfocused.\n'
         'Stop captures/recorders before a match. Preflight never gates DS enable or field loading.\n\n'
         f'Source: {ROOT}\nMeasurements: {ROOT / "recordings/field-calibration"}\n', encoding='utf-8')

@@ -140,11 +140,11 @@ class ShuffleTest {
 
   @Test
   void slightlyFasterSweepKeepsTheSameEndpoint() {
-    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(2.4);
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(1.8);
     scoreAt(0.0);
-    scoreAt(1.2);
+    scoreAt(0.9);
     assertEquals(8.15, deploy.goal, 1e-9);
-    scoreAt(2.4);
+    scoreAt(1.8);
     assertEquals(7.0, deploy.goal, 1e-9);
     scoreAt(30.0);
     assertEquals(7.0, deploy.goal, 1e-9, "the faster stroke still finishes only once");

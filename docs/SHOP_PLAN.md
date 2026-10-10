@@ -1,5 +1,12 @@
 # Shop plan: last session before the competition
 
+October 9 tuning supersedes the earlier intake/agitation values below: one inward sweep starts
+at 90% of requested flywheel speed, targets 1.8 seconds, and ends at 7.0 inches (2 inches beyond
+the unchanged fully-in reference). Intake/shoot/retract roller outputs are 6.5/3.25/2.75 V.
+The tighter feeding readiness gate remains unchanged. Duration 1.8 and endpoint 7.0 were saved
+and verified on the disabled robot; 21 focused tests and the release build passed. Verify actual
+movement and ball flow: the target duration does not measure physical completion.
+
 Written 2026-10-07 after the second day on the robot. Work down the list in order; each step says what
 "good" looks like and what to do if it is not. Nothing here needs the next step to be finished first
 except where it says so.

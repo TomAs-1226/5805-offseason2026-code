@@ -439,10 +439,10 @@ public class RobotManager {
   // Shoot gate + warmup condition
   // ==========================================================================================
 
-  /** Close to shot speed, independently of the tighter gate that permits feeding. */
+  /** Begin compaction at 90% of shot speed; the tighter feeding readiness gate is separate. */
   static boolean nearShotSpeed(double measuredRpm, double targetRpm) {
     return Double.isFinite(measuredRpm) && Double.isFinite(targetRpm) && targetRpm > 0.0
-        && measuredRpm >= 0.95 * targetRpm && measuredRpm <= 1.05 * targetRpm;
+        && measuredRpm >= 0.90 * targetRpm && measuredRpm <= 1.05 * targetRpm;
   }
 
   /**

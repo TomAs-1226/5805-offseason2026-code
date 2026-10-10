@@ -18,11 +18,11 @@ import frc.robot.Constants;
 public class Intake {
 
   // Reduced on hardware October 9: the original 581 voltages ran these rollers too fast.
-  private static final double INTAKE_VOLTAGE = 6.0; // INTAKE: pull fuel in
+  private static final double INTAKE_VOLTAGE = 6.5; // INTAKE: pull fuel in
   private static final double EJECT_VOLTAGE = -6.0; // EJECT: spit fuel out
-  private static final double SHOOT_VOLTAGE = 3.0; // SHOOT: low-speed agitate while shooting
+  private static final double SHOOT_VOLTAGE = 3.25; // SHOOT: low-speed agitate while shooting
   /** While the intake slides back in: enough to roll Fuel in ahead of it, so none is pinched under it. */
-  private static final double RETRACT_VOLTAGE = 2.5;
+  private static final double RETRACT_VOLTAGE = 2.75;
   // IDLE = 0 V -> NeutralOut (coast), emitted by idle() below rather than a 0 V hold.
 
   // 581 IntakeConfig current limits: 75 A stator, 25 A supply. The supply value is only the boot
@@ -54,7 +54,7 @@ public class Intake {
                 .build());
   }
 
-  /** Runs the intake forward at 6 V to pull fuel into the hopper. */
+  /** Runs the intake forward at 6.5 V to pull fuel into the hopper. */
   public void intake() {
     mechanism.getMotor().setVoltage(INTAKE_VOLTAGE);
   }
@@ -72,7 +72,7 @@ public class Intake {
     mechanism.getMotor().setVoltage(EJECT_VOLTAGE);
   }
 
-  /** Runs a low-speed 3 V agitate to keep fuel moving while shooting. */
+  /** Runs a low-speed 3.25 V agitate to keep fuel moving while shooting. */
   public void shoot() {
     mechanism.getMotor().setVoltage(SHOOT_VOLTAGE);
   }
