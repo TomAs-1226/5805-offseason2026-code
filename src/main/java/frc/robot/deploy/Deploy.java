@@ -63,8 +63,8 @@ public class Deploy {
 
   /** Original calibration reference; never change it to adjust the operational intake target. */
   public static final double MAX_LENGTH_INCHES = 11.8;
-  /** Tiny outward operational adjustment, independent of calibrated stop-to-stop geometry. */
-  public static final double DEPLOYED_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.05;
+  /** Wider collection opening, independent of the original calibrated stop-to-stop geometry. */
+  public static final double DEPLOYED_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.40;
 
   /** Original inner reference; retained for encoder zero and measured-travel scaling. */
   public static final double MIN_LENGTH_INCHES = 5.0;
@@ -72,19 +72,19 @@ public class Deploy {
   /** October 9: 0.5 inch farther inward than the previous bumper-flush stop, still 2 inches out. */
   public static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES + 2.0;
 
-  /** How far inside each physical end the commanded range stops, inches. */
+  /** Original calibration endpoint margin, retained independently of the operational target. */
   static final double END_MARGIN_INCHES = 0.15;
 
   /** Where the carriage sits when it rests on its inner end: where the robot is switched on. */
   static final double REST_INCHES = MIN_LENGTH_INCHES - END_MARGIN_INCHES;
 
-  /** As far out as it is ever sent or allowed: the nominal lengths end here. */
+  /** Original outer calibration reference; the operational target is separate. */
   static final double FAR_INCHES = MAX_LENGTH_INCHES + END_MARGIN_INCHES;
 
   /**
-   * How much of the measured travel the lengths are laid over. The rest is kept clear at the outer end,
-   * so fully out stops this far short of the printed stop (about six rack teeth on Numbers). Asked for
-   * on the robot, 2026-10-06: the intake must not go all the way out.
+   * Original fraction of measured travel used to define the calibration references. Preserve it when
+   * changing the operational target, so stored motor travel continues to map to the same positions.
+   * The operational target and its hardware soft limit still stop short of the printed outer stop.
    */
   public static final double EXTEND_SHARE = 0.85;
 

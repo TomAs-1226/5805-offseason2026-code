@@ -115,14 +115,14 @@ class ShuffleTest {
   }
 
   @Test
-  void tinyOutwardIntakeOffsetDoesNotJumpInwardAtSweepStartOrChangeCompressionEnd() {
+  void widerIntakeOpeningDoesNotJumpInwardAtSweepStartOrChangeCompressionEnd() {
     NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke")
         .setDouble(1.2);
     deploy.measured = Deploy.DEPLOYED_LENGTH_INCHES;
     scoreAt(0);
-    assertEquals(11.85, deploy.goal, 1e-9, "the sweep starts at the actual deployed position");
+    assertEquals(12.20, deploy.goal, 1e-9, "the sweep starts at the actual deployed position");
     scoreAt(.6);
-    assertEquals(9.425, deploy.goal, 1e-9);
+    assertEquals(9.6, deploy.goal, 1e-9);
     scoreAt(1.2);
     assertEquals(7.0, deploy.goal, 1e-9, "fully-out offset never changes inward compression");
     scoreAt(30);
