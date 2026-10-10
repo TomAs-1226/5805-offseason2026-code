@@ -29,7 +29,7 @@ class SweepPathsTest {
     /** Over the bumpers (27 x 28.5 in frame, 3.5 in bumpers), and how far the intake reaches past the front. */
     private static final double LENGTH = 0.864;
     private static final double WIDTH = 0.902;
-    private static final double INTAKE_REACH = 0.17;
+    private static final double INTAKE_REACH = 0.17 + .50 * .0254;
 
     /** How quickly the paper robot's speed can follow what it is asked for. */
     private static final double PLANT_ACCEL = 4.0;
@@ -88,6 +88,11 @@ class SweepPathsTest {
 
     private static Run drive(String label, List<PathPoint> points, int intakeOutAtPoint, Shove shove,
             double firstTuckGateDelay) {
+        return drive(label, points, intakeOutAtPoint, shove, firstTuckGateDelay, -1);
+    }
+
+    private static Run drive(String label, List<PathPoint> points, int intakeOutAtPoint, Shove shove,
+            double firstTuckGateDelay, int shootFromPoint) {
         PathFollower follower = new PathFollower(points, PathFollower.Limits.DEFAULT);
         double x = points.get(0).x();
         double y = points.get(0).y();
@@ -118,8 +123,10 @@ class SweepPathsTest {
                     && out.progressM() >= follower.distanceAt(intakeOutAtPoint)) {
                 intakeFrom = samples.size();
             }
-            double dvx = out.vx() - vx;
-            double dvy = out.vy() - vy;
+            double[] sent = shootFromPoint >= 0 && out.progressM() >= follower.distanceAt(shootFromPoint)
+                    ? AutoRoutines.scoringTranslation(out.vx(), out.vy()) : new double[] {out.vx(), out.vy()};
+            double dvx = sent[0] - vx;
+            double dvy = sent[1] - vy;
             double dv = Math.hypot(dvx, dvy);
             double step = PLANT_ACCEL * DT;
             if (dv > step) {
@@ -147,10 +154,10 @@ class SweepPathsTest {
         return List.of(
                 drive("Sweep 1 out", p.get(0), intakeAt[0]),
                 // The operational tuck is confirmed before the return gate opens.
-                drive("Sweep 1 back", p.get(1), -1),
+                drive("Sweep 1 back", p.get(1), -1, null, 0, p.get(1).size() - 2),
                 drive("Sweep 1 shooting", p.get(2), 0),
                 drive("Sweep 2 out", p.get(3), intakeAt[1]),
-                drive("Sweep 2 back", p.get(4), -1),
+                drive("Sweep 2 back", p.get(4), -1, null, 0, p.get(4).size() - 2),
                 drive("Sweep 2 shooting", p.get(5), 0));
     }
 
@@ -564,6 +571,32 @@ class SweepPathsTest {
     }
 
     @Test
+    void bothPhysicalReturnsContainARealMovingVolleyAfterFullClearance() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                var paths = AutoRoutines.trenchBumpPaths(right, deep);
+                for (int leg : new int[] {1, 4}) {
+                    var points = paths.get(leg);
+                    var start = points.get(points.size() - 2);
+                    var end = points.get(points.size() - 1);
+                    assertTrue(Math.hypot(start.x() - end.x(), start.y() - end.y()) >= 1.25 - 1e-9);
+                    var run = drive("moving return", points, -1, null, 0, points.size() - 2);
+                    double firstMovingAt = run.samples.stream().filter(s -> s.x <= start.x())
+                            .findFirst().orElseThrow().t;
+                    double movingSeconds = run.seconds() - firstMovingAt;
+                    double finish = AutoRoutines.trenchBumpShotFinishSeconds(leg == 1 ? 0 : 1, deep);
+                    System.out.printf("[moving volley right=%s deep=%s leg=%d] moving %.2f finish %.2f total %.2f%n",
+                            right, deep, leg, movingSeconds, finish, movingSeconds + finish);
+                    assertTrue(movingSeconds > 0, "the physical return must actually move while shooting");
+                    assertTrue(movingSeconds + finish >= 1.5,
+                            "incoming momentum can shorten movement; the bounded finish must preserve the combined opportunity: "
+                                    + movingSeconds + " + " + finish);
+                }
+            }
+        }
+    }
+
+    @Test
     void observedFirstTuckWaitStillReservesACompleteSecondPass() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
@@ -572,11 +605,13 @@ class SweepPathsTest {
                     var paths = red ? authored.stream()
                             .map(points -> points.stream().map(AutoRoutines::flipped).toList()).toList() : authored;
                     double first = drive("first out", paths.get(0), 1).seconds()
-                            + drive("first return delayed tuck", paths.get(1), -1, null, 2.76).seconds()
+                            + drive("first return delayed tuck", paths.get(1), -1, null, 2.76,
+                                    paths.get(1).size() - 2).seconds()
                             + drive("first shot marker", paths.get(2), 0).seconds()
                             + AutoRoutines.trenchBumpShotFinishSeconds(0, deep);
                     double second = drive("second out", paths.get(3), 2).seconds()
-                            + drive("second return", paths.get(4), -1).seconds()
+                            + drive("second return", paths.get(4), -1, null, 0,
+                                    paths.get(4).size() - 2).seconds()
                             + drive("second shot marker", paths.get(5), 0).seconds()
                             + AutoRoutines.trenchBumpShotFinishSeconds(1, deep);
                     System.out.printf("[delayed tuck right=%s deep=%s red=%s] first %.2f second %.2f finish %.2f%n",

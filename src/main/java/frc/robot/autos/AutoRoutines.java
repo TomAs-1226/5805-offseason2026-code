@@ -244,7 +244,7 @@ public final class AutoRoutines {
     /** The bump is crossed square on, 13 cm toward the hub from its centre as 581 does. */
     private static final double BUMP_Y = 5.464;
 
-    /** Fully clear of the bump and its stopping distance: the stationary volley pose. */
+    /** Fully clear of the bump and its stopping distance: the moving return's endpoint. */
     private static final double BUMP_OFF_X = 2.10;
 
     /** The heading the moving shot begins at: the back at the hub, led for the robot's own speed. */
@@ -467,8 +467,8 @@ public final class AutoRoutines {
      * The moving leg may spend its whole time waiting for readiness. Give the stopped volley a
      * meaningful finish window whether or not the camera is fresh; all normal shot gates still apply.
      */
-    private static final double BLIND_SHOT_SHORTEST_S = 1.0;
-    private static final double BLIND_SHOT_LONGEST_S = 1.0;
+    private static final double BLIND_SHOT_SHORTEST_S = 0.6;
+    private static final double BLIND_SHOT_LONGEST_S = 0.6;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {
@@ -476,8 +476,8 @@ public final class AutoRoutines {
     }
 
     static double trenchBumpShotFinishSeconds(int cycle, boolean deep) {
-        // Shorter bounded volleys reserve travel time for two actual collection passes.
-        return cycle == 0 ? 1.0 : BLIND_SHOT_LONGEST_S;
+        // The real return owns the moving volley; this short finish preserves feed continuity.
+        return BLIND_SHOT_LONGEST_S;
     }
 
     /**
@@ -516,8 +516,8 @@ public final class AutoRoutines {
     private static List<RoutineStep> sweepCycle(
             String label, RoutineStep out, List<PathPoint> back, List<PathPoint> shooting, PowerState intakePower,
             double volleyMaxSeconds) {
-        // Stop at the clear shot point and spend the full bounded volley there. The preview's
-        // stationary shot marker is not an additional DrivePath and does not consume travel time.
+        // The actual return drives its last fully clear 1.25 metres under SOTF. Keep the authored
+        // travel caps: a low waypoint cap before clearance would plan braking on the ramp.
         List<PathPoint> backAndShooting = back;
         return List.of(
                 new RoutineStep.Power(intakePower),
@@ -533,12 +533,11 @@ public final class AutoRoutines {
                 // Warm-up changes power to SCORING on entry. Restore travel torque for the bump;
                 // PREPARE_SCORE at the clear shooting point restores the scoring limits.
                 new RoutineStep.Power(intakePower),
-                // Cross with travel power; the following aimed finish owns the stationary volley.
+                // Cross with travel power, then score while moving only after full-body clearance.
                 new RoutineStep.DrivePath(label + " return to shot", backAndShooting, PATH_TIMEOUT_S,
-                        back.size() - 2, RobotRequest.PREPARE_SCORE, back.size() - 1),
-                // The follower arrives within its endpoint tolerance, before exact progress equals
-                // the last point. Explicitly start the stationary shot rather than depend on that
-                // unreachable equality. Normal held-shot, pose, heading and inclination gates apply.
+                        back.size() - 2, RobotRequest.PREPARE_SCORE, back.size() - 2),
+                // Keep the normal request through a short finish after the real moving volley.
+                // Both moving and stopped phases preserve every normal readiness gate.
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
                 new RoutineStep.AimedShotEither(
                         new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds),
@@ -841,6 +840,13 @@ public final class AutoRoutines {
         return request != RobotRequest.PREPARE_SCORE || levelForShot;
     }
 
+    /** Post-clearance scoring speed is physical even when pose/readiness keeps the aim inactive. */
+    static double[] scoringTranslation(double vx, double vy) {
+        double speed = Math.hypot(vx, vy);
+        double scale = speed > SHOOTING_SPEED ? SHOOTING_SPEED / speed : 1;
+        return new double[] {vx * scale, vy * scale};
+    }
+
     /**
      * Follow a path with {@link PathFollower}. The points are mirrored for Red as the leg starts, so one
      * built before the alliance was known still drives the right way.
@@ -912,6 +918,7 @@ public final class AutoRoutines {
                             ? new double[] {crossing.vx(), crossing.vy()}
                             : unstick.adjust(crossing.vx(), crossing.vy(), pose.getX(), pose.getY(), now,
                                 out.holdingAtGate(), follower[0].inGateCrossing(pose.getX(), pose.getY()));
+                    if (shooting) v = scoringTranslation(v[0], v[1]);
                     // A shooting leg: the path says where to go and the aim turns the robot. If the aim
                     // is not up (RobotManager has not begun the shot, or will not) the path's own
                     // heading stands, which on these legs is the back roughly at the hub anyway.

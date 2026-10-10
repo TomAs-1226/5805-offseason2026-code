@@ -17,13 +17,20 @@ to one second, and the physical-crossing latch to two seconds; path timeout rema
 False wheel progress cannot release the second pass intake while it is still on the incline.
 These checks use odometry and attitude; they cannot prove physical clearance during wheel slip.
 
-Both sweep scoring windows are now one second, preserving collection time for two passes.
-The second-cycle reserve is 9.1 seconds, admitting it before 10.7 seconds; the independent
-19.8-second routine deadline and lost-path abort remain. This intentionally trades a shorter
-first and second volley for another collection pass. The regression includes the recorded
-2.76-second first tuck-gate wait and checks both sides/alliances and shallow/deep variants.
-Additional physical delays can still shorten or cancel a second pass; no software check can
-establish ramp traction or underside clearance.
+The one-second stationary volleys are superseded by real shoot-on-the-fly return travel.
+Once the carriage/body is clear at Blue x3.35 and the fresh level/normal scoring guards pass,
+PREPARE_SCORE and MovingAim own the remaining 1.25 m return to Blue x2.10. Translation is
+explicitly capped at 0.75 m/s even if aiming becomes unavailable; shot lead uses measured chassis
+velocity. Authored bump waypoint speeds stay at 3.0 m/s so a scoring cap cannot slow its preceding
+ramp segment. No one-second firing cutoff remains: normal shooting runs during the clear return
+until the path finishes, then continues through a bounded 0.6-second endpoint finish. Routine
+cancellation stops the shooter and intake as before.
+
+The second-cycle reserve remains 9.1 seconds, admitting it before 10.7 seconds; the independent
+19.8-second deadline and lost-path abort remain. Timing checks model the actual 0.75 m/s moving
+shot cap and the recorded 2.76-second first tuck-gate wait on both sides/alliances and shallow/deep
+variants. Additional physical delays can still shorten or cancel a second pass; these checks do
+not establish ramp traction, shot accuracy or underside clearance.
 
 Both auto OUT requests use the shared 12.35-inch deployed target, exactly 0.50 inch beyond
 11.85. Ramp tuck stays at 7 inches. The right-only CAN31 configuration, damaged CAN50 neutral,

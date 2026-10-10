@@ -23,6 +23,16 @@ class AutoRoutinesTest {
     private static final double EPS = 1e-6;
 
     @Test
+    void theClearMovingShotHasAnExplicitCapEvenWhenAimingCannotActivate() {
+        double[] diagonal = AutoRoutines.scoringTranslation(-3, 4);
+        assertEquals(.75, Math.hypot(diagonal[0], diagonal[1]), EPS);
+        assertEquals(-.6, diagonal[0] / Math.hypot(diagonal[0], diagonal[1]), EPS);
+        double[] slow = AutoRoutines.scoringTranslation(.2, -.1);
+        assertEquals(.2, slow[0], EPS);
+        assertEquals(-.1, slow[1], EPS);
+    }
+
+    @Test
     void onlyTheActualSquareBumpRoutesReceiveTheLoadedTurnBudget() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
@@ -223,7 +233,7 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    double seconds = 1.0;
+                    double seconds = 0.6;
                     assertEquals(new RoutineStep.AimedShot(seconds, seconds),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
@@ -331,8 +341,12 @@ class AutoRoutinesTest {
                     assertEquals(RobotRequest.PREPARE_SCORE, back.request());
                     assertEquals(back.bluePoints().size() - 2, back.requestAtPoint(),
                             "prepare hood/RPM once the full body is clear, before stopping to shoot");
-                    assertEquals(back.bluePoints().size() - 1, back.shootFromPoint(),
-                            "path aim takes over only at the stationary shot point");
+                    assertEquals(back.bluePoints().size() - 2, back.shootFromPoint(),
+                            "the real moving volley starts at the fully clear return point");
+                    assertTrue(Math.hypot(back.bluePoints().get(back.shootFromPoint()).x()
+                            - back.bluePoints().get(back.bluePoints().size() - 1).x(),
+                            back.bluePoints().get(back.shootFromPoint()).y()
+                            - back.bluePoints().get(back.bluePoints().size() - 1).y()) >= 1.25 - EPS);
                     assertTrue(back.timeoutSeconds() <= 7.0);
                     assertEquals(new RoutineStep.Request(RobotRequest.STOW_INTAKE), cycle.get(warmup - 1),
                             "the intake must tuck immediately after collecting, before the return");
