@@ -682,7 +682,7 @@ public class RobotManager {
       commanded = Math.min(commanded, ShooterConfig.PIT_FUNCTIONALITY_RPM);
     }
     commanded = Math.min(commanded, ShooterConfig.MAX_SAFE_RPM);
-    if (Math.abs(commanded - commandedRpm) > ShooterConfig.RPM_TOLERANCE_ACTIVELY_SHOOTING) {
+    if (Math.abs(commanded - commandedRpm) > ShooterConfig.TARGET_CHANGE_RESET_RPM) {
       commandedRpmChangedAt = Timer.getTimestamp();
     }
     commandedRpm = commanded;

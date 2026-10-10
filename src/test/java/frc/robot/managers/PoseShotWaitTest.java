@@ -126,7 +126,7 @@ class PoseShotWaitTest {
       // establish one stable command beyond the 66ms anti-idle-readiness guard; otherwise that
       // guard correctly pauses on the first bad sample, before falling debounce can bridge it.
       tickAfter(.10);
-      shooter.measuredRpm = 1310; // −250: allowed during a volley, outside even sim preparation's floor.
+      shooter.measuredRpm = 1310; // −250: outside both scoring and simulation preparation windows.
       healthy = false;
       tickAfter(.02);
       assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
@@ -151,12 +151,16 @@ class PoseShotWaitTest {
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState());
 
-      shooter.measuredRpm = 1080; // −480 RPM: a sustained loaded loss also pauses the volley.
+      shooter.measuredRpm = 1360; // −200 RPM: moderate loaded loss previously fed indefinitely.
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState());
       tickAfter(.08);
-      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState(),
+          "sustained moderate droop must pause feeding even when cancellation is off");
       assertFalse(feeder.shooting);
+      tickAfter(.10);
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState(),
+          "a still-slow wheel must remain paused");
       shooter.measuredRpm = 1310;
       tickAfter(.02);
       assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());

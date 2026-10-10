@@ -90,8 +90,11 @@ public final class ShooterConfig {
   /** PREPARE_SCORE tolerance: tight, gates entry into SCORE. */
   public static final double RPM_TOLERANCE = 50.0;
 
-  /** Active scoring underspeed allowance: a ball impact can briefly remove wheel speed. */
-  public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 300.0;
+  /** Large target steps reset stale speed readiness; separate from the loaded scoring window. */
+  public static final double TARGET_CHANGE_RESET_RPM = 300.0;
+
+  /** Active scoring underspeed allowance; debounce bridges brief impacts, not sustained droop. */
+  public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 100.0;
 
   /** Active scoring overspeed allowance; a load impact does not justify a sustained fast shot. */
   public static final double RPM_TOLERANCE_SCORING_OVERSPEED = 100.0;

@@ -20,8 +20,10 @@ class ShotSpeedWindowTest {
     }
     for (var state : new RobotManagerState[] {RobotManagerState.SCORE, RobotManagerState.FORCE_SCORE,
         RobotManagerState.FALLBACK_SCORE}) {
-      assertTrue(RobotManager.shooterSpeedInWindow(1260, 1560, state, false));
-      assertFalse(RobotManager.shooterSpeedInWindow(1259.9, 1560, state, false));
+      assertTrue(RobotManager.shooterSpeedInWindow(1460, 1560, state, false));
+      assertFalse(RobotManager.shooterSpeedInWindow(1459.9, 1560, state, false));
+      assertFalse(RobotManager.shooterSpeedInWindow(1410, 1560, state, false),
+          "moderate loaded droop must pause scoring after the falling debounce");
       assertTrue(RobotManager.shooterSpeedInWindow(1660, 1560, state, false));
       assertFalse(RobotManager.shooterSpeedInWindow(1660.1, 1560, state, false));
       assertFalse(RobotManager.shooterSpeedInWindow(1664.880, 1402.746, state, false),
