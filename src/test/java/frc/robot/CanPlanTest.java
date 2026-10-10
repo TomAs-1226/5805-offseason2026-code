@@ -37,7 +37,11 @@ class CanPlanTest {
       assertEquals(drivetrain, Constants.DRIVETRAIN_BUS.equals(d.bus()),
           d.name() + " is on " + d.bus());
     }
-    // The robot as wired uses fewer buses than the plan had: the backpack is one, the intake another.
+    // Intake rollers and extension gearboxes use separate physical Systemcore ports.
+    assertEquals("can_s4", Constants.INTAKE_BUS);
+    assertEquals("can_s3", Constants.EXTENDER_BUS);
+    assertEquals(java.util.Set.of("can_s0", "can_s1", "can_s2", "can_s3", "can_s4"),
+        new java.util.HashSet<>(Constants.allBuses()));
     assertEquals(Constants.allBuses().size(), new java.util.HashSet<>(Constants.allBuses()).size(), "no bus listed twice");
   }
 

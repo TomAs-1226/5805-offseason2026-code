@@ -42,8 +42,8 @@ import org.wpilib.math.geometry.Translation3d;
  *       one bus, and this is the bus worth spending on them - see the controller note below.
  *   <li>{@link #SHOOTER_BUS}: {@code can_s0}. Shooter, hood and feeder: the shot, together.
  *   <li>{@link #SENSOR_BUS}: {@code can_s1}. The hopper CANrange, and the power board.
- *   <li>{@link #INTAKE_BUS}: {@code can_s3}. Intake rollers and the conveyor.
- *   <li>{@link #EXTENDER_BUS}: {@code can_s4}. The deploy - the intake extender - on its own.
+ *   <li>{@link #INTAKE_BUS}: {@code can_s4}. Intake rollers, separate from the extension gearboxes.
+ *   <li>{@link #EXTENDER_BUS}: {@code can_s3}. The deploy - the intake extender - on its own.
  * </ul>
  *
  * <p><b>The five buses are three controllers.</b> {@code can_s0}+{@code can_s1} share an SPI host
@@ -125,10 +125,10 @@ public final class Constants {
   public static final String SENSOR_BUS = "can_s1";
 
   /**
-   * The intake rollers. None answered on 2026-10-06, so this is still the plan: the intake's own
-   * harness, where its two gearbox motors are.
+   * The intake rollers, on can_s4 separately from the extension gearboxes, as confirmed by Thomas
+   * on 2026-10-09. Roller device ids still require live discovery.
    */
-  public static final String INTAKE_BUS = placeholder("INTAKE_BUS", "can_s3");
+  public static final String INTAKE_BUS = "can_s4";
 
   /** The deploy: the two intake gearbox motors. Read from the robot 2026-10-06, on can_s3. */
   public static final String EXTENDER_BUS = "can_s3";
