@@ -4,13 +4,22 @@
 
 - Q7 saved locally; tracked shuttle blocked by lost pose, auto by persistent chassis inclination.
   Travel already retained 70 A. Return geometry now accounts for the whole bumper footprint before
-  turning/braking, with bounded faster bump and collection speeds.
+  turning/braking, with 3.0 m/s bump and up to 3.2 m/s collection requests (2.6 m/s through the first
+  0.5 m of a shallow strip). Returns explicitly tuck and
+  verify retraction before crossing. The second pass uses a shorter bump route with a complete-cycle
+  reserve; the final-point speed cap no longer slows the preceding ramp segment.
 - Explicit autonomous OUT collection starts without another INTAKE marker, while STOW/idle/cleanup
   disarm its latch. Shot preparation remains dominant over this implicit collection.
 - Explicit held Y + D-pad-right manual shuttle uses the existing 8.71 m feed target and saved trim,
   maximum measured hood, and finite stationary/level/hood/RPM guards. No automatic blind fallback.
   Releasing Y cannot reinterpret the remaining D-pad press as a close force shot.
-- No Catalyst library edit or normal scoring retune. Current controls and physical limitations are
+- The subsequent batch adds a bounded +1 V collection boost after two continuous seconds and a
+  separate scoring-only multiplier of 1555/1560. Other calibration and shuttling are preserved.
+  Full deployment gains a separate 11.85-inch operational target; calibrated geometry stays unchanged.
+  Agitation defaults to one 1.2-second inward stroke, retaining the 7-inch endpoint and recovery pauses.
+  Driver input is capped before velocity limiting during scoring to avoid retaining phantom full speed.
+  Outward carriage voltage is capped at 4 V; reverse remains 3 V with the original protections.
+  No Catalyst library edit. Current controls and physical limitations are
   recorded in [Field follow-up](FIELD_FOLLOWUP_2026-10-10.md).
 
 ## October 10 practice follow-up

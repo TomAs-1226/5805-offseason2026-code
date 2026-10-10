@@ -163,6 +163,9 @@ public final class ShooterConfig {
   public static final String HOOD_OFFSET_KEY = "/Catalyst/Numbers/Shooter/HoodOffsetDeg";
   public static final String NEAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/NearRpmTrim";
   public static final String FAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FarRpmTrim";
+  /** Small scoring correction; independent of the global trim used by shuttling. */
+  public static final String SCORE_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/ScoreRpmTrim";
+  public static final double DEFAULT_SCORE_RPM_TRIM = 1555.0 / 1560.0;
   public static final String FEED_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FeedRpmTrim";
   /** Temporary scoring target in RPM; zero restores the unchanged table and saved trims. */
   public static final String MANUAL_SCORE_RPM_KEY = "/Catalyst/Numbers/Shooter/ManualScoreRpm";
@@ -185,6 +188,8 @@ public final class ShooterConfig {
       org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(FAR_RPM_TRIM_KEY);
   private static final org.wpilib.networktables.NetworkTableEntry FEED_RPM_TRIM =
       org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(FEED_RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry SCORE_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(SCORE_RPM_TRIM_KEY);
 
   static {
     RPM_TRIM.setDefaultDouble(1.0);
@@ -192,6 +197,7 @@ public final class ShooterConfig {
     NEAR_RPM_TRIM.setDefaultDouble(1.0);
     FAR_RPM_TRIM.setDefaultDouble(1.0);
     FEED_RPM_TRIM.setDefaultDouble(1.0);
+    SCORE_RPM_TRIM.setDefaultDouble(DEFAULT_SCORE_RPM_TRIM);
     MANUAL_SCORE_RPM.setDefaultDouble(0.0);
     for (int i = 0; i < TUNED_POINT_COUNT; i++) {
       TUNED_DISTANCES[i] = org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(tunedDistanceKey(i));
@@ -299,7 +305,12 @@ public final class ShooterConfig {
     double near = safeTrim(NEAR_RPM_TRIM, 1.4);
     double far = safeTrim(FAR_RPM_TRIM, 1.4);
     return (REFERENCE_FLYWHEEL_DIAMETER_IN / FLYWHEEL_DIAMETER_IN) * rpmTrim()
-        * (near + (far - near) * fraction);
+        * (near + (far - near) * fraction) * scoreRpmTrim();
+  }
+
+  public static double scoreRpmTrim() {
+    double value = SCORE_RPM_TRIM.getDouble(DEFAULT_SCORE_RPM_TRIM);
+    return Double.isFinite(value) ? Math.clamp(value, 0.7, 1.4) : DEFAULT_SCORE_RPM_TRIM;
   }
 
   /** Shuttle correction is independent of the near/far scoring corrections. */

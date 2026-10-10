@@ -2,6 +2,7 @@ package frc.robot;
 
 import frc.robot.shooter.ShooterConfig;
 import frc.robot.shooter.ShooterGainTuning;
+import frc.robot.managers.HopperManager;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,6 +28,7 @@ final class NumbersTuning {
       new Number(ShooterConfig.HOOD_OFFSET_KEY, 0.0, -5.0, 5.0),
       new Number(ShooterConfig.NEAR_RPM_TRIM_KEY, 1.0, 0.7, 1.4),
       new Number(ShooterConfig.FAR_RPM_TRIM_KEY, 1.0, 0.7, 1.4),
+      new Number(ShooterConfig.SCORE_RPM_TRIM_KEY, ShooterConfig.DEFAULT_SCORE_RPM_TRIM, 0.7, 1.4),
       new Number(ShooterConfig.FEED_RPM_TRIM_KEY, 1.0, 0.7, 1.6),
       new Number(ShooterConfig.tunedDistanceKey(0), 0.0, 0.0, 6.0),
       new Number(ShooterConfig.tunedRpmKey(0), 0.0, 0.0, 3000.0),
@@ -43,7 +45,7 @@ final class NumbersTuning {
       new Number(ShooterGainTuning.KP_KEY, ShooterConfig.KP, 0.0, 14.0),
       new Number(ShooterGainTuning.KS_KEY, ShooterConfig.KS, 0.0, 40.0),
       new Number(ShooterGainTuning.KV_KEY, ShooterConfig.KV, 0.0, 1.0),
-      new Number(NumbersTunables.SWEEP_SECONDS, 1.8, 0.0, 3.0),
+      new Number(NumbersTunables.SWEEP_SECONDS, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 0.0, 3.0),
       new Number(NumbersTunables.SWEEP_INCHES, 7.0, 7.0, 11.8),
       new Number(NumbersTunables.FUEL_ABOARD, 0.55, 0.0, 0.8));
 
@@ -55,6 +57,7 @@ final class NumbersTuning {
   private double lastAttempt = Double.NEGATIVE_INFINITY;
   private String error = "";
   private boolean pending;
+  private boolean migrationPending;
   private boolean hasSavedFile;
 
   static NumbersTuning forRobot() {
@@ -76,13 +79,15 @@ final class NumbersTuning {
     if (file != null && Files.exists(file)) {
       try (var input = Files.newInputStream(file)) {
         loaded.load(input);
-        if (!"1".equals(loaded.getProperty(REVISION))) throw new IOException("unsupported tuning revision");
+        if (!List.of("1", "2").contains(loaded.getProperty(REVISION, "")))
+          throw new IOException("unsupported tuning revision");
         hasSavedFile = true;
       } catch (IOException | RuntimeException e) {
         loaded.clear();
         error = "Load failed: " + e.getMessage();
       }
     }
+    boolean migratedSweep = false;
     for (Number setting : SETTINGS) {
       double value = setting.fallback();
       String text = loaded.getProperty(setting.key());
@@ -91,6 +96,13 @@ final class NumbersTuning {
           double raw = Double.parseDouble(text);
           if (!Double.isFinite(raw)) throw new IllegalArgumentException("non-finite value");
           value = setting.safe(raw);
+          // Upgrade the old default once, retaining custom durations and all shot calibration.
+          // Revision 2 lets a later deliberate 1.8 s choice survive a reboot.
+          if ("1".equals(loaded.getProperty(REVISION))
+              && setting.key().equals(NumbersTunables.SWEEP_SECONDS) && raw == 1.8) {
+            value = HopperManager.DEFAULT_SCORE_SWEEP_SECONDS;
+            migratedSweep = true;
+          }
         } catch (RuntimeException e) {
           error = "Invalid saved value: " + setting.key();
         }
@@ -100,6 +112,8 @@ final class NumbersTuning {
     }
     saved = read();
     observed = saved;
+    migrationPending = migratedSweep;
+    pending = migrationPending;
   }
 
   private Map<String, Double> read() {
@@ -121,12 +135,12 @@ final class NumbersTuning {
       observed = current;
       changedAt = now;
     }
-    pending = !current.equals(saved);
+    pending = migrationPending || !current.equals(saved);
     if (!pending || !disabled || file == null || now - changedAt < 0.5 || now - lastAttempt < 2.0) return;
     lastAttempt = now;
     try {
       Properties values = new Properties();
-      values.setProperty(REVISION, "1");
+      values.setProperty(REVISION, "2");
       current.forEach((key, value) -> values.setProperty(key, Double.toString(value)));
       Path parent = file.toAbsolutePath().getParent();
       Files.createDirectories(parent);
@@ -142,6 +156,7 @@ final class NumbersTuning {
         throw new IOException("atomic tuning save unsupported", e);
       }
       saved = current;
+      migrationPending = false;
       pending = false;
       hasSavedFile = true;
       error = "";

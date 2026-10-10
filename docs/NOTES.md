@@ -5,6 +5,11 @@ OUT-triggered autonomous collection with cleanup, and an explicit guarded manual
 Evidence and current controls: [Field follow-up](FIELD_FOLLOWUP_2026-10-10.md). The historical port
 notes below do not describe every behavior of the game-day branch.
 
+The next batch adds a collection-only +1 V boost after two continuous enabled seconds, with reset
+on stopping/mode changes/disable and a 10 V ceiling. Normal scoring's separate 1555/1560 trim
+reduces about 5 RPM at 1560 without changing shuttle or the physical table; the offline tuner
+accounts for it when saving points and supports original-baseline restoration.
+
 Numbers was ported from team 581's code in July, onto Catalyst 1.x on the roboRIO (the `main` branch);
 this `systemcore` line starts from the mechanical WPILib 2027 port of 2026-08-25 (commit c3bb85e). On
 2026-09-18 the port was audited against 581's then-current code
@@ -430,3 +435,12 @@ Thomas reports robot mass including battery and bumpers as 139.8 lb (63.41173332
 ## 2026-10-08: reported shuttle test and pending intake changes
 
 Thomas reports the shuttle/moving-shot test succeeded. The 7.5 in command minimum and reverse soft limit nominally leave the intake 2.5 in outward from the former fully-in reference; confirm bumper-flush alignment on the robot; physical minimum/REST/travel mapping remain 5 in / 4.85 in / measured travel. Normal and auto/manual stow stop at the operational minimum; agitation never retracts fully in. Validated source starts one inward agitation sweep during held-shot PREPARE only, with finite positive requested RPM and flywheel speed 95–105% of request; it runs the hopper floor at 2 V with the existing 4 V intake retract assist and feeder at 0, then first SCORE latches and pauses through later interruptions. The default duration is 2.4 s, but the robot tuning file retains 2.7 s and needs a disabled update at the next shop. Source/build/installDist validation passed 25 focused tests, including the final travel-setup and trench-auto regressions. Simulation auto timing was first shot 7.17 s, second 17.07 s, finish 18.50 s; simulation only. The current offline source change has not been deployed. No robot connection/deployment is authorized tonight; the current offline intake change is not deployed and remains unverified on hardware. Run `run-205030.csv` recorded 67 SCORE samples, 60 moving above 0.2 m/s and 55 explicitly SOTF; pose was trusted and tag 10 was visible in 62/67 samples. It had no FEED or FORCE_SCORE samples, and shot accuracy remains unverified.
+
+## 2026-10-10: next disabled match deployment
+
+The next batch uses a 0.05-inch farther full-extension target without rescaling intake calibration,
+a 1.2-second single inward agitation stroke, and a +1V collection boost after more than two seconds.
+Scoring-only default RPM correction is 1555/1560; existing measured points and other trims remain.
+Auto paths tuck before crossing and reserve the full second pass, with higher segment speeds and
+shallow turn-in caps. Scoring driver velocity is capped before limiting to remove hidden full-speed
+state on reversal. See FIELD_FOLLOWUP_2026-10-10.md for controls and physical acceptance checks.

@@ -36,7 +36,8 @@ class HopperIntakeTest {
 
   private static class RecordingIntake extends Intake {
     String request;
-    @Override public void intake() { request = "intake"; }
+    int collectionCalls;
+    @Override public void intake() { request = "intake"; collectionCalls++; }
     @Override public void idle() { request = "idle"; }
     @Override public void eject() { request = "eject"; }
     @Override public void shoot() { request = "shoot"; }
@@ -109,6 +110,10 @@ class HopperIntakeTest {
     assertEquals("intake", intake.request);
     assertEquals("idle", conveyor.request, "full protection still stops the floor");
     assertEquals("idle", feeder.request, "full protection still stops the feeder");
+    int initialCalls = intake.collectionCalls;
+    for (int i = 0; i < 110; i++) hopper.periodic();
+    assertEquals(initialCalls + 110, intake.collectionCalls,
+        "full occupancy must not stop per-loop collection updates used by the timed boost");
     full = false;
     hopper.periodic();
     assertEquals("assist", conveyor.request);

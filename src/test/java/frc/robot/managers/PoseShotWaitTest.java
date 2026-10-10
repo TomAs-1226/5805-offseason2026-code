@@ -319,7 +319,7 @@ class PoseShotWaitTest {
       tick();
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState());
-      assertEquals(1560.0, shooter.target * 60.0, 1e-9);
+      assertEquals(1555.0, shooter.target * 60.0, 1e-9);
       assertTrue(feeder.shooting);
       // The instantaneous fake wheel reaches its new target before real hardware could. First
       // establish one stable command beyond the 66ms anti-idle-readiness guard; otherwise that
@@ -408,7 +408,7 @@ class PoseShotWaitTest {
       Thread.sleep(100);
       tick();
       assertEquals(RobotManagerState.PREPARE_FORCE_SCORE, robot.getState());
-      assertEquals(1350, shooter.target * 60, 1e-9);
+      assertEquals(1350 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60, 1e-9);
       assertEquals(12.5, hood.requestedAngle, 1e-9,
           "the existing real hood clamps this close-table endpoint to its 13-degree minimum");
       assertFalse(feeder.shooting);
@@ -419,11 +419,11 @@ class PoseShotWaitTest {
       offset.setDouble(2);
       robot.setScoringDistanceMeters(20);
       tick();
-      assertEquals(1350 * 1.1 * 1.2, shooter.target * 60, 1e-9);
+      assertEquals(1350 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60, 1e-9);
       assertEquals(14.5, hood.requestedAngle, 1e-9);
       robot.setScoringDistanceMeters(0.2);
       tick();
-      assertEquals(1350 * 1.1 * 1.2, shooter.target * 60, 1e-9,
+      assertEquals(1350 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60, 1e-9,
           "odometry range and far trim cannot change the operator's close shot");
       shooter.measuredRpm = shooter.target * 60;
       tick();
@@ -634,13 +634,13 @@ class PoseShotWaitTest {
       robot.setScoringDistanceMeters(1.42);
       robot.holdScore(true);
       tick();
-      assertEquals(1350.0 * 1.1 * 1.2, shooter.target * 60.0, 1e-9);
+      assertEquals(1350.0 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60.0, 1e-9);
       robot.setScoringDistanceMeters(4.92);
       tick();
-      assertEquals(1900.0 * 1.1 * 0.9, shooter.target * 60.0, 1e-9);
+      assertEquals(1900.0 * 1.1 * 0.9 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60.0, 1e-9);
       robot.setScoringDistanceMeters(3.17);
       tick();
-      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(3.17) * 1.1 * 1.05,
+      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(3.17) * 1.1 * 1.05 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM,
           shooter.target * 60.0, 1e-9, "near/far corrections interpolate at the midpoint");
       robot.holdScore(false);
       tick();

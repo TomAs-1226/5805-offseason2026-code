@@ -135,11 +135,11 @@ class SweepPathsTest {
         int[] intakeAt = AutoRoutines.trenchBumpIntakeOutAt();
         return List.of(
                 drive("Sweep 1 out", p.get(0), intakeAt[0]),
-                // The intake is out from the sweep until the shot is over.
-                drive("Sweep 1 back", p.get(1), 0),
+                // The operational tuck is confirmed before the return gate opens.
+                drive("Sweep 1 back", p.get(1), -1),
                 drive("Sweep 1 shooting", p.get(2), 0),
                 drive("Sweep 2 out", p.get(3), intakeAt[1]),
-                drive("Sweep 2 back", p.get(4), 0),
+                drive("Sweep 2 back", p.get(4), -1),
                 drive("Sweep 2 shooting", p.get(5), 0));
     }
 
@@ -207,7 +207,8 @@ class SweepPathsTest {
         PathPoint goal = run.points.get(run.points.size() - 1);
         assertEquals(goal.x(), end.x(), 0.08, run.label + " ends at its last point (x)");
         assertEquals(goal.y(), end.y(), 0.08, run.label + " ends at its last point (y)");
-        assertTrue(run.seconds() < withinSeconds, run.label + " is inside its timeout: " + run.seconds());
+        assertTrue(run.seconds() < withinSeconds, run.label + " is inside its timeout: " + run.seconds()
+                + ", ended=" + end + ", goal=" + goal);
         for (int k = 0; k < run.samples.size(); k++) {
             Sample s = run.samples.get(k);
             double[][] quad = outline(s, run.intakeOut(k));
@@ -376,7 +377,8 @@ class SweepPathsTest {
         RoutineStep.OnlyIfBefore second = steps.stream()
                 .filter(RoutineStep.OnlyIfBefore.class::isInstance).map(RoutineStep.OnlyIfBefore.class::cast)
                 .findFirst().orElseThrow();
-        assertTrue(second.beforeSeconds() <= 12.0, "a sweep and a shot take ten seconds");
+        assertEquals(AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S,
+                second.beforeSeconds(), 1e-9, "admission reserves the full shortened second cycle");
         RoutineStep.DrivePathEither out = second.steps().stream()
                 .filter(RoutineStep.DrivePathEither.class::isInstance).map(RoutineStep.DrivePathEither.class::cast)
                 .findFirst().orElseThrow();
@@ -454,6 +456,60 @@ class SweepPathsTest {
         }
     }
 
+    @Test
+    void theSecondFuelStripNeverReturnsBehindItsAlignmentGate() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                List<PathPoint> points = AutoRoutines.trenchBumpPaths(right, deep).get(3);
+                // The loose alignment gate follows the full-body-clear bump exit. The follower
+                // rearms a cleared gate when the robot returns behind its incoming entry plane.
+                // Every subsequent linear leg must remain forward of that plane, even on the
+                // intentionally backward Fuel sweep; checking all vertices checks those legs too.
+                int gateIndex = 3;
+                PathPoint gate = points.get(gateIndex);
+                PathPoint before = points.get(gateIndex - 1);
+                assertTrue(gate.gateM() > .15, "this is the Fuel heading gate, not the tucked crossing gate");
+                double dx = gate.x() - before.x();
+                double dy = gate.y() - before.y();
+                double length = Math.hypot(dx, dy);
+                for (int i = gateIndex + 1; i < points.size(); i++) {
+                    PathPoint point = points.get(i);
+                    double beyond = ((point.x() - gate.x()) * dx + (point.y() - gate.y()) * dy) / length;
+                    assertTrue(beyond > .15,
+                            "the later Fuel strip must retain margin beyond the gate entry plane: " + beyond);
+                }
+            }
+        }
+    }
+
+    @Test
+    void traversalPaceIncreasesWithoutFasterShallowTurnInOrBrakingOnTheRamp() {
+        List<List<PathPoint>> shallow = AutoRoutines.trenchBumpPaths(false, false);
+        List<List<PathPoint>> deep = AutoRoutines.trenchBumpPaths(false, true);
+        assertEquals(3.4, shallow.get(0).get(1).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, shallow.get(0).get(2).maxSpeedMps(), 1e-9);
+        assertEquals(2.6, shallow.get(0).get(3).maxSpeedMps(), 1e-9);
+        assertEquals(2.6, shallow.get(0).get(4).maxSpeedMps(), 1e-9);
+        assertEquals(.50, Math.hypot(shallow.get(0).get(4).x() - shallow.get(0).get(3).x(),
+                shallow.get(0).get(4).y() - shallow.get(0).get(3).y()), 1e-9);
+        assertEquals(2.2, shallow.get(3).get(3).maxSpeedMps(), 1e-9);
+        assertEquals(2.6, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
+        assertEquals(3.8, deep.get(0).get(2).maxSpeedMps(), 1e-9);
+        assertEquals(3.2, deep.get(0).get(3).maxSpeedMps(), 1e-9);
+        for (List<List<PathPoint>> paths : List.of(shallow, deep)) {
+            for (int out : new int[] {0, 3}) {
+                List<PathPoint> points = paths.get(out);
+                assertEquals(3.2, points.get(points.size() - 1).maxSpeedMps(), 1e-9);
+            }
+            List<PathPoint> back = paths.get(1);
+            double stopX = back.get(back.size() - 1).x();
+            double brakeStartsX = stopX + AutoRoutines.BUMP_SPEED * AutoRoutines.BUMP_SPEED
+                    / (2 * PathFollower.Limits.DEFAULT.decelMps2());
+            assertTrue(brakeStartsX + LENGTH / 2 < LINE_X - BUMP_HALF_X - .01,
+                    "the whole square chassis must clear the ramp before planned stopping deceleration");
+        }
+    }
+
     private static void eachSweepRunsThroughTheFuel(boolean deep) {
         for (Run run : driveAll(false, deep)) {
             if (!run.sweeps() || !run.label.contains("out")) {
@@ -494,7 +550,7 @@ class SweepPathsTest {
                 timing.append(String.format(Locale.ROOT, "%-17s %.2f s, done at %.2f s%n", r.label, r.seconds(), clock));
                 if (i % 3 == 2) {
                     // Use the actual routine's moving-shot finish window.
-                    clock += AutoRoutines.trenchBumpShotFinishSeconds();
+                    clock += AutoRoutines.trenchBumpShotFinishSeconds(i / 3, deep);
                 }
             }
             System.out.printf("[trench-bump %s] driving %.2f s%n%s", side, driving, timing);
@@ -508,14 +564,19 @@ class SweepPathsTest {
             // Assess the conditional routine actually scheduled, rather than claiming the deep
             // route always fits two volleys at the reduced moving-shot speed.
             double finish = AutoRoutines.trenchBumpShotFinishSeconds();
-            double firstVolley = runs.subList(0, 3).stream().mapToDouble(Run::seconds).sum() + finish;
+            double firstFinish = AutoRoutines.trenchBumpShotFinishSeconds(0, deep);
+            double firstVolley = runs.subList(0, 3).stream().mapToDouble(Run::seconds).sum() + firstFinish;
+            double secondCycle = runs.subList(3, 6).stream().mapToDouble(Run::seconds).sum() + finish;
+            assertTrue(secondCycle <= AutoRoutines.SWEEP_2_RESERVE_S,
+                    "second-cycle admission reserves its complete drive and volley: " + secondCycle);
             List<RoutineStep> steps = AutoRoutines.trenchBumpSteps(right, deep);
             var second = (RoutineStep.OnlyIfBefore) steps.get(steps.size() - 1);
             boolean secondAdmitted = firstVolley < second.beforeSeconds();
-            double actualFinish = secondAdmitted ? driving + 2 * finish : firstVolley;
+            assertTrue(secondAdmitted, "the nominal " + side + " routine must actually admit both sweeps");
+            double actualFinish = secondAdmitted ? driving + firstFinish + finish : firstVolley;
             System.out.printf("[trench-bump %s] first volley %.2f s, second admitted %s, planned finish %.2f s%n",
                     side, firstVolley, secondAdmitted, actualFinish);
-            assertTrue(firstVolley - finish <= 9.0,
+            assertTrue(firstVolley - firstFinish <= 9.0,
                     "first moving-shot leg must remain prompt before its bounded stationary reserve: " + firstVolley);
             assertTrue(actualFinish <= 19.0,
                     "the admitted routine must retain a second of reserve: " + actualFinish);

@@ -36,6 +36,9 @@ The command examples below remain available as shortcuts.
 4. **4:15–5:00:** After a good volley marked **made**, press **4** at its measured distance.
    Stay disabled until **SAVED TO ROBOT** appears. This saves a table point and turns manual RPM off.
    Existing `near 0.98` / `far 1.03` shortcuts still adjust endpoint multipliers.
+   `score 1` removes the October 10 scoring-only reduction; its default is `1555/1560`
+   (about 5 RPM lower at 1560 RPM). This multiplier applies to normal scoring, auto and SOTF,
+   independently of shuttling. Saved measured points account for it once, and it survives reboot.
    Retest table mode, disable, confirm
    `Numbers/Tuning/SavePending=false`, `Numbers/Tuning/Error` empty, and `ManualScoreRpm=0`.
 

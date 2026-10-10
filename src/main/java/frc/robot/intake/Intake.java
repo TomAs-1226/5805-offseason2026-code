@@ -1,6 +1,11 @@
 package frc.robot.intake;
 
 import frc.lib.catalyst.mechanisms.RollerMechanism;
+import frc.lib.catalyst.logging.CatalystLog;
+import org.wpilib.driverstation.RobotState;
+import org.wpilib.system.Timer;
+import java.util.function.BooleanSupplier;
+import java.util.function.DoubleSupplier;
 import frc.robot.Constants;
 import org.wpilib.networktables.NetworkTableEntry;
 import org.wpilib.networktables.NetworkTableInstance;
@@ -24,6 +29,8 @@ public class Intake {
   public static final double DEFAULT_COLLECTION_VOLTS = 8.0;
   public static final double MIN_COLLECTION_VOLTS = 4.0;
   public static final double MAX_COLLECTION_VOLTS = 10.0;
+  public static final double COLLECTION_BOOST_DELAY_SECONDS = 2.0;
+  public static final double COLLECTION_BOOST_VOLTS = 1.0;
   private static final double EJECT_VOLTAGE = -6.0; // EJECT: spit fuel out
   private static final double SHOOT_VOLTAGE = 3.25; // SHOOT: low-speed agitate while shooting
   /** While the intake slides back in: enough to roll Fuel in ahead of it, so none is pinched under it. */
@@ -37,11 +44,20 @@ public class Intake {
   private static final double SUPPLY_CURRENT_LIMIT_AMPS = 25.0;
 
   private final RollerMechanism mechanism;
+  private final DoubleSupplier timestamp;
+  private final BooleanSupplier enabled;
+  private final CollectionBoost collectionBoost = new CollectionBoost();
   private final NetworkTableEntry collectionVolts =
       NetworkTableInstance.getDefault().getEntry(COLLECTION_VOLTS_KEY);
 
   /** Constructs the intake and its two opposed rollers from {@link Constants} CAN IDs. */
   public Intake() {
+    this(Timer::getTimestamp, RobotState::isEnabled);
+  }
+
+  Intake(DoubleSupplier timestamp, BooleanSupplier enabled) {
+    this.timestamp = timestamp;
+    this.enabled = enabled;
     collectionVolts.setDefaultDouble(DEFAULT_COLLECTION_VOLTS);
     mechanism =
         new RollerMechanism(
@@ -65,10 +81,11 @@ public class Intake {
   /** Runs collection at the live bounded voltage; shooting and retract assist use separate values. */
   public void intake() {
     double requested = collectionVolts.getDouble(DEFAULT_COLLECTION_VOLTS);
-    double volts = Double.isFinite(requested)
-        ? Math.clamp(requested, MIN_COLLECTION_VOLTS, MAX_COLLECTION_VOLTS)
-        : DEFAULT_COLLECTION_VOLTS;
-    mechanism.getMotor().setVoltage(volts);
+    boolean isEnabled = enabled.getAsBoolean();
+    double volts = collectionBoost.voltage(timestamp.getAsDouble(), isEnabled, requested);
+    if (isEnabled) mechanism.getMotor().setVoltage(volts);
+    else mechanism.getMotor().stop();
+    publishOutput(volts);
   }
 
   /**
@@ -76,22 +93,65 @@ public class Intake {
    * bumper as it comes back jams it part-way (the drive team, 2026-10-07).
    */
   public void retractAssist() {
+    collectionBoost.reset();
     mechanism.getMotor().setVoltage(RETRACT_VOLTAGE);
+    publishOutput(RETRACT_VOLTAGE);
   }
 
   /** Reverses the intake at -6 V to spit fuel out. */
   public void eject() {
+    collectionBoost.reset();
     mechanism.getMotor().setVoltage(EJECT_VOLTAGE);
+    publishOutput(EJECT_VOLTAGE);
   }
 
   /** Runs a low-speed 3.25 V agitate to keep fuel moving while shooting. */
   public void shoot() {
+    collectionBoost.reset();
     mechanism.getMotor().setVoltage(SHOOT_VOLTAGE);
+    publishOutput(SHOOT_VOLTAGE);
   }
 
   /** Commands neutral output (coast) — 581 IntakeState.IDLE emits NeutralOut, not a 0 V hold. */
   public void idle() {
+    collectionBoost.reset();
     mechanism.getMotor().stop();
+    publishOutput(0.0);
+  }
+
+  private void publishOutput(double volts) {
+    CatalystLog.log("Numbers/Intake/CollectionBoostActive", collectionBoost.active());
+    CatalystLog.log("Numbers/Intake/CommandedVolts", volts);
+  }
+
+  /** Continuous collection needs repeated commands; interruptions never borrow a previous timer. */
+  static final class CollectionBoost {
+    private static final double MAX_REQUEST_GAP_SECONDS = .25;
+    private double started = Double.NaN;
+    private double lastRequested = Double.NaN;
+    private boolean active;
+
+    double voltage(double now, boolean enabled, double requested) {
+      double base = Double.isFinite(requested)
+          ? Math.clamp(requested, MIN_COLLECTION_VOLTS, MAX_COLLECTION_VOLTS)
+          : DEFAULT_COLLECTION_VOLTS;
+      if (!enabled || !Double.isFinite(now)) {
+        reset();
+        return enabled ? base : 0.0;
+      }
+      if (!Double.isFinite(lastRequested) || now < lastRequested
+          || now - lastRequested > MAX_REQUEST_GAP_SECONDS) started = now;
+      lastRequested = now;
+      active = now - started > COLLECTION_BOOST_DELAY_SECONDS;
+      return Math.min(MAX_COLLECTION_VOLTS, base + (active ? COLLECTION_BOOST_VOLTS : 0.0));
+    }
+
+    void reset() {
+      started = lastRequested = Double.NaN;
+      active = false;
+    }
+
+    boolean active() { return active; }
   }
 
   /** Returns the backing Catalyst roller mechanism, for telemetry and tests. */

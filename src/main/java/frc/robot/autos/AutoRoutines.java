@@ -237,16 +237,16 @@ public final class AutoRoutines {
     private static final double START_X = 4.43;
 
     /** The first point past the trench: turns start here. */
-    private static final double TRENCH_EXIT_X = 5.80;
+    private static final double TRENCH_EXIT_X = 5.75;
 
     /** The bump is crossed square on, 13 cm toward the hub from its centre as 581 does. */
     private static final double BUMP_Y = 5.464;
 
-    /** Off the bump on our side: where the moving shot begins. */
-    private static final double BUMP_OFF_X = 2.55;
+    /** Fully clear of the bump and its stopping distance: the stationary volley pose. */
+    private static final double BUMP_OFF_X = 2.10;
 
     /** The heading the moving shot begins at: the back at the hub, led for the robot's own speed. */
-    private static final double SHOT_START_DEG = 145;
+    private static final double SHOT_START_DEG = 150;
 
     /**
      * Where the moving shot ends and the next pass begins: in front of the trench's mouth, a robot
@@ -264,17 +264,21 @@ public final class AutoRoutines {
     private static final double BUMP_GATE_M = 0.30;
 
     /**
-     * The second sweep is only begun this early in auto. It takes about 9 s out, back and shooting, so
-     * started later than this it ends with the robot out in the Fuel when teleop begins.
+     * Reserve the verified short second pass, including its volley and a little route margin.
+     * Collision or slow retraction can still force the routine's independent 19.8 s abort.
      */
-    private static final double SWEEP_2_LATEST_START_S = 9.0;
     static final double AUTO_DEADLINE_S = 19.8;
+    /** Reserve a complete short bump-out cycle, including its normal bounded stationary volley. */
+    static final double SWEEP_2_RESERVE_S = 10.3;
+    private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
 
-    private static final double TRENCH_SPEED = 2.8;
+    private static final double TRENCH_SPEED = 3.4;
     private static final double OPEN_SPEED = 3.8;
-    private static final double SWEEP_SPEED = 2.2;
+    private static final double SWEEP_SPEED = 3.2;
+    /** Preserve shallow turn-in bounds at the centre line; accelerate only once sweeping inward. */
+    private static final double SHALLOW_ENTRY_SPEED = 2.6;
     /** Keep momentum through the ramp with the existing 70 A auto travel supply allowance. */
-    static final double BUMP_SPEED = 2.5;
+    static final double BUMP_SPEED = 3.0;
 
     /** Plan moving-shot legs at the requested half-speed scoring limit; other legs are unchanged. */
     private static final double SHOOTING_SPEED = frc.robot.aiming.ShotAim.SCORE_SPEED_CAP_MPS;
@@ -292,7 +296,7 @@ public final class AutoRoutines {
          * Our side of the centre line throughout: the robot carries about 15 cm past the turn, and its far corner then stays 15 cm short
          * of it. G403 penalises a robot over that line in auto.
          */
-        static final Sweep SHALLOW = new Sweep(7.40, -105, 1.80);
+        static final Sweep SHALLOW = new Sweep(7.52, -105, 1.80);
 
         /**
          * Over the centre line: the robot's centre goes 23 cm past it, so most of the robot is across
@@ -308,24 +312,34 @@ public final class AutoRoutines {
             return new PathPoint(farX + lengthM * Math.cos(h), startY + lengthM * Math.sin(h), intakeDeg, SWEEP_SPEED);
         }
 
+        /** Hold the turn-in cap until the chassis has actually moved inward past the far corner. */
+        PathPoint settledIntoSweep(double startY) {
+            double h = Math.toRadians(intakeDeg);
+            return new PathPoint(farX + .50 * Math.cos(h), startY + .50 * Math.sin(h),
+                    intakeDeg, SHALLOW_ENTRY_SPEED);
+        }
+
         /**
          * Out across the top of the Fuel and back through it: the point where the turn must be done,
          * the far point, and the sweep's end. The turn is done by x 7.6, 0.67 m short of the centre line.
          */
         List<PathPoint> outAndBack(double startY) {
-            return List.of(
+            List<PathPoint> approach = List.of(
                     // The first turn approaches the centre-line exclusion boundary. Unlike the
                     // other open transitions, it needs room to shed speed before the Fuel sweep.
-                    new PathPoint(Math.min(farX - 0.25, 7.30), startY + 0.40, intakeDeg,
-                            farX <= SHALLOW.farX ? 2.2 : TRENCH_SPEED),
-                    new PathPoint(farX, startY, intakeDeg, SWEEP_SPEED),
-                    end(startY));
+                    new PathPoint(Math.min(farX - 0.55, 7.30), startY + 0.40, intakeDeg,
+                            farX <= SHALLOW.farX ? 2.2 : OPEN_SPEED).gated(BUMP_GATE_M),
+                    new PathPoint(farX, startY, intakeDeg,
+                            farX <= SHALLOW.farX ? SHALLOW_ENTRY_SPEED : SWEEP_SPEED));
+            return joined(approach, farX <= SHALLOW.farX
+                    ? List.of(settledIntoSweep(startY), end(startY))
+                    : List.of(end(startY)));
         }
     }
 
     /** Where each sweep begins, across the field: the second further toward the field's middle (y 4.03). */
     private static final double SWEEP_1_START_Y = 6.85;
-    private static final double SWEEP_2_START_Y = 5.75;
+    private static final double SWEEP_2_START_Y = 6.35;
 
     private static final Pose2d SWEEP_LEFT_START = new Pose2d(START_X, TRENCH_Y, Rotation2d.fromDegrees(-90));
     private static final Pose2d SWEEP_RIGHT_START =
@@ -357,20 +371,23 @@ public final class AutoRoutines {
         PathPoint end = sweep.end(sweepStartY);
         return List.of(
                 end,
-                new PathPoint(6.45, BUMP_Y, 90, BUMP_SPEED),
+                new PathPoint(6.45, BUMP_Y, 180, BUMP_SPEED).gated(TRENCH_GATE_M),
                 // Align before even the rotated intake footprint reaches the ramp. Its maximum
                 // x projection is 0.752 m; the far edge is x5.190. A centre-only gate was too late.
-                new PathPoint(6.15, BUMP_Y, 90, BUMP_SPEED).gated(BUMP_GATE_M),
-                new PathPoint(3.55, BUMP_Y, 90, BUMP_SPEED),
-                // The near ramp edge is x4.062; at 90 degrees the rear bumper projects 0.451 m.
+                new PathPoint(6.15, BUMP_Y, 180, BUMP_SPEED),
+                new PathPoint(3.55, BUMP_Y, 180, BUMP_SPEED),
+                // The near ramp edge is x4.062; at 180 degrees the rear bumper projects 0.432 m.
                 // Keep square until the whole robot clears it, then turn and brake for scoring.
-                // Stopping from 2.5 m/s at 3 m/s^2 needs 1.042 m: ending at 2.55 starts braking
-                // near x3.59, with the rear already off the ramp. The old handover braked on it.
-                new PathPoint(3.35, BUMP_Y, 90, BUMP_SPEED),
+                // Stopping from 3 m/s at 3 m/s^2 needs 1.5 m: ending at 2.10 starts braking
+                // near x3.60, with the rear already off the ramp. The old handover braked on it.
+                new PathPoint(3.35, BUMP_Y, 180, BUMP_SPEED),
                 // Off the bump, and round to where the aim will want the robot before the aim takes
                 // it: the aim turns gently, and a moving shot that begins 30 degrees off spends itself
                 // turning.
-                new PathPoint(BUMP_OFF_X, BUMP_Y, SHOT_START_DEG, SHOOTING_SPEED));
+                // This is a traversal leg ending at rest, not a moving scoring leg. A .75 m/s
+                // waypoint cap applies to the entire preceding segment and would brake on the
+                // ramp for the x3.35 transition. End-of-path braking already brings it to zero.
+                new PathPoint(BUMP_OFF_X, BUMP_Y, SHOT_START_DEG, BUMP_SPEED));
     }
 
     /**
@@ -384,42 +401,38 @@ public final class AutoRoutines {
     }
 
     /**
-     * The second pass out: into the trench with the intake toward the guardrail - a 30 degree turn from
-     * the shot, where facing the hub again would be 150 - through it, round to face the hub once clear,
-     * and the second sweep.
+     * The second pass uses the shorter guarded bump route for either localization case.
      */
     static List<PathPoint> trenchBumpLeftSweep2(Sweep sweep) {
-        return joined(List.of(
-                new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, 1.6),
-                // The trench's mouth: not into it until on its line, square, and the intake tucked in.
-                new PathPoint(3.45, TRENCH_Y, 90, 1.8).gated(TRENCH_GATE_M),
-                new PathPoint(TRENCH_EXIT_X, TRENCH_Y, 90, TRENCH_SPEED),
-                // Clear of the trench and well into the turn before the intake comes out: at the trench's
-                // lip it points at the guardrail.
-                // Outside the trench: heading alignment must remain possible after OUT deploys.
-                new PathPoint(6.60, 7.05, sweep.intakeDeg(), 2.4).gated(BUMP_GATE_M)),
-                sweep.outAndBack(SWEEP_2_START_Y));
+        // The former trench detour took 6.8 s before its return and could not fit a second volley.
+        // Both localization cases use the shorter guarded bump crossing from the actual shot pose.
+        return trenchBumpLeftSweep2OverBump(sweep);
     }
 
-    private static final int INTAKE_OUT_AT_SWEEP_2 = 3;
+    private static final int INTAKE_OUT_AT_SWEEP_2 = 2;
 
     /**
-     * The second pass's other way out: back over the bump and straight to the second sweep. The trench
-     * has 19 cm to spare each side and the bump 47, so this is the way out when no camera has placed the
-     * robot in the last few seconds - a pose the wheels alone have kept.
+     * Back over the bump while tucked, then extend only after the whole body is clear. Crossing
+     * backwards preserves the preceding return's square heading instead of making a 150 degree turn.
      */
     static List<PathPoint> trenchBumpLeftSweep2OverBump(Sweep sweep) {
-        return joined(List.of(
-                new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, 2.2),
-                new PathPoint(3.20, 5.80, 90, 2.2),
-                new PathPoint(3.30, BUMP_Y, 90, BUMP_SPEED).gated(BUMP_GATE_M),
+        return List.of(
+                new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, BUMP_SPEED),
+                // Cross backwards, retaining the return's square heading. Turning all the way to
+                // zero consumed the second pass and put a diagonal front corner onto the ramp.
+                // This gate is wholly clear even while the chassis is still at its shot heading.
+                new PathPoint(2.90, BUMP_Y, 180, BUMP_SPEED).gated(TRENCH_GATE_M),
                 // Stay square until the rear bumper has cleared the far edge as well.
-                new PathPoint(6.15, BUMP_Y, 90, BUMP_SPEED),
-                new PathPoint(6.70, 6.55, sweep.intakeDeg(), OPEN_SPEED)),
-                sweep.outAndBack(SWEEP_2_START_Y));
+                new PathPoint(6.15, BUMP_Y, 180, BUMP_SPEED),
+                // Enter and exit this alignment gate in the same direction. The old approach
+                // above the far point reversed across its entry plane and rearmed it forever.
+                new PathPoint(6.85, 5.70, sweep.intakeDeg(), 2.2).gated(BUMP_GATE_M),
+                new PathPoint(sweep.farX(), SWEEP_2_START_Y, sweep.intakeDeg(), SHALLOW_ENTRY_SPEED),
+                sweep.settledIntoSweep(SWEEP_2_START_Y),
+                sweep.end(SWEEP_2_START_Y));
     }
 
-    private static final int INTAKE_OUT_AT_SWEEP_2_OVER_BUMP = 4;
+    private static final int INTAKE_OUT_AT_SWEEP_2_OVER_BUMP = 2;
 
     static List<PathPoint> mirrored(List<PathPoint> left) {
         return left.stream().map(PathPoint::mirroredAcrossField).toList();
@@ -437,10 +450,13 @@ public final class AutoRoutines {
      */
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
+        // A full deep sweep twice plus two bounded volleys exceeds the 19.8 s deadline. The second
+        // pass collects a separate, shorter strip on our side; the first deep pass keeps its reach.
+        Sweep secondSweep = new Sweep(Sweep.SHALLOW.farX(), Sweep.SHALLOW.intakeDeg(), 1.20);
         List<List<PathPoint>> left = List.of(
                 trenchBumpLeftSweep1(sweep), trenchBumpLeftReturn(sweep, SWEEP_1_START_Y), trenchBumpLeftShootingLeg(),
-                trenchBumpLeftSweep2(sweep), trenchBumpLeftReturn(sweep, SWEEP_2_START_Y), trenchBumpLeftShootingLeg(),
-                trenchBumpLeftSweep2OverBump(sweep));
+                trenchBumpLeftSweep2(secondSweep), trenchBumpLeftReturn(secondSweep, SWEEP_2_START_Y), trenchBumpLeftShootingLeg(),
+                trenchBumpLeftSweep2OverBump(secondSweep));
         return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
     }
 
@@ -451,17 +467,21 @@ public final class AutoRoutines {
      * meaningful finish window whether or not the camera is fresh; all normal shot gates still apply.
      */
     private static final double BLIND_SHOT_SHORTEST_S = 2.2;
-    private static final double BLIND_SHOT_LONGEST_S = 3.0;
+    private static final double BLIND_SHOT_LONGEST_S = 2.6;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {
         return BLIND_SHOT_LONGEST_S;
     }
 
+    static double trenchBumpShotFinishSeconds(int cycle, boolean deep) {
+        return cycle == 0 ? BLIND_SHOT_SHORTEST_S : BLIND_SHOT_LONGEST_S;
+    }
+
     /**
      * Trench out, sweep back toward the hub, bump in, shoot on the move to the trench's mouth; twice.
-     * The second sweep is admitted only before nine seconds. Deep sweeps or collision delays may
-     * therefore finish after one volley; every routine stops and idles by 19.8 seconds.
+     * The second sweep is admitted only with its complete checked reserve still available. Collision
+     * delays may still leave one volley; every routine stops and idles by 19.8 seconds.
      */
     static List<RoutineStep> trenchBumpSteps(boolean right, boolean deep) {
         List<List<PathPoint>> p = trenchBumpPaths(right, deep);
@@ -474,35 +494,37 @@ public final class AutoRoutines {
         steps.addAll(sweepCycle("Sweep 1",
                 new RoutineStep.DrivePath("Sweep 1 out", p.get(0), PATH_TIMEOUT_S, INTAKE_OUT_AT_SWEEP_1,
                         RobotRequest.START_INTAKE),
-                p.get(1), p.get(2), PowerState.AUTO_FIRST_SEGMENT));
-        // The second pass: only with the time for it, through the trench only on a pose a camera has
-        // just placed (it has: the robot shot with its back, and the camera, to the hub) and over the
-        // bump otherwise.
+                p.get(1), p.get(2), PowerState.AUTO_FIRST_SEGMENT,
+                trenchBumpShotFinishSeconds(0, deep)));
+        // The short second pass crosses the same guarded bump in either localization case.
         List<RoutineStep> second = new ArrayList<>();
         // In for the trench: the path does not go under it until the intake is fully in.
         second.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
         second.addAll(sweepCycle("Sweep 2",
                 new RoutineStep.DrivePathEither(
-                        new RoutineStep.DrivePath("Sweep 2 out by the trench", p.get(3), PATH_TIMEOUT_S,
+                        new RoutineStep.DrivePath("Sweep 2 out by the bump", p.get(3), PATH_TIMEOUT_S,
                                 INTAKE_OUT_AT_SWEEP_2, RobotRequest.START_INTAKE),
                         new RoutineStep.DrivePath("Sweep 2 out over the bump", p.get(6), PATH_TIMEOUT_S,
                                 INTAKE_OUT_AT_SWEEP_2_OVER_BUMP, RobotRequest.START_INTAKE)),
-                p.get(4), p.get(5), PowerState.AUTO_FIRST_SEGMENT));
+                p.get(4), p.get(5), PowerState.AUTO_FIRST_SEGMENT, BLIND_SHOT_LONGEST_S));
         steps.add(new RoutineStep.OnlyIfBefore(SWEEP_2_LATEST_START_S, List.copyOf(second)));
         return List.copyOf(steps);
     }
 
     private static List<RoutineStep> sweepCycle(
-            String label, RoutineStep out, List<PathPoint> back, List<PathPoint> shooting, PowerState intakePower) {
+            String label, RoutineStep out, List<PathPoint> back, List<PathPoint> shooting, PowerState intakePower,
+            double volleyMaxSeconds) {
         // Stop at the clear shot point and spend the full bounded volley there. The preview's
         // stationary shot marker is not an additional DrivePath and does not consume travel time.
         List<PathPoint> backAndShooting = back;
         return List.of(
                 new RoutineStep.Power(intakePower),
                 out,
-                // The intake stops and stays out: the hopper is as big as the intake is far out, and
-                // RobotManager does not shoot with it in.
+                // Stop collecting, then tuck before the return crossing.
                 new RoutineStep.Request(RobotRequest.STOP_INTAKE),
+                // Tuck before returning toward the crossing. Its tight gate verifies retraction
+                // actually completed; a request alone never grants clearance.
+                new RoutineStep.Request(RobotRequest.STOW_INTAKE),
                 // The shooter spins up on the way back; in auto RobotManager keeps a warm-up it was
                 // asked for.
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
@@ -517,10 +539,10 @@ public final class AutoRoutines {
                 // unreachable equality. Normal held-shot, pose, heading and inclination gates apply.
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
                 new RoutineStep.AimedShotEither(
-                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, BLIND_SHOT_LONGEST_S),
+                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds),
                         // No camera: nothing was shot on the way here (the fallback shot is made
                         // standing still), so this is all of it - the hood has to come up first.
-                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, BLIND_SHOT_LONGEST_S)),
+                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds)),
                 new RoutineStep.Request(RobotRequest.IDLE));
     }
 
@@ -784,10 +806,17 @@ public final class AutoRoutines {
         BooleanSupplier red = ctx.red();
         PathFollower[] follower = new PathFollower[1];
         double[] last = new double[1];
-        boolean[] arrived = new boolean[1];
+        PathArrival arrival = new PathArrival();
         boolean[] asked = new boolean[1];
         Unstick unstick = new Unstick();
         return drive.run(() -> {
+                    // The race's waiting child can finish before its parent cancels this loop.
+                    // Once the real follower reaches the endpoint, don't resume driving or let
+                    // one more odometry sample turn successful completion into a false Lost.
+                    if (arrival.reached()) {
+                        drive.driveFieldAbsolute(0, 0, 0);
+                        return;
+                    }
                     double now = org.wpilib.system.Timer.getTimestamp();
                     double dt = Math.clamp(now - last[0], 0.0, 0.1);
                     last[0] = now;
@@ -801,7 +830,7 @@ public final class AutoRoutines {
                     double error = Math.toRadians(
                             Math.IEEEremainder(out.headingDeg() - pose.getRotation().getDegrees(), 360.0));
                     double turn = Math.clamp(PATH_HEADING_KP * error, -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS);
-                    arrived[0] = out.arrived();
+                    arrival.observe(out);
                     // Wheel slip on a bump can advance XY odometry without clearing the incline.
                     // Keep travel power and path heading until the gyro also confirms a level chassis.
                     boolean levelForShot = ctx.robotManager().chassisLevelForShot();
@@ -862,17 +891,17 @@ public final class AutoRoutines {
                             .toList();
                     follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
                     last[0] = org.wpilib.system.Timer.getTimestamp();
-                    arrived[0] = false;
+                    arrival.reset();
                     asked[0] = false;
                     unstick.reset();
                 })
-                .untilTrue(() -> arrived[0])
+                .untilTrue(arrival::reached)
                 .finallyDo(interrupted -> {
                     if (step.shootFromPoint() >= 0 && ctx.movingAim() != null) {
                         ctx.movingAim().end();
                     }
                     drive.driveFieldAbsolute(0, 0, 0);
-                    if (!arrived[0] && !lost[0]) {
+                    if (!arrival.reached() && !lost[0]) {
                         // Out of time, or auto ended, short of the path's end.
                         lost[0] = true;
                         CatalystLog.log("Numbers/Auto/Lost", step.label());
@@ -882,6 +911,23 @@ public final class AutoRoutines {
                 })
                 .withTimeout(step.timeoutSeconds())
                 .withName(step.label());
+    }
+
+    /** Completion belongs to the leg, rather than its last sample during race cancellation. */
+    static final class PathArrival {
+        private boolean reached;
+
+        void observe(PathFollower.Output output) {
+            reached |= output.arrived();
+        }
+
+        boolean reached() {
+            return reached;
+        }
+
+        void reset() {
+            reached = false;
+        }
     }
 
     /**
@@ -998,7 +1044,12 @@ public final class AutoRoutines {
             case STOP_INTAKE -> robotManager::stopIntake;
             case STOW_INTAKE -> robotManager::stowDeployRequest;
             case WARMUP_SCORE -> robotManager::warmupScoreRequest;
-            case PREPARE_SCORE -> robotManager::prepareScoreRequest;
+            case PREPARE_SCORE -> () -> {
+                // Sweep returns stay tucked over the ramp. Once the path's clear marker and gyro
+                // permit scoring, release that stow so normal compaction can use the carriage.
+                robotManager.cancelStowDeployRequest();
+                robotManager.prepareScoreRequest();
+            };
             case IDLE -> robotManager::idleRequest;
         };
     }

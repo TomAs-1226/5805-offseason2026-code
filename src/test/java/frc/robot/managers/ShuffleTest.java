@@ -87,6 +87,49 @@ class ShuffleTest {
   }
 
   @Test
+  void fasterNominalSweepRemainsOneInwardStrokeAndFreezesAcrossReadinessPauses() {
+    assertEquals(1.2, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 1e-9);
+    var duration = NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke");
+    duration.setDouble(HopperManager.DEFAULT_SCORE_SWEEP_SECONDS);
+    deploy.measured = Deploy.MAX_LENGTH_INCHES;
+    scoreAt(0.0);
+    assertEquals(11.8, deploy.goal, 1e-9);
+    scoreAt(.6);
+    assertEquals(9.4, deploy.goal, 1e-9, "4.8in stroke advances at 4in/s without changing the endpoint");
+    assertTrue(intake.assisting);
+    duration.setDouble(3.0); // A live edit must not alter the stroke already sampled.
+    clock = 8.0;
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    assertEquals(9.4, deploy.goal, 1e-9, "once feeding starts a readiness pause holds progress");
+    assertFalse(intake.assisting);
+    assertFalse(feeder.shooting);
+    scoreAt(8.0);
+    assertEquals(9.4, deploy.goal, 1e-9, "resuming neither jumps forward nor re-extends");
+    scoreAt(8.6);
+    assertEquals(7.0, deploy.goal, 1e-9, "finishes after 1.2s of active sweep time");
+    scoreAt(30.0);
+    assertEquals(7.0, deploy.goal, 1e-9, "one completed stroke stays at the bumper-clearance boundary");
+    assertFalse(intake.assisting);
+  }
+
+  @Test
+  void tinyOutwardIntakeOffsetDoesNotJumpInwardAtSweepStartOrChangeCompressionEnd() {
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke")
+        .setDouble(1.2);
+    deploy.measured = Deploy.DEPLOYED_LENGTH_INCHES;
+    scoreAt(0);
+    assertEquals(11.85, deploy.goal, 1e-9, "the sweep starts at the actual deployed position");
+    scoreAt(.6);
+    assertEquals(9.425, deploy.goal, 1e-9);
+    scoreAt(1.2);
+    assertEquals(7.0, deploy.goal, 1e-9, "fully-out offset never changes inward compression");
+    scoreAt(30);
+    assertEquals(7.0, deploy.goal, 1e-9);
+  }
+
+  @Test
   void nearSpeedPreparationStartsTheSweepWithoutFeedingTheShooter() {
     NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(2.4);
     hopper.prepareScoreRequest(false);
@@ -202,7 +245,7 @@ class ShuffleTest {
     robot.periodic();
     hopper.periodic();
     assertNotEquals(HopperManagerState.SCORE, hopper.getState(), "release stops the shooting pipeline");
-    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9, "ordinary idle intent resumes after release");
+    assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.goal, 1e-9, "ordinary idle intent resumes after release");
     robot.holdScore(true);
     scoreAt(4.0);
     assertEquals(9.3, deploy.goal, 1e-9, "a new shot starts its own sweep at the measured position");
@@ -244,7 +287,7 @@ class ShuffleTest {
     robot.holdScore(false);
     robot.periodic();
     hopper.periodic();
-    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9);
+    assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.goal, 1e-9);
   }
 
   @Test
@@ -276,7 +319,7 @@ class ShuffleTest {
       hopper.setDriverWantsEject(false);
       hopper.idleRequest();
       hopper.periodic();
-      assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9,
+      assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.goal, 1e-9,
           "an actual override must not leave a paused score latched in idle");
       scoreAt(4.0);
         assertEquals(9.3, deploy.goal, 1e-9, "the next shot gets one fresh sweep");
@@ -294,7 +337,7 @@ class ShuffleTest {
     robot.periodic();
     hopper.periodic();
     assertNotEquals(HopperManagerState.SCORE, hopper.getState());
-    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.goal, 1e-9);
+    assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.goal, 1e-9);
     robot.holdScore(false);
     robot.teleopInit();
     robot.holdScore(true);

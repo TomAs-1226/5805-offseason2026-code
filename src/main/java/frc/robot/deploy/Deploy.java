@@ -46,7 +46,7 @@ import org.wpilib.system.Timer;
  * </ul>
  *
  * <p><b>Lengths are 581's inches, and nominal.</b> {@value #MIN_LENGTH_INCHES} is the inner reference and {@value
- * #MAX_LENGTH_INCHES} is fully out, because the hopper's sequences are written in those numbers. What
+ * #DEPLOYED_LENGTH_INCHES} is fully out, because the hopper's sequences are written in those numbers. What
  * the two mean on this robot is wherever the hand travel put them; a length between them is the same
  * share of the way. Normal powered retraction stops at {@value #STOW_LENGTH_INCHES}; the original
  * inner reference remains exclusively for encoder zero and travel measurement.
@@ -61,8 +61,10 @@ import org.wpilib.system.Timer;
 public class Deploy {
   // --- Travel ---
 
-  /** Fully extended (intake) length, inches. (581 DeployConfig.MAX_LENGTH) */
+  /** Original calibration reference; never change it to adjust the operational intake target. */
   public static final double MAX_LENGTH_INCHES = 11.8;
+  /** Tiny outward operational adjustment, independent of calibrated stop-to-stop geometry. */
+  public static final double DEPLOYED_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.05;
 
   /** Original inner reference; retained for encoder zero and measured-travel scaling. */
   public static final double MIN_LENGTH_INCHES = 5.0;
@@ -97,6 +99,8 @@ public class Deploy {
 
   /** The most the voltage loop may apply either way, volts. First value on the robot: gentle. */
   private static final double PEAK_VOLTS = 3.0;
+  /** Faster outward carriage motion; reverse remains gentle with the existing travel/stall guards. */
+  static final double EXTEND_PEAK_VOLTS = 4.0;
 
   /**
    * The motor controllers' own limits: just outside the commanded range, and short of both ends. At
@@ -191,7 +195,7 @@ public class Deploy {
         .withVoltage(PRO_LICENSED
             ? new com.ctre.phoenix6.configs.VoltageConfigs()
             : new com.ctre.phoenix6.configs.VoltageConfigs()
-                .withPeakForwardVoltage(PEAK_VOLTS).withPeakReverseVoltage(-PEAK_VOLTS))
+                .withPeakForwardVoltage(EXTEND_PEAK_VOLTS).withPeakReverseVoltage(-PEAK_VOLTS))
         .withSlot0(PRO_LICENSED ? AVERAGE_GAINS : AVERAGE_GAINS_VOLTS)
         .withSlot1(PRO_LICENSED ? DIFFERENCE_GAINS : DIFFERENCE_GAINS_VOLTS)
         .withSlot2(PRO_LICENSED ? DIFFERENCE_GAINS_FIX_DESYNC : DIFFERENCE_GAINS_FIX_DESYNC_VOLTS);
@@ -225,10 +229,10 @@ public class Deploy {
   private ControlMode controlMode = ControlMode.POSITION;
 
   /** The length last asked for, clamped to the range. */
-  private double askedInches = MAX_LENGTH_INCHES;
+  private double askedInches = DEPLOYED_LENGTH_INCHES;
 
   /** The length being driven to: what was asked, or where it stalled while that is held. */
-  private double goalInches = MAX_LENGTH_INCHES;
+  private double goalInches = DEPLOYED_LENGTH_INCHES;
 
   /** When true, {@link #periodic()} holds the motors neutral instead of a position. */
   private boolean idling = false;
@@ -239,8 +243,8 @@ public class Deploy {
   /** Where the zero came from, for the pit: nothing yet, the boot assumption, a kept count, a person. */
   private String zeroFrom = "NONE";
 
-  /** The furthest out it goes while a stall is held; {@link #MAX_LENGTH_INCHES} otherwise. */
-  private double stallLimitInches = MAX_LENGTH_INCHES;
+  /** The furthest out it goes while a stall is held; {@link #DEPLOYED_LENGTH_INCHES} otherwise. */
+  private double stallLimitInches = DEPLOYED_LENGTH_INCHES;
 
   private double lastLengthInches = Double.NaN;
   private double lastLengthTime = Double.NaN;
@@ -304,7 +308,7 @@ public class Deploy {
         new DifferentialLinearMechanism(
             differentialMechanism,
             DifferentialLinearMechanism.Config.builder()
-                .range(STOW_LENGTH_INCHES, MAX_LENGTH_INCHES)
+                .range(STOW_LENGTH_INCHES, DEPLOYED_LENGTH_INCHES)
                 .tolerance(POSITION_TOLERANCE_INCHES)
                 .differenceHold(0.0)
                 .torqueCurrent(PRO_LICENSED)
@@ -383,8 +387,8 @@ public class Deploy {
   /** The motor controllers' limits, and a clean slate for the stall cut-out. */
   private void armLimits() {
     mechanism.setSoftLimits(
-        STOW_LENGTH_INCHES, MAX_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
-    stallLimitInches = MAX_LENGTH_INCHES;
+        STOW_LENGTH_INCHES, DEPLOYED_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
+    stallLimitInches = DEPLOYED_LENGTH_INCHES;
     stall.reset();
     retry.reset();
     lastLengthInches = Double.NaN;
@@ -509,7 +513,7 @@ public class Deploy {
         "intake travel %.2f motor rotations (%.1f rack teeth) end to end; saved. It is now at %.1f in "
             + "of %.1f to %.1f.%s",
         travel, travel * RACK_TEETH_PER_MOTOR_ROTATION, getLengthInches(), MIN_LENGTH_INCHES,
-        MAX_LENGTH_INCHES, direction));
+        DEPLOYED_LENGTH_INCHES, direction));
   }
 
   /** The two sides' average count in motor rotations, at the scale now in use. */
@@ -521,7 +525,7 @@ public class Deploy {
 
   /**
    * Command an extension length in inches with plain position control. The value is clamped to
-   * {@code [STOW_LENGTH_INCHES, MAX_LENGTH_INCHES]} - and to where it last stalled extending - and
+   * {@code [STOW_LENGTH_INCHES, DEPLOYED_LENGTH_INCHES]} - and to where it last stalled extending - and
    * the request is <b>refused</b> (no-op) until there is a zero.
    */
   public void setLengthInches(double inches) {
@@ -566,7 +570,7 @@ public class Deploy {
     controlMode = ControlMode.DESYNC_FIX;
     idling = false;
     // 581 FIX_DIFFERENTIAL_DESYNC == MAX_LENGTH: drive to full extension on Slot 2.
-    askedInches = MAX_LENGTH_INCHES;
+    askedInches = DEPLOYED_LENGTH_INCHES;
     goalInches = limit(askedInches);
     actuate();
   }
@@ -595,7 +599,7 @@ public class Deploy {
    * retracted) and vision uses it for camera-occlusion. (581 {@code isFullyExtended()}.)
    */
   public boolean isFullyExtended() {
-    return mechanism.isHomed() && mechanism.atLength(MAX_LENGTH_INCHES);
+    return mechanism.isHomed() && mechanism.atLength(DEPLOYED_LENGTH_INCHES);
   }
 
   /** True when the deploy is retracted to its stow length (both motors within tolerance). */
@@ -605,7 +609,7 @@ public class Deploy {
 
   /** Whether it stalled extending and is being held there before it tries again. */
   public boolean stalledExtending() {
-    return stallLimitInches < MAX_LENGTH_INCHES;
+    return stallLimitInches < DEPLOYED_LENGTH_INCHES;
   }
 
   /** Stalls extending in a row, since the last extension that arrived. */
@@ -646,7 +650,7 @@ public class Deploy {
     // 581: a fresh zero always ends at INTAKE (full extension). Drive there once it lands.
     if (mechanism.isHomed() && !wasHomed) {
       controlMode = ControlMode.POSITION;
-      askedInches = MAX_LENGTH_INCHES;
+      askedInches = DEPLOYED_LENGTH_INCHES;
       goalInches = limit(askedInches);
       idling = false;
     }
@@ -678,9 +682,9 @@ public class Deploy {
     }
     lastLengthInches = length;
     lastLengthTime = now;
-    if (stallLimitInches < MAX_LENGTH_INCHES && !retry.holding(now)) {
+    if (stallLimitInches < DEPLOYED_LENGTH_INCHES && !retry.holding(now)) {
       // The hold is over: it may try for what was asked again.
-      stallLimitInches = MAX_LENGTH_INCHES;
+      stallLimitInches = DEPLOYED_LENGTH_INCHES;
       stall.reset();
     }
     goalInches = limit(askedInches);
@@ -700,7 +704,7 @@ public class Deploy {
           "the intake stalled extending at %.1f in (of %.1f), %d time(s) in a row, and has stopped "
               + "pushing; it tries again shortly. If the robot was switched on with the intake out, its "
               + "zero is wrong: stow it and run Bring-up > Zero intake here.",
-          length, MAX_LENGTH_INCHES, retry.stalls()));
+          length, DEPLOYED_LENGTH_INCHES, retry.stalls()));
     }
   }
 

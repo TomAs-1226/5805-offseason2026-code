@@ -14,8 +14,9 @@ from field_kit import distance_m
 ROOT = Path(__file__).resolve().parent.parent
 SHOT = '/Catalyst/Numbers/Shooter/'
 MANUAL = SHOT+'ManualScoreRpm'
+SCORE_TRIM = SHOT+'ScoreRpmTrim'
 TRIMS = {SHOT+'RpmTrim': 1., SHOT+'NearRpmTrim': 1., SHOT+'FarRpmTrim': 1.,
-         SHOT+'FeedRpmTrim': 1., SHOT+'HoodOffsetDeg': 0.}
+         SHOT+'FeedRpmTrim': 1., SHOT+'HoodOffsetDeg': 0., SCORE_TRIM: 1.}
 POINT_KEYS = [SHOT+name+str(i) for i in range(4) for name in ('TunedDistanceMeters', 'TunedRpm')]
 HUBS = {'blue': (4.6255, 4.0346), 'red': (11.9155, 4.0346)}
 KEYS = ['/Catalyst/RobotManager/'+k for k in ('CommandedRpm', 'ScoringBaselineRpm',
@@ -62,11 +63,11 @@ def point_updates(distance, target_rpm, read):
     bounded_rpm(target_rpm)
     if target_rpm == 0:
         raise ValueError('No successful scoring RPM is available to save.')
-    trims = [read(SHOT+k) for k in ('RpmTrim', 'NearRpmTrim', 'FarRpmTrim')]
+    trims = [read(SHOT+k) for k in ('RpmTrim', 'NearRpmTrim', 'FarRpmTrim', 'ScoreRpmTrim')]
     if any(type(v) not in (int, float) or not math.isfinite(v) or not .7 <= v <= 1.4 for v in trims):
         raise ValueError('Invalid scoring trim; original settings preserved.')
     weight = min(1., max(0., (distance-1.42)/(4.92-1.42)))
-    base_rpm = target_rpm/(trims[0]*(trims[1]*(1-weight)+trims[2]*weight))
+    base_rpm = target_rpm/(trims[0]*(trims[1]*(1-weight)+trims[2]*weight)*trims[3])
     if not 800 <= base_rpm <= 3000:
         raise ValueError('Base point RPM is outside800..3000; check current trims.')
     slots = [(read(POINT_KEYS[2*i]), read(POINT_KEYS[2*i+1])) for i in range(4)]
@@ -103,8 +104,8 @@ def require_alliance(alliance, read):
 
 
 def validate_baseline(values):
-    if set(values) != set(TRIMS):
-        raise ValueError('Baseline must contain exactly the five shot settings.')
+    if set(values) not in (set(TRIMS), set(TRIMS)-{SCORE_TRIM}):
+        raise ValueError('Baseline must contain the declared shot settings.')
     for key, value in values.items():
         lo, hi = (-5., 5.) if key.endswith('HoodOffsetDeg') else (.7, 1.6 if key.endswith('FeedRpmTrim') else 1.4)
         if type(value) not in (int, float) or not math.isfinite(value) or not lo <= value <= hi:
@@ -180,7 +181,7 @@ def main():
                     print('Not ready for edits. Reopen this tuner after connecting DS. Baseline unchanged.')
                     return 0
                 time.sleep(.2)
-        if not inst.getEntry(MANUAL).exists():
+        if not inst.getEntry(MANUAL).exists() or not inst.getEntry(SCORE_TRIM).exists():
             print('New RPM control is not deployed yet. Baseline unchanged; reopen after deployment.')
             return 0
         if not args.baseline.exists():
@@ -190,6 +191,8 @@ def main():
             args.baseline.write_text(json.dumps(values, indent=2), encoding='utf-8')
         baseline = json.loads(args.baseline.read_text(encoding='utf-8'))
         validate_baseline(baseline)
+        # Older five-setting baselines predate the scoring-only reduction: restore it to 1.
+        baseline = {SCORE_TRIM: 1., **baseline}
         alliance = input('Practice hub alliance [red/blue]: ').strip().lower()
         if alliance not in HUBS:
             raise ValueError('Choose red or blue; field poses always use Blue coordinates.')
@@ -292,7 +295,7 @@ def main():
                     override_changed = rpm > 0
                     time.sleep(.15)
                     print(f'Live RPM request: {rpm:.0f}. Robot manual-mode acknowledgement: '+str(read('/Catalyst/RobotManager/ManualScoreRpmActive')))
-                elif command[0] in ('near', 'far') and len(command) == 2:
+                elif command[0] in ('near', 'far', 'score') and len(command) == 2:
                     successful_volley = None
                     trim = float(command[1])
                     if not math.isfinite(trim) or not .7 <= trim <= 1.4:

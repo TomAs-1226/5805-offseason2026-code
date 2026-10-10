@@ -13,6 +13,78 @@ import org.wpilib.networktables.NetworkTableInstance;
 class NumbersTuningTest {
   @TempDir Path directory;
 
+  @Test void changingTheDurationBackBeforeMigrationSavesStillUpgradesTheSchema() throws Exception {
+    Path file = directory.resolve("edited-migration.properties");
+    Files.writeString(file, "TUNING_REVISION=1\n" + NumbersTunables.SWEEP_SECONDS + "=1.8\n");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      nt.getEntry(NumbersTunables.SWEEP_SECONDS).setDouble(1.8);
+      tuning.periodic(false, 0);
+      assertTrue(tuning.pending());
+      tuning.periodic(true, .6);
+      assertFalse(tuning.pending());
+    }
+    try (var nt = NetworkTableInstance.create()) {
+      new NumbersTuning(nt, file);
+      assertEquals(1.8, nt.getEntry(NumbersTunables.SWEEP_SECONDS).getDouble(0),
+          "the operator's pre-save edit must not migrate again at reboot");
+    }
+  }
+
+  @Test void oldDefaultSweepMigratesOnceWithoutChangingShotTuneOrWritingEnabled() throws Exception {
+    Path file = directory.resolve("old-sweep.properties");
+    String old = "TUNING_REVISION=1\n" + NumbersTunables.SWEEP_SECONDS + "=1.8\n"
+        + ShooterConfig.RPM_TRIM_KEY + "=1.07\n" + ShooterConfig.HOOD_OFFSET_KEY + "=0.4\n";
+    Files.writeString(file, old);
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      assertEquals(1.2, nt.getEntry(NumbersTunables.SWEEP_SECONDS).getDouble(0));
+      assertEquals(1.07, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+      assertEquals(.4, nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).getDouble(0));
+      assertTrue(tuning.pending());
+      tuning.periodic(false, 1);
+      assertEquals(old, Files.readString(file), "enabled migration never writes the file");
+      tuning.periodic(true, 1.1);
+      assertFalse(tuning.pending());
+      Properties disk = new Properties();
+      try (var input = Files.newInputStream(file)) { disk.load(input); }
+      assertEquals("2", disk.getProperty("TUNING_REVISION"));
+      assertEquals("1.2", disk.getProperty(NumbersTunables.SWEEP_SECONDS));
+      nt.getEntry(NumbersTunables.SWEEP_SECONDS).setDouble(1.8);
+      tuning.periodic(true, 3);
+      tuning.periodic(true, 3.6);
+    }
+    try (var nt = NetworkTableInstance.create()) {
+      new NumbersTuning(nt, file);
+      assertEquals(1.8, nt.getEntry(NumbersTunables.SWEEP_SECONDS).getDouble(0),
+          "a deliberate revision-2 duration is preserved");
+      assertEquals(1.07, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+    }
+  }
+
+  @Test void oldSavedTuneKeepsItsCalibrationAndNewScoringTrimSavesAndReloads() throws Exception {
+    Path file = directory.resolve("old-tuning.properties");
+    Files.writeString(file, "TUNING_REVISION=1\n" + ShooterConfig.RPM_TRIM_KEY + "=1.07\n"
+        + ShooterConfig.FEED_RPM_TRIM_KEY + "=1.2\n");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      assertEquals(1.07, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+      assertEquals(1.2, nt.getEntry(ShooterConfig.FEED_RPM_TRIM_KEY).getDouble(0));
+      assertEquals(ShooterConfig.DEFAULT_SCORE_RPM_TRIM,
+          nt.getEntry(ShooterConfig.SCORE_RPM_TRIM_KEY).getDouble(0));
+      nt.getEntry(ShooterConfig.SCORE_RPM_TRIM_KEY).setDouble(1.0);
+      tuning.periodic(true, 0);
+      tuning.periodic(true, .6);
+      assertFalse(tuning.pending());
+    }
+    try (var nt = NetworkTableInstance.create()) {
+      new NumbersTuning(nt, file);
+      assertEquals(1.0, nt.getEntry(ShooterConfig.SCORE_RPM_TRIM_KEY).getDouble(0));
+      assertEquals(1.07, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+      assertEquals(1.2, nt.getEntry(ShooterConfig.FEED_RPM_TRIM_KEY).getDouble(0));
+    }
+  }
+
   @Test void arbitraryMeasuredShotAndAimSettingsSurviveDisabledSaveAndReload() throws Exception {
     Path file = directory.resolve("points.properties");
     try (var nt = NetworkTableInstance.create()) {

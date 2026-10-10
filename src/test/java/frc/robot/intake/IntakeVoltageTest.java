@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ctre.phoenix6.controls.VoltageOut;
+import com.ctre.phoenix6.controls.NeutralOut;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.networktables.NetworkTableInstance;
@@ -13,16 +15,55 @@ import org.wpilib.networktables.NetworkTableInstance;
 /** Inspect the actual motor request: a collection edit must not change shooting or retract assist. */
 class IntakeVoltageTest {
   private static Intake intake;
+  private static double now;
+  private static boolean enabled;
 
   @BeforeAll
   static void setUp() {
     assertTrue(HAL.initialize());
-    intake = new Intake();
+    intake = new Intake(() -> now, () -> enabled);
+  }
+
+  @BeforeEach
+  void resetCollection() {
+    now = 0;
+    enabled = true;
+    intake.idle();
+    NetworkTableInstance.getDefault().getEntry(Intake.COLLECTION_VOLTS_KEY).setDouble(8);
   }
 
   private double requestedVolts() {
     return assertInstanceOf(VoltageOut.class,
         intake.getMechanism().getMotor().getTalonFX().getAppliedControl()).Output;
+  }
+
+  private void sustainCollection() {
+    for (int i = 0; i <= 101; i++) {
+      now += .02;
+      intake.intake();
+    }
+    assertEquals(9, requestedVolts(), 1e-9);
+  }
+
+  @Test
+  void actualOutputsResetBoostOnEveryNonCollectionCommandAndDisabledCycle() {
+    for (Runnable interruption : new Runnable[] {intake::idle, intake::eject,
+        intake::shoot, intake::retractAssist}) {
+      sustainCollection();
+      interruption.run();
+      now += .02;
+      intake.intake();
+      assertEquals(8, requestedVolts(), 1e-9, "the next collection starts from its baseline");
+    }
+    sustainCollection();
+    enabled = false;
+    now += .02;
+    intake.intake();
+    assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
+    enabled = true;
+    now += .02;
+    intake.intake();
+    assertEquals(8, requestedVolts(), 1e-9, "disabled time cannot prime collection boost");
   }
 
   @Test

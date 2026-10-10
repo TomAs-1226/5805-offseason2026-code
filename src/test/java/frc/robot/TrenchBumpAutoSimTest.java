@@ -48,7 +48,7 @@ class TrenchBumpAutoSimTest {
     Scheduler.getDefault().schedule(auto);
 
     // Full stationary volley after the entire bumper footprint clears the bump.
-    double shotX = 2.55;
+    double shotX = 2.10;
     double shotY = 5.464;
     double furthestX = 0;
     int visitsToShot = 0;

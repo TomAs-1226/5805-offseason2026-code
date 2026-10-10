@@ -1,6 +1,6 @@
 import math
 import unittest
-from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, wait_saved, TRIMS, POINT_KEYS, point_updates, require_alliance, successful_scoring_rpm, KEYS
+from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, wait_saved, TRIMS, POINT_KEYS, point_updates, require_alliance, successful_scoring_rpm, KEYS, SCORE_TRIM
 
 
 class ShotPracticeTest(unittest.TestCase):
@@ -16,9 +16,10 @@ class ShotPracticeTest(unittest.TestCase):
         values['/Catalyst/Numbers/Shooter/RpmTrim'] = 1.1
         values['/Catalyst/Numbers/Shooter/NearRpmTrim'] = .95
         values['/Catalyst/Numbers/Shooter/FarRpmTrim'] = 1.05
+        values[SCORE_TRIM] = 1555./1560.
         updates = point_updates(1.9558, 1450., values.get)
         weight = (1.9558-1.42)/(4.92-1.42)
-        multiplier = 1.1*(.95*(1-weight)+1.05*weight)
+        multiplier = 1.1*(.95*(1-weight)+1.05*weight)*(1555./1560.)
         self.assertEqual(1.9558, updates[POINT_KEYS[0]])
         self.assertAlmostEqual(1450., updates[POINT_KEYS[1]]*multiplier)
         values.update(updates)
@@ -80,6 +81,7 @@ class ShotPracticeTest(unittest.TestCase):
 
     def test_corrupt_baselines_cannot_override_safe_settings(self):
         validate_baseline(TRIMS)
+        validate_baseline({k: v for k, v in TRIMS.items() if k != SCORE_TRIM})
         for values in ({}, {**TRIMS, '/unexpected': 1}, {**TRIMS, next(iter(TRIMS)): math.nan},
                        {**TRIMS, next(iter(TRIMS)): 2.0}):
             with self.assertRaises(ValueError):

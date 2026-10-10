@@ -1037,6 +1037,9 @@ public final class Numbers {
     // one way than another. The launch keeps Physics Core's margin; braking gets the whole of what
     // the model allows, because past that the wheels only skid - the robot stops no sooner and the
     // odometry loses the distance.
+    // The aim may allocate less translation than the shared control asked. Follow its actual last
+    // command, rather than accumulating a hidden full-speed command behind the scoring cap.
+    if (aimActive && aimSent != null) limiter.reset(aimSent[0], aimSent[1]);
     double[] sending = limiter.velocity();
     double changeX = wantX - sending[0];
     double changeY = wantY - sending[1];
@@ -1056,7 +1059,8 @@ public final class Numbers {
         decel = Math.min(decel, Math.max(brakingLimit, Constants.Driving.MIN_DECEL_LIMIT_MPS2));
       }
     }
-    sharedVelocity = limiter.limit(dt, wantX, wantY, accel, decel);
+    sharedVelocity = frc.robot.drive.DriverVelocity.limit(limiter, dt, wantX, wantY, accel, decel,
+        aiming.shotAim().capMps());
     sharedDecision = d;
     sharedDecisionTime = now;
 

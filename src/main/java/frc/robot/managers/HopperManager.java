@@ -51,16 +51,18 @@ public class HopperManager {
   private final TunableNumber compactionDelaySeconds =
       new TunableNumber("HopperManager/CompactionDelay", 0.25);
 
-  // One slow inward sweep per shot (Thomas, 2026-10-08), then hold; no outward strokes.
+  // One continuous inward sweep per shot, then hold; no outward strokes.
   // Keep the existing dashboard keys: the interval now means the duration of that single sweep.
   // These are plain NT entries, not TunableNumbers (disabled on Numbers). Values are sampled at
   // the start so a live edit cannot reverse a sweep that is already pushing Fuel inward.
-  private final LiveNumber compactionSweepSeconds = new LiveNumber("ShuffleSecondsPerStroke", 1.8, 0.0, 3.0);
+  public static final double DEFAULT_SCORE_SWEEP_SECONDS = 1.2;
+  private final LiveNumber compactionSweepSeconds =
+      new LiveNumber("ShuffleSecondsPerStroke", DEFAULT_SCORE_SWEEP_SECONDS, 0.0, 3.0);
 
   // Never all the way: fully in with Fuel aboard, the intake crushes the hopper.
   private final LiveNumber shuffleInInches =
       new LiveNumber("ShuffleInInches", Deploy.STOW_LENGTH_INCHES, Deploy.STOW_LENGTH_INCHES,
-          Deploy.MAX_LENGTH_INCHES);
+          Deploy.DEPLOYED_LENGTH_INCHES);
 
   /** A number read from {@code /Catalyst/Numbers/Hopper/<key>} every time it is asked for, held to a range. */
   private static final class LiveNumber {
@@ -147,7 +149,7 @@ public class HopperManager {
    * 581 {@code DeployState}, with Numbers' 7-inch operational retraction floor.
    */
   private enum DeployPose {
-    INTAKE(Deploy.MAX_LENGTH_INCHES), // 581 DeployState.INTAKE (MAX_LENGTH = 11.8)
+    INTAKE(Deploy.DEPLOYED_LENGTH_INCHES), // Small operational offset; calibration reference stays 11.8.
     STOW(Deploy.STOW_LENGTH_INCHES),
     SAFE_KICKER_STOW(7.915), // 581 DeployState.SAFE_KICKER_STOW
     SCORE_COMPACTION_WAITING(Deploy.MAX_LENGTH_INCHES - 2.5), // 581 SCORE_COMPACTION_WAITING, 2026-09-18 (MAX-2.5 = 9.3; MAX-3.5 in July)
@@ -405,6 +407,11 @@ public class HopperManager {
     }
 
     switch (currentState) {
+      case INTAKING, SCORE_AND_INTAKE, FEED_AND_INTAKE -> {
+        // Collection voltage follows continuous enabled collection time; re-assert every loop.
+        // The ordinary SCORE/FEED agitation and inward-sweep commands remain separate.
+        intake.intake();
+      }
       case PREPARE_SCORE -> {
         if (prepareCompactionAllowed && !scoreSweepFeedingStarted) {
           // Near-speed preparation may compact the hopper, but never feed the shooter.
@@ -764,8 +771,8 @@ public class HopperManager {
       // A smaller length means inward in the calibrated Deploy API. Avoid an outward reset when
       // already inside the requested endpoint, while always respecting the bumper-clearance floor.
       scoreSweepEndInches = Math.min(stowTargetInches(true, false),
-          Math.clamp(measuredInches, Deploy.STOW_LENGTH_INCHES, Deploy.MAX_LENGTH_INCHES));
-      scoreSweepStartInches = Math.clamp(measuredInches, scoreSweepEndInches, Deploy.MAX_LENGTH_INCHES);
+          Math.clamp(measuredInches, Deploy.STOW_LENGTH_INCHES, Deploy.DEPLOYED_LENGTH_INCHES));
+      scoreSweepStartInches = Math.clamp(measuredInches, scoreSweepEndInches, Deploy.DEPLOYED_LENGTH_INCHES);
       scoreSweepDuration = compactionSweepSeconds.get();
       scoreSweepElapsed = 0.0;
       scoreSweepStarted = true;
@@ -791,7 +798,7 @@ public class HopperManager {
   private void holdScoreSweepWaitingPosition() {
     if (Double.isFinite(scoreSweepWaitingInches)) {
       deploy.setLengthInches(Math.clamp(scoreSweepWaitingInches,
-          Deploy.STOW_LENGTH_INCHES, Deploy.MAX_LENGTH_INCHES));
+          Deploy.STOW_LENGTH_INCHES, Deploy.DEPLOYED_LENGTH_INCHES));
     } else {
       deploy.idle();
     }
@@ -814,6 +821,10 @@ public class HopperManager {
     CatalystLog.log("HopperManager/State", state.name());
     CatalystLog.log("HopperManager/SweepStarted", scoreSweepStarted);
     CatalystLog.log("HopperManager/SweepElapsedSeconds", scoreSweepElapsed);
+    CatalystLog.log("HopperManager/SweepDurationSeconds", scoreSweepDuration);
+    CatalystLog.log("HopperManager/SweepGoalInches", scoreSweepGoalInches);
+    CatalystLog.log("HopperManager/SweepTargetSpeedInchesPerSecond", scoreSweepStarted && scoreSweepDuration > 0
+        ? (scoreSweepStartInches - scoreSweepEndInches) / scoreSweepDuration : 0.0);
     CatalystLog.log("HopperManager/DeployPose", deployPose.name());
     CatalystLog.log("HopperManager/TowerSensorDebounced", towerSensorDebounced);
     CatalystLog.log("HopperManager/DriverWantsIntake", driverWantsIntake);

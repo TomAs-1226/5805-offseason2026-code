@@ -14,9 +14,10 @@ Autonomous OUT now arms collection immediately, including a loaded hopper. Full-
 feeder protection still apply. STOW, auto finish, cancellation and idle disarm that collection request.
 Shot preparation takes precedence; a loaded-shot recovery cannot restart the intake's agitation.
 The return keeps the full chassis square until it clears the bump and delays braking until clear.
-Bump travel rises from 2.2 to 2.5 m/s, collection from 2.0 to 2.2 m/s, with faster open segments where
+Bump travel now requests 3.0 m/s, collection up to 3.2 m/s, trench travel 3.4 m/s and deep open approach
+3.8 m/s, with slower shallow turn-in segments where
 geometry permits. Standard sweeps finish with a bounded stationary volley at the clear return pose
-(Blue left: 2.55 m, 5.464 m), lasting 2.2–3 seconds. Hood/RPM preparation begins at the earlier clear
+(Blue left: 2.10 m, 5.464 m), first volley lasting 2.2 seconds and second 2.2–2.6 seconds. Hood/RPM preparation begins at the earlier clear
 point; an explicit scoring request follows arrival. Custom moving-shot paths
 retain the 0.75 m/s scoring cap. Existing current, slip and level limits remain.
 This does not prove the chassis can physically clear the bump; check for underside contact if it
@@ -41,9 +42,65 @@ and persistent setup/tuning files are preserved. The existing velocity limiter a
 braking to a reversal; Q7's effective launch limit was about 9.17 m/s squared. No unmeasured global
 current or reversal-limit increase was applied.
 
-Deferred to the next batch at Thomas's request: boost collection after three continuous seconds,
-investigate intake startup acceleration, and a small scoring RPM reduction. None of these is active
-in this batch; the successful scoring settings are retained.
+## Subsequent intake and two-pass corrections
+
+Both sweep returns now request tuck immediately after collection and verify actual retraction at
+a tight gate before crossing the ramp. Shot preparation releases tuck after clearance. Returns
+cross square at 180 degrees rather than spending the approach making the larger 90-degree turn.
+The path's former 0.75 m/s final-point cap also slowed its preceding ramp segment; removing that
+cap lets the follower retain traversal speed until braking entirely beyond the ramp. The separate
+moving-shot scoring cap remains 0.75 m/s.
+
+The second pass uses the shorter direct bump route. Its former trench detour and fixed nine-second
+start cutoff could prevent a selected two-pass routine from ever starting pass two. Admission now
+reserves 10.3 seconds before the 19.8-second deadline (start by 9.5 seconds); significant delays
+can still skip it. The second strip is shorter, while the deep first strip remains 2 m. OUT fires after
+the whole body clears the crossing, before the collection segment. The route provides extension
+lead time; physical extension completion before Fuel contact still needs a robot check.
+The second collection's alignment gate is below its strip, keeping the whole remainder ahead of
+the gate's entry plane. Previously crossing behind that plane repeatedly rearmed alignment and
+prevented the second pass from completing. Endpoint arrival is now latched during command cleanup;
+an extra odometry sample cannot cancel a successfully completed leg and incorrectly mark it lost.
+Shallow collection holds 2.6 m/s through its first 0.5 m to complete the turn, then requests 3.2 m/s.
+The carriage's outward voltage ceiling rises from 3 to 4 V; retraction remains limited to 3 V,
+with the existing current, stall and calibrated travel protections. Check for binding or harder
+end-stop contact in a disabled-to-test sequence before using the faster carriage in a match.
+The fully deployed operational target is 11.85 inches, 0.05 inch farther out. The original 11.8-inch
+calibration reference and measured-travel scaling remain unchanged; tuck and agitation still end at
+7 inches. The motor soft limit becomes 11.90 inches, retaining its existing 0.05-inch slack.
+
+Collection now adds 1 V after **more than two continuous enabled seconds**: the default 8 V
+becomes 9 V, capped at 10 V. This measures continuous collection commands, not detected balls or a jam.
+Stopping, ejection, shooting agitation, retract assistance, disable, or an interrupted command stream
+resets the timer. Hopper updates collection each loop, including a full hopper, while retaining its
+floor/feeder protections. `Numbers/Intake/CollectionBoostActive` and `CommandedVolts` show the request.
+The configured roller open-loop ramp is already zero; there is no ramp delay to remove.
+
+Normal scoring gains an independent `Numbers/Shooter/ScoreRpmTrim`, default **1555/1560**
+(0.996795): approximately 5 RPM lower at 1560 RPM, with proportional changes at other distances.
+This applies to normal scoring, auto and SOTF, preserving the successful table and other saved trims.
+Shuttling and exact temporary manual RPM remain unchanged. The manually aimed close-shot preset
+receives the same small RPM correction; its fixed distance and hood setting remain unchanged.
+The new trim is included in disabled-only persistence; old saved files obtain its code default,
+and explicitly saved values take precedence. The offline tuner divides it out before saving a
+successful measured point. `score 1` removes this small correction. Restoring the original baseline
+also resets it to 1, including when using the older five-setting baseline file.
+
+Source changes require a verified disabled deployment. Physically check the intake boost with a
+loaded pile and check normal shot height before relying on either adjustment.
+
+The subsequent single inward agitation stroke defaults to 1.2 seconds instead of 1.8: 50% faster
+commanded travel before the tiny full-extension adjustment. A full 11.85-to-7-inch stroke requests
+about 4.04 inches/second. It still begins near 90% flywheel speed, holds its endpoint, and freezes while a
+loaded shooter recovers. Those RPM-recovery pauses can also cause waves; faster agitation does not
+bypass them. Sweep duration, goal and target speed are logged under `HopperManager/Sweep*`.
+The old revision-1 saved 1.8-second default migrates once to 1.2. Custom durations remain intact;
+revision 2 saves only disabled and permits a later deliberate 1.8-second setting to survive reboot.
+
+Capped scoring now caps both the requested and retained driver velocity before acceleration
+limiting. The limiter also follows the aim's actual last command. Previously full-speed stick input
+could accumulate behind a slow scoring cap, delaying a left/right reversal while the robot was
+actually moving slowly. Uncapped driving retains its existing physical acceleration/braking limits.
 
 ## Earlier practice-slot changes
 
@@ -97,7 +154,7 @@ Use the shortest reliable exposure, correct 165.1 mm tags and full 3D field map.
 requires different settings, use saved pipelines with the same calibration/map. Changes through
 the REST API require `flush=1` to save; the web interface saves pipeline changes automatically.
 
-Validation: the full regression run completed 385 tests with one alignment-settling failure.
+Earlier validation: the full regression run completed 385 tests with one alignment-settling failure.
 Restoring the established reference settings resolved that failure without weakening its assertion.
 Final affected-class reruns validate the review fixes; Python tools completed 51 checks, 3 skipped.
 Simulation does not replace physical acceptance of loaded flywheel recovery and shuttle range.

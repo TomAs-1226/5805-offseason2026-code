@@ -20,6 +20,25 @@ class AutoRoutinesTest {
 
     private static final double EPS = 1e-6;
 
+    @Test
+    void anEndpointReachedBeforeRaceCancellationCannotBecomeALostPath() {
+        PathFollower follower = new PathFollower(List.of(
+                new PathPoint(0, 0, 0, 2),
+                new PathPoint(1, 0, 0, 2)), PathFollower.Limits.DEFAULT);
+        AutoRoutines.PathArrival arrival = new AutoRoutines.PathArrival();
+        arrival.observe(follower.update(0, 0, 0, .02, true));
+        assertFalse(arrival.reached(), "starting short of the endpoint must still permit a real abort");
+        PathFollower.Output atEnd = follower.update(1, 0, 0, .02, true);
+        assertTrue(atEnd.arrived());
+        arrival.observe(atEnd);
+        PathFollower.Output afterMomentum = follower.update(1.10, 0, 0, .02, true);
+        assertFalse(afterMomentum.arrived(), "the next sample is outside the existing endpoint tolerance");
+        arrival.observe(afterMomentum);
+        assertTrue(arrival.reached(), "race cleanup must retain the successful endpoint visit");
+        arrival.reset();
+        assertFalse(arrival.reached(), "a later leg must still require its own endpoint");
+    }
+
     // ============================================================================================
     // Point mirroring
     // ============================================================================================
@@ -156,10 +175,13 @@ class AutoRoutinesTest {
             for (boolean deep : new boolean[] {false, true}) {
                 List<RoutineStep> first = AutoRoutines.trenchBumpSteps(right, deep);
                 RoutineStep.OnlyIfBefore second = (RoutineStep.OnlyIfBefore) first.get(first.size() - 1);
-                for (List<RoutineStep> cycle : List.of(first, second.steps())) {
+                List<List<RoutineStep>> cycles = List.of(first, second.steps());
+                for (int i = 0; i < cycles.size(); i++) {
+                    List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    assertEquals(new RoutineStep.AimedShot(2.2, 3.0), finish.whenPoseIsFresh());
+                    assertEquals(new RoutineStep.AimedShot(2.2, i == 0 ? 2.2 : 2.6),
+                            finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
                     assertTrue(finish.whenPoseIsFresh().maxSeconds() < AutoRoutines.AUTO_DEADLINE_S);
                 }
@@ -249,7 +271,8 @@ class AutoRoutinesTest {
             for (boolean deep : new boolean[] {false, true}) {
                 List<RoutineStep> first = AutoRoutines.trenchBumpSteps(right, deep);
                 RoutineStep.OnlyIfBefore second = (RoutineStep.OnlyIfBefore) first.get(first.size() - 1);
-                assertEquals(9.0, second.beforeSeconds(), EPS, "second-cycle deadline stays conservative");
+                assertEquals(AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S,
+                        second.beforeSeconds(), EPS, "admission leaves time for the full short second cycle");
                 for (List<RoutineStep> cycle : List.of(first, second.steps())) {
                     int warmup = -1;
                     for (int i = 0; i < cycle.size(); i++) {
@@ -267,6 +290,13 @@ class AutoRoutinesTest {
                     assertEquals(back.bluePoints().size() - 1, back.shootFromPoint(),
                             "path aim takes over only at the stationary shot point");
                     assertTrue(back.timeoutSeconds() <= 7.0);
+                    assertEquals(new RoutineStep.Request(RobotRequest.STOW_INTAKE), cycle.get(warmup - 1),
+                            "the intake must tuck immediately after collecting, before the return");
+                    assertTrue(back.bluePoints().stream().anyMatch(p -> p.gateM() > 0 && p.gateM() <= .15),
+                            "return crossing must confirm the carriage is actually tucked");
+                    assertEquals(AutoRoutines.BUMP_SPEED,
+                            back.bluePoints().get(back.bluePoints().size() - 1).maxSpeedMps(), EPS,
+                            "a moving-shot segment cap must not make the return brake on the ramp");
                 }
             }
         }
