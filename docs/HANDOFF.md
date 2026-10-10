@@ -21,8 +21,10 @@ The final focused run passed 44 tests across eight classes and built the Systemc
 distribution. The library's full suite passed 978 tests; Console's frontend passed 447 tests and
 33 deterministic native tests. An independent agent reviewed the inclination, auto-power,
 localization and cleanup changes without finding a blocker. Full robot verification is being
-repeated after this candidate commit; actual final status is recorded in the local verification
-report, not inferred from these prior checks. The provisional 5-degree gyro inclination limit
+repeated after the candidate commit: 349 of 350 tests passed, with the documented load-dependent
+`NumbersShootingSimTest` failure subsequently passing when run alone. The application distribution
+rebuilt successfully. Added shot feedforward/error telemetry preserves finite control behavior;
+an experimental high-gain taper was rejected in review. The provisional 5-degree gyro inclination limit
 requires a level-floor check before normal shooting. Review nighttime exposure under field lighting.
 
 The October 8 sections below are historical: their unpushed/deployed status, image 15,

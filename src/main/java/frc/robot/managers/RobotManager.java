@@ -113,6 +113,9 @@ public class RobotManager {
   // The RPM we last commanded the shooter (for the manager-side tolerance ladder — see Shooter.java,
   // which fixes atSpeed() at the tight 50 RPM tolerance and delegates the 50/300/500 ladder here).
   private double commandedRpm = 0.0;
+  private double requestedShotFeedforwardAmps;
+  private double appliedShotFeedforwardAmps;
+  private double shotSpeedErrorRpm = Double.NaN;
   // Debounced result of the state-appropriate RPM tolerance check, recomputed each loop.
   private boolean shooterAtSpeedDebounced = false;
 
@@ -329,6 +332,9 @@ public class RobotManager {
     // 200 to 540 RPM at this robot's gain - and the 50 RPM gate then never opens again while the
     // button is held.
     shooter.setFeedforwardAmps(0.0);
+    requestedShotFeedforwardAmps = 0.0;
+    appliedShotFeedforwardAmps = 0.0;
+    shotSpeedErrorRpm = Double.NaN;
     switch (newState) {
       case IDLE -> {
         idleShooterAndHood();
@@ -699,7 +705,11 @@ public class RobotManager {
     } else {
       ff = base;
     }
-    shooter.setFeedforwardAmps(ff);
+    requestedShotFeedforwardAmps = ff;
+    double measuredRpm = shooter.getVelocityRps() * 60.0;
+    shotSpeedErrorRpm = measuredRpm - commandedRpm;
+    appliedShotFeedforwardAmps = Double.isFinite(ff) ? ff : 0.0;
+    shooter.setFeedforwardAmps(appliedShotFeedforwardAmps);
   }
 
   private double scoreRpm() {
@@ -1281,5 +1291,8 @@ public class RobotManager {
     CatalystLog.log("RobotManager/BlockedBy", blockedBy());
     CatalystLog.log("RobotManager/ShootHeld", shootHeld || scoreHeld);
     CatalystLog.log("RobotManager/ShuttleHeld", shuttleHeld);
+    CatalystLog.log("RobotManager/ShotFeedforwardRequestedAmps", requestedShotFeedforwardAmps);
+    CatalystLog.log("RobotManager/ShotFeedforwardAppliedAmps", appliedShotFeedforwardAmps);
+    CatalystLog.log("RobotManager/ShotSpeedErrorRpm", shotSpeedErrorRpm);
   }
 }
