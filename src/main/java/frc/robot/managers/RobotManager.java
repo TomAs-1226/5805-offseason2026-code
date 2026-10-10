@@ -165,6 +165,7 @@ public class RobotManager {
    * {@link HopperManager#periodic()}.
    */
   public void periodic() {
+    if (RobotState.isAutonomous()) ShooterConfig.clearManualScoringRpm();
     collectInputs();
     // A disabled mode ends a shot even when its button was held when the mode stopped.
     if (!RobotState.isEnabled()) {
@@ -733,7 +734,10 @@ public class RobotManager {
   }
 
   private double scoreRpm(double distanceMeters) {
-    return ShooterConfig.scoringRpm(distanceMeters);
+    double baseline = ShooterConfig.scoringRpm(distanceMeters);
+    if (state == RobotManagerState.UNJAM) return baseline;
+    return ShooterConfig.manualScoringRpm(baseline,
+        RobotState.isAutonomous());
   }
 
   private double feedRpm() {
@@ -1315,6 +1319,9 @@ public class RobotManager {
   private void logTelemetry() {
     CatalystLog.log("RobotManager/State", state.name());
     CatalystLog.log("RobotManager/CommandedRpm", commandedRpm);
+    CatalystLog.log("RobotManager/ScoringBaselineRpm", ShooterConfig.scoringRpm(scoringDistanceMeters));
+    CatalystLog.log("RobotManager/ManualScoreRpmActive",
+        !RobotState.isAutonomous() && ShooterConfig.manualScoreRpm() > 0.0);
     CatalystLog.log("RobotManager/ShooterAtSpeedDebounced", shooterAtSpeedDebounced);
     CatalystLog.log("RobotManager/ShooterAtSpeedNow", shooterAtSpeedNow);
     CatalystLog.log("RobotManager/ScoringDistanceMeters", scoringDistanceMeters);

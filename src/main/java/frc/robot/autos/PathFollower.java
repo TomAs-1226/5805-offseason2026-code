@@ -44,7 +44,7 @@ public final class PathFollower {
      */
     public record Limits(double accelMps2, double decelMps2, double cornerFloorMps, double endToleranceM) {
         /** First values for Numbers: well inside what a 60 kg swerve on carpet does. */
-        public static final Limits DEFAULT = new Limits(3.0, 3.0, 0.7, 0.07);
+        public static final Limits DEFAULT = new Limits(3.5, 3.0, 0.7, 0.07);
     }
 
     /**
@@ -75,7 +75,7 @@ public final class PathFollower {
     private static final double SEARCH_BACK_M = 1.2;
     private static final double REWIND_MIN_M = 0.15;
     private static final double REWIND_IMPROVEMENT_M = 0.10;
-    /** A tight gate (a trench) wants the heading this close; a loose one (a bump) twice it. */
+    /** Both trench and faster bump traversal must be square before the gate opens. */
     private static final double GATE_HEADING_DEG = 5.0;
     private static final double TIGHT_GATE_M = 0.15;
 
@@ -206,7 +206,7 @@ public final class PathFollower {
         if (gate >= 0) {
             PathPoint g = points.get(gate);
             double headingOff = Math.abs(Math.IEEEremainder(g.headingDeg() - headingDeg, 360.0));
-            double headingTol = g.gateM() <= TIGHT_GATE_M ? GATE_HEADING_DEG : 2 * GATE_HEADING_DEG;
+            double headingTol = GATE_HEADING_DEG;
             boolean tight = g.gateM() <= TIGHT_GATE_M;
             boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol && (tightGatesOpen || !tight);
             if (linedUp && at[gate] - progress < GATE_REACHED_M) {

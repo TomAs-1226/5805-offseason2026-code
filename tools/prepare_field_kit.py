@@ -42,6 +42,7 @@ def main():
     shutil.copy2(ROOT/'docs/FIELD_QUICKSTART.md', dest/'Quick Checklist.txt')
     shutil.copy2(ROOT/'docs/GAMEDAY_2026-10-10.md', dest/'Game Day Checks.txt')
     shutil.copy2(ROOT/'docs/SHOT_INVESTIGATION_2026-10-10.md', dest/'Shot Investigation.txt')
+    shutil.copy2(ROOT/'docs/FIVE_MINUTE_SHOT_TUNING.md', dest/'Five Minute Shots.txt')
     shutil.copy2(ROOT/'tools/field-assets/FRC2026_WELDED.fmap', dest/'FRC2026_WELDED.fmap')
     launcher = ('@echo off\nsetlocal\n'
                 'set "PYTHONPATH=%~dp0runtime"\n'
@@ -49,11 +50,14 @@ def main():
                 f'"{sys.executable}" -S "{ROOT / "tools/field_kit.py"}" --kit-root "%~dp0." %*\n'
                 'if errorlevel 1 pause\nendlocal\n')
     (dest/'StartFieldKit.cmd').write_text(launcher, encoding='utf-8')
+    shot_launcher = launcher.replace(str(ROOT/'tools/field_kit.py'), str(ROOT/'tools/shot_tuning.py')).replace('--kit-root "%~dp0."', '--baseline "%~dp0Shot Baseline.json"')
+    (dest/'ShotTuning.cmd').write_text(shot_launcher, encoding='utf-8')
     (dest/'START HERE.txt').write_text(
         'NUMBERS FIELD KIT - prepared for this laptop\n\n'
         'Double-click StartFieldKit.cmd. Press H for Quick Checklist.txt; full guide is menu 11.\n'
         'Start with menu 1 (local check), then 2 (advisory preflight), then 4 (camera view).\n'
         'Menu 14 is the game-day check order. Menu 13 records each enabled run locally.\n'
+        'Menu 15 / ShotTuning.cmd provides five-minute offline RPM tuning and baseline restore.\n'
         'Camera must see mapped 3D tags. Measure robot CENTER/physical FRONT heading.\n'
         'Use 5 for tag stand-off, 6 for disabled captures, 7 for offline analysis.\n'
         'Distance prompts accept 24in, 6ft, 50cm or 2m; bare numbers mean METERS. Angles mean degrees.\n'
@@ -78,9 +82,9 @@ def main():
         'Force waits for speed/hood, ignores field pose, and stops on release.\n'
         'See Shot Investigation.txt for the confirmed faults and test limits.\n\n'
         f'Source: {ROOT}\nMeasurements: {ROOT / "recordings/field-calibration"}\n', encoding='utf-8')
-    files = [ROOT/'tools/field_calibration.py', ROOT/'tools/field_kit.py', ROOT/'tools/deploy.py',
+    files = [ROOT/'tools/field_calibration.py', ROOT/'tools/field_kit.py', ROOT/'tools/shot_tuning.py', ROOT/'tools/deploy.py',
              ROOT/'tools/preflight.py', ROOT/'tools/record.py', ROOT/'tools/ds_topics.py',
-             ROOT/'docs/GAMEDAY_2026-10-10.md', ROOT/'docs/SHOT_INVESTIGATION_2026-10-10.md', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'docs/FIELD_QUICKSTART.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
+             ROOT/'docs/GAMEDAY_2026-10-10.md', ROOT/'docs/FIVE_MINUTE_SHOT_TUNING.md', ROOT/'docs/SHOT_INVESTIGATION_2026-10-10.md', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'docs/FIELD_QUICKSTART.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
     manifest = {'robot_source': str(ROOT), 'robot_commit': git(ROOT, 'rev-parse', 'HEAD'),
                 'source_dirty': bool(git(ROOT, 'status', '--porcelain', '--untracked-files=no')),
                 'library_commit': git(ROOT.parent/'FrcCatalyst-alpha7', 'rev-parse', 'HEAD'),

@@ -98,6 +98,18 @@ class AutoDeadlineSimTest {
     }
 
     @Test
+    void initialHomeStowAndPowerRequestsReachTheFirstPathWithinTwoLoops() {
+        robot.drive.resetPose(AutoRoutines.Routine.LEFT_SHALLOW.startBlue);
+        frc.lib.catalyst.logging.CatalystLog.log("Numbers/Auto/Path", "");
+        Command command = AutoRoutines.toCommand(AutoRoutines.trenchBumpSteps(false, false), context());
+        run(command, .04);
+        assertEquals("Sweep 1 out", org.wpilib.networktables.NetworkTableInstance.getDefault()
+                .getEntry("/Catalyst/Numbers/Auto/Path").getString(""),
+                "instant setup must not add a separate frame per request before driving");
+        assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
+    }
+
+    @Test
     void aLongRoutineStopsBeforeTwentySecondsAndCleansUp() {
         Command command = AutoRoutines.toCommand(List.of(
                 new RoutineStep.Request(RobotRequest.START_INTAKE),

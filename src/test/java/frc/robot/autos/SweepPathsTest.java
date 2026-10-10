@@ -255,7 +255,8 @@ class SweepPathsTest {
                 double offSquare = Math.abs(Math.IEEEremainder(s.headingDeg(), 90.0));
                 assertTrue(offSquare < 6.0, String.format(
                         "%s is not square to the bump at t=%.2f: heading %.1f", run.label, s.t(), s.headingDeg()));
-                assertTrue(s.speed() < 2.0, run.label + " is too fast on the bump: " + s.speed());
+                assertTrue(s.speed() <= AutoRoutines.BUMP_SPEED + 0.10,
+                        run.label + " exceeds the bounded ramp traversal cap: " + s.speed());
             }
         }
     }
@@ -505,7 +506,8 @@ class SweepPathsTest {
             double actualFinish = secondAdmitted ? driving + 2 * finish : firstVolley;
             System.out.printf("[trench-bump %s] first volley %.2f s, second admitted %s, planned finish %.2f s%n",
                     side, firstVolley, secondAdmitted, actualFinish);
-            assertTrue(firstVolley <= 10.5, "first volley must still be useful: " + firstVolley);
+            assertTrue(firstVolley - finish <= 9.0,
+                    "first moving-shot leg must remain prompt before its bounded stationary reserve: " + firstVolley);
             assertTrue(actualFinish <= 19.0,
                     "the admitted routine must retain a second of reserve: " + actualFinish);
             assertTrue(AutoRoutines.AUTO_DEADLINE_S < 20.0);

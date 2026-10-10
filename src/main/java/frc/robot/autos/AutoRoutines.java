@@ -120,9 +120,6 @@ public final class AutoRoutines {
     private static final double SHOT_MIN_S = 2.0;
     private static final double SHOT_MAX_S = 3.25;
 
-    /** 581 {@code *SpecialAuto.STARTING_DELAY}, verbatim (a timing constant, not a path point). */
-    private static final double STARTING_DELAY_S = 3.0;
-
     // ============================================================================================
     // Points - blue frame. Each comment gives 581's original red-frame literal for traceability.
     // ============================================================================================
@@ -273,10 +270,11 @@ public final class AutoRoutines {
     private static final double SWEEP_2_LATEST_START_S = 9.0;
     static final double AUTO_DEADLINE_S = 19.8;
 
-    private static final double TRENCH_SPEED = 2.5;
+    private static final double TRENCH_SPEED = 2.8;
     private static final double OPEN_SPEED = 3.2;
     private static final double SWEEP_SPEED = 2.0;
-    private static final double BUMP_SPEED = 1.8;
+    /** Keep momentum through the ramp with the existing 70 A auto travel supply allowance. */
+    static final double BUMP_SPEED = 2.2;
 
     /** Plan moving-shot legs at the requested half-speed scoring limit; other legs are unchanged. */
     private static final double SHOOTING_SPEED = frc.robot.aiming.ShotAim.SCORE_SPEED_CAP_MPS;
@@ -440,17 +438,17 @@ public final class AutoRoutines {
 
     private static final double PATH_TIMEOUT_S = 7.0;
 
-    /** After a moving shot, how long the robot may stand to finish it. */
-    private static final double SHOT_FINISH_S = 0.4;
-
-    /** The moving-shot finish window, shared with the routine's offline timing check. */
-    static double trenchBumpShotFinishSeconds() {
-        return SHOT_FINISH_S;
-    }
-
-    /** With no camera pose the whole shot is made standing at the end of the leg: at least and at most. */
+    /**
+     * The moving leg may spend its whole time waiting for readiness. Give the stopped volley a
+     * meaningful finish window whether or not the camera is fresh; all normal shot gates still apply.
+     */
     private static final double BLIND_SHOT_SHORTEST_S = 1.5;
     private static final double BLIND_SHOT_LONGEST_S = 3.0;
+
+    /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
+    static double trenchBumpShotFinishSeconds() {
+        return BLIND_SHOT_LONGEST_S;
+    }
 
     /**
      * Trench out, sweep back toward the hub, bump in, shoot on the move to the trench's mouth; twice.
@@ -506,7 +504,7 @@ public final class AutoRoutines {
                 new RoutineStep.DrivePath(label + " back and shooting", backAndShooting, PATH_TIMEOUT_S,
                         back.size() - 1, RobotRequest.PREPARE_SCORE, back.size() - 1),
                 new RoutineStep.AimedShotEither(
-                        new RoutineStep.AimedShot(0.0, SHOT_FINISH_S),
+                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, BLIND_SHOT_LONGEST_S),
                         // No camera: nothing was shot on the way here (the fallback shot is made
                         // standing still), so this is all of it - the hood has to come up first.
                         new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, BLIND_SHOT_LONGEST_S)),
@@ -590,6 +588,7 @@ public final class AutoRoutines {
                 new RoutineStep.DriveTo(label + " collect", collectBlue, COLLECT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.STOP_INTAKE),
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
+                new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
                 new RoutineStep.DriveTo(label + " shoot", shootBlue, SHOOT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
                 new RoutineStep.AimedShot(SHOT_MIN_S, SHOT_MAX_S),
@@ -615,7 +614,7 @@ public final class AutoRoutines {
     }
 
     /**
-     * 581 *SpecialAuto: {@code STARTING_WITH_DELAY} (home, wait 3 s) -&gt; {@code
+     * 581 *SpecialAuto: home, then {@code
      * INTAKE_ACROSS_MIDLINE} (intake, cross to the far side and back near the hub) -&gt; {@code
      * DRIVE_BACK_1}/{@code SHOOT_1} (cancel intake, warm up, drive to the shot, request score, dwell)
      * -&gt; {@code DEFAULT_SECOND_INTAKE_SEGMENT} (intake again, weave back) -&gt; {@code DONE} (idle).
@@ -627,13 +626,13 @@ public final class AutoRoutines {
         return List.of(
                 new RoutineStep.Request(RobotRequest.HOME_DEPLOY),
                 new RoutineStep.Request(RobotRequest.HOME_HOOD),
-                new RoutineStep.WaitSeconds(STARTING_DELAY_S),
                 new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
                 new RoutineStep.Request(RobotRequest.START_INTAKE),
                 new RoutineStep.DriveTo("Cross midline", farBlue, CROSS_MIDLINE_TIMEOUT_S),
                 new RoutineStep.DriveTo("Back toward hub", cancelIntakeBlue, CROSS_MIDLINE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.STOP_INTAKE),
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
+                new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
                 new RoutineStep.DriveTo("Drive back and shoot", shootBlue, SHOOT_DRIVE_TIMEOUT_S),
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
                 new RoutineStep.AimedShot(SHOT_MIN_S, SHOT_MAX_S),
@@ -651,13 +650,29 @@ public final class AutoRoutines {
 
     static CatalystCommand toCommand(List<RoutineStep> steps, AutoContext ctx) {
         double[] startedAt = {Double.NaN};
-        List<Command> commands = new ArrayList<>();
-        commands.add(Commands.runOnce(() -> startedAt[0] = org.wpilib.system.Timer.getTimestamp())
-                .withName("Start the routine's clock"));
         boolean[] lost = {false};
-        commands.add(Commands.runOnce(() -> lost[0] = false).withName("Start the routine"));
-        commands.addAll(toCommands(steps, ctx, startedAt, lost));
+        int startupCount = 0;
+        while (startupCount < steps.size() && isStartupAction(steps.get(startupCount))) {
+            startupCount++;
+        }
+        List<RoutineStep> startup = steps.subList(0, startupCount);
+        List<Command> commands = toCommands(steps.subList(startupCount, steps.size()), ctx, startedAt, lost);
         return Commands.sequence(commands.toArray(Command[]::new))
+                .beforeStarting(() -> {
+                    startedAt[0] = org.wpilib.system.Timer.getTimestamp();
+                    lost[0] = false;
+                    // Each runOnce in a sequence costs a scheduler transition. These initial
+                    // requests do not wait for motion: issue them in order before the first leg.
+                    // Keep mid-cycle requests separate: warm-up must transition before travel
+                    // power is restored, otherwise its next periodic would overwrite that power.
+                    for (RoutineStep step : startup) {
+                        if (step instanceof RoutineStep.Request r) {
+                            requestAction(r.request(), ctx.robotManager()).run();
+                        } else if (step instanceof RoutineStep.Power p && ctx.power() != null) {
+                            ctx.power().request(p.state());
+                        }
+                    }
+                })
                 .withTimeout(AUTO_DEADLINE_S)
                 .finallyDo(interrupted -> {
                     if (ctx.movingAim() != null) {
@@ -667,6 +682,12 @@ public final class AutoRoutines {
                     ctx.robotManager().stopIntake();
                     ctx.robotManager().idleRequest();
                 });
+    }
+
+    private static boolean isStartupAction(RoutineStep step) {
+        return step instanceof RoutineStep.Power || step instanceof RoutineStep.Request r
+                && (r.request() == RobotRequest.HOME_DEPLOY || r.request() == RobotRequest.HOME_HOOD
+                    || r.request() == RobotRequest.STOW_INTAKE || r.request() == RobotRequest.START_INTAKE);
     }
 
     /**

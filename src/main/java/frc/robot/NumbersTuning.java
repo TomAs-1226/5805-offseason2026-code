@@ -58,6 +58,9 @@ final class NumbersTuning {
   NumbersTuning(NetworkTableInstance nt, Path file) {
     this.nt = nt;
     this.file = file;
+    // Never replay a previous practice target into a new robot program or persist it to disk.
+    nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(0.0);
+    nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).clearPersistent();
     Properties loaded = new Properties();
     if (file != null && Files.exists(file)) {
       try (var input = Files.newInputStream(file)) {

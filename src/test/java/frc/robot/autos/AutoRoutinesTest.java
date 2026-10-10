@@ -1,6 +1,7 @@
 package frc.robot.autos;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.lib.catalyst.util.AllianceFlipUtil;
@@ -116,7 +117,7 @@ class AutoRoutinesTest {
     @Test
     void leftNormalIsThreeIdenticallyShapedCycles() {
         List<RoutineStep> steps = AutoRoutines.leftNormalSteps();
-        assertEquals(2 + 3 * 9, steps.size(), "2 homing requests + 3 cycles of 9 steps each");
+        assertEquals(2 + 3 * 10, steps.size(), "2 homing requests + 3 cycles of 10 steps each");
 
         long driveLegs = steps.stream().filter(s -> s instanceof RoutineStep.DriveTo).count();
         assertEquals(6, driveLegs, "3 cycles x (collect leg + shoot leg)");
@@ -131,7 +132,7 @@ class AutoRoutinesTest {
     }
 
     @Test
-    void leftNormalFirstCycleOrdersPowerIntakeDriveStopWarmupDriveScoreAimIdle() {
+    void leftNormalFirstCycleRestoresTravelPowerBetweenWarmupAndReturnDrive() {
         List<RoutineStep> steps = AutoRoutines.leftNormalSteps();
         // Index 0-1 are the two homing requests; the first cycle starts at index 2.
         assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), steps.get(2), "581's first intake segment");
@@ -139,13 +140,44 @@ class AutoRoutinesTest {
         assertTrue(steps.get(4) instanceof RoutineStep.DriveTo, "collect point");
         assertEquals(RobotRequest.STOP_INTAKE, requestAt(steps, 5));
         assertEquals(RobotRequest.WARMUP_SCORE, requestAt(steps, 6));
-        assertTrue(steps.get(7) instanceof RoutineStep.DriveTo, "shoot point");
-        assertEquals(RobotRequest.PREPARE_SCORE, requestAt(steps, 8));
-        assertEquals(new RoutineStep.AimedShot(2.0, 3.25), steps.get(9),
+        assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), steps.get(7));
+        assertTrue(steps.get(8) instanceof RoutineStep.DriveTo, "shoot point");
+        assertEquals(RobotRequest.PREPARE_SCORE, requestAt(steps, 9));
+        assertEquals(new RoutineStep.AimedShot(2.0, 3.25), steps.get(10),
                 "the aim turns the robot onto the shot, for 581's SHOOT window: 2 s, then until empty, 3.25 s at most");
-        assertEquals(RobotRequest.IDLE, requestAt(steps, 10));
+        assertEquals(RobotRequest.IDLE, requestAt(steps, 11));
         // The later cycles intake at 581's PRIORITIZE_INTAKE.
-        assertEquals(new RoutineStep.Power(PowerState.PRIORITIZE_INTAKE), steps.get(11));
+        assertEquals(new RoutineStep.Power(PowerState.PRIORITIZE_INTAKE), steps.get(12));
+    }
+
+    @Test
+    void aFreshPoseDoesNotShortenTheStationaryFinishBeforeReadinessCanQualify() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                List<RoutineStep> first = AutoRoutines.trenchBumpSteps(right, deep);
+                RoutineStep.OnlyIfBefore second = (RoutineStep.OnlyIfBefore) first.get(first.size() - 1);
+                for (List<RoutineStep> cycle : List.of(first, second.steps())) {
+                    RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
+                            .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
+                    assertEquals(new RoutineStep.AimedShot(1.5, 3.0), finish.whenPoseIsFresh());
+                    assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
+                    assertTrue(finish.whenPoseIsFresh().maxSeconds() < AutoRoutines.AUTO_DEADLINE_S);
+                }
+            }
+        }
+    }
+
+    @Test
+    void everyNonSweepReturnRestoresTravelPowerAfterWarmupBeforeDriving() {
+        for (List<RoutineStep> steps : List.of(AutoRoutines.leftNormalSteps(), AutoRoutines.rightNormalSteps(),
+                AutoRoutines.leftSpecialSteps(), AutoRoutines.rightSpecialSteps())) {
+            for (int i = 0; i < steps.size(); i++) {
+                if (steps.get(i).equals(new RoutineStep.Request(RobotRequest.WARMUP_SCORE))) {
+                    assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), steps.get(i + 1));
+                    assertTrue(steps.get(i + 2) instanceof RoutineStep.DriveTo);
+                }
+            }
+        }
     }
 
     @Test
@@ -180,15 +212,14 @@ class AutoRoutinesTest {
     }
 
     @Test
-    void specialAutosStartWithTheThreeSecondDelayBeforeIntaking() {
+    void specialAutosHomeThenIntakeWithoutAnIntentionalStartDelay() {
         for (List<RoutineStep> steps : List.of(AutoRoutines.leftSpecialSteps(), AutoRoutines.rightSpecialSteps())) {
             assertEquals(RobotRequest.HOME_DEPLOY, requestAt(steps, 0));
             assertEquals(RobotRequest.HOME_HOOD, requestAt(steps, 1));
-            RoutineStep delay = steps.get(2);
-            assertTrue(delay instanceof RoutineStep.WaitSeconds, "3s starting delay, 581 STARTING_DELAY");
-            assertEquals(3.0, ((RoutineStep.WaitSeconds) delay).seconds(), EPS);
-            assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), steps.get(3));
-            assertEquals(RobotRequest.START_INTAKE, requestAt(steps, 4));
+            assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), steps.get(2));
+            assertEquals(RobotRequest.START_INTAKE, requestAt(steps, 3));
+            assertTrue(steps.get(4) instanceof RoutineStep.DriveTo, "first travel leg follows setup immediately");
+            assertFalse(steps.stream().anyMatch(RoutineStep.WaitSeconds.class::isInstance));
         }
     }
 

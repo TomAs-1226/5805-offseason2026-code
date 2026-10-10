@@ -161,6 +161,12 @@ public final class ShooterConfig {
   public static final String NEAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/NearRpmTrim";
   public static final String FAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FarRpmTrim";
   public static final String FEED_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FeedRpmTrim";
+  /** Temporary scoring target in RPM; zero restores the unchanged table and saved trims. */
+  public static final String MANUAL_SCORE_RPM_KEY = "/Catalyst/Numbers/Shooter/ManualScoreRpm";
+  public static final double MANUAL_SCORE_MIN_RPM = 800.0;
+  public static final double MANUAL_SCORE_MAX_RPM = 3000.0;
+  private static final org.wpilib.networktables.NetworkTableEntry MANUAL_SCORE_RPM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(MANUAL_SCORE_RPM_KEY);
   private static final org.wpilib.networktables.NetworkTableEntry RPM_TRIM =
       org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(RPM_TRIM_KEY);
   private static final org.wpilib.networktables.NetworkTableEntry HOOD_OFFSET =
@@ -178,6 +184,27 @@ public final class ShooterConfig {
     NEAR_RPM_TRIM.setDefaultDouble(1.0);
     FAR_RPM_TRIM.setDefaultDouble(1.0);
     FEED_RPM_TRIM.setDefaultDouble(1.0);
+    MANUAL_SCORE_RPM.setDefaultDouble(0.0);
+  }
+
+  /** Nonpersistent field-tuning override. Auto always uses the baseline; normal shot guards remain. */
+  public static double manualScoringRpm(double baselineRpm, boolean autonomous) {
+    double override = manualScoreRpm();
+    return !autonomous && override > 0.0 ? override : baselineRpm;
+  }
+
+  public static double manualScoreRpm() {
+    return safeManualScoreRpm(MANUAL_SCORE_RPM.getDouble(0.0));
+  }
+
+  /** An autonomous period ends practice tuning so the following teleop cannot inherit it. */
+  public static void clearManualScoringRpm() {
+    if (MANUAL_SCORE_RPM.getDouble(0.0) != 0.0) MANUAL_SCORE_RPM.setDouble(0.0);
+  }
+
+  static double safeManualScoreRpm(double value) {
+    return Double.isFinite(value) && value > 0.0
+        ? Math.clamp(value, MANUAL_SCORE_MIN_RPM, MANUAL_SCORE_MAX_RPM) : 0.0;
   }
 
   /**

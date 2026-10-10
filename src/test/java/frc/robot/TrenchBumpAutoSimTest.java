@@ -107,6 +107,7 @@ class TrenchBumpAutoSimTest {
     System.out.printf("[auto sim] reached the first shot at %.2f s, the second at %.2f s, finished at %.2f s; furthest x %.2f%n",
         firstShotAt, secondShotAt, finishedAt, furthestX);
     System.out.println("[auto sim] RobotManager states at the shot: " + statesAtShot);
+    System.out.printf("[auto sim] actual SCORE duration %.3f s%n", shotSeconds);
     System.out.println("[auto sim] final path=" + lastPath
         + ", lost=" + autoTopics.getEntry("Lost").getString("")
         + ", skipped=" + autoTopics.getEntry("Skipped").getString("")
@@ -120,7 +121,10 @@ class TrenchBumpAutoSimTest {
       // Real-clock Phoenix simulation can finish sweep 1 after the second-cycle admission
       // deadline. That is a deliberate one-volley outcome; never relax the auto end deadline.
       assertTrue(secondShotAt < 0, "a rejected second sweep must not run anyway");
-      assertTrue(finishedAt < 12.0, "a skipped second sweep ends promptly: " + finishedAt);
+      // The bounded stationary finish now allows 3.0 s instead of 0.4 s after
+      // a moving leg that may never qualify readiness: old bound + added reserve.
+      assertTrue(finishedAt < 12.0 + (3.0 - 0.4),
+          "a skipped second sweep ends within its revised bounded finish reserve: " + finishedAt);
     } else {
       assertTrue(visitsToShot >= 2, "an admitted second sweep reaches its moving-shot endpoint");
     }

@@ -26,6 +26,7 @@ class NumbersTuningTest {
       nt.getEntry(ShooterConfig.NEAR_RPM_TRIM_KEY).setDouble(0.95);
       nt.getEntry(ShooterConfig.FAR_RPM_TRIM_KEY).setDouble(1.05);
       nt.getEntry(ShooterConfig.FEED_RPM_TRIM_KEY).setDouble(1.2);
+      nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(1400.0);
       nt.getEntry(NumbersTunables.MEASURE_TRAVEL).setBoolean(true);
       nt.getEntry(NumbersTunables.FIND_MOTOR_ID).setDouble(31.0);
       tuning.periodic(false, 0.0);
@@ -39,11 +40,16 @@ class NumbersTuningTest {
       try (var input = Files.newInputStream(file)) { disk.load(input); }
       assertFalse(disk.containsKey(NumbersTunables.MEASURE_TRAVEL));
       assertFalse(disk.containsKey(NumbersTunables.FIND_MOTOR_ID));
+      assertFalse(disk.containsKey(ShooterConfig.MANUAL_SCORE_RPM_KEY));
       assertEquals(NumbersTuning.SETTINGS.size() + 1, disk.size(), "numeric allowlist and a schema revision only");
     }
     try (var restarted = NetworkTableInstance.create()) {
       restarted.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(0.9);
+      restarted.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(2200.0);
+      restarted.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setPersistent();
       new NumbersTuning(restarted, file);
+      assertEquals(0.0, restarted.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).getDouble(-1));
+      assertFalse(restarted.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).isPersistent());
       assertEquals(1.17, restarted.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0), 1e-9);
       assertEquals(2.5, restarted.getEntry(ShooterConfig.HOOD_OFFSET_KEY).getDouble(0), 1e-9);
       assertEquals(2.0, restarted.getEntry(ShooterGainTuning.KP_KEY).getDouble(0), 1e-9);

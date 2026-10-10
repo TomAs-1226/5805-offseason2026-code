@@ -72,6 +72,23 @@ class ShotTuningSimTest {
       assertEquals(22.5, nt.getEntry("/Catalyst/Hood/GoalAngle").getDouble(0), 1e-6);
       assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(2.38)*1.2,
           nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0), 1e-6);
+      nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(1425.0);
+      manager.periodic();
+      assertEquals(1425.0, nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0), 1e-6,
+          "manual target is RPM, applied once without the saved multiplier");
+      assertEquals(22.5, nt.getEntry("/Catalyst/Hood/GoalAngle").getDouble(0), 1e-6,
+          "RPM practice adjustment must not change the hood table or physical range");
+      manager.holdScore(false);
+      manager.periodic();
+      assertEquals(ShooterConfig.IDLE_RPM,
+          nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0), 1e-6,
+          "manual override must never latch shooting after release");
+      nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(0.0);
+      manager.holdScore(true);
+      manager.periodic();
+      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(2.38)*1.2,
+          nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0), 1e-6,
+          "zero immediately restores the original table plus saved trims");
       nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).setDouble(-5.0);
       manager.setScoringDistanceMeters(1.42);
       manager.periodic();

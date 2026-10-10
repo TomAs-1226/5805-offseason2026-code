@@ -142,6 +142,9 @@ final class NumbersTunables {
     t.add(Tunable.number(AIM_EXIT_BEHIND, "Ball exit behind the centre (m)", aim, 0.0, 0.5, 0.002, null));
 
     String shot = "Shot tuning (saved on disable)";
+    t.add(Tunable.number(frc.robot.shooter.ShooterConfig.MANUAL_SCORE_RPM_KEY,
+        "Manual score RPM (0 = baseline; temporary, ignored in auto)", "Practice shot tuning",
+        0.0, frc.robot.shooter.ShooterConfig.MANUAL_SCORE_MAX_RPM, 25.0, "RPM"));
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.RPM_TRIM_KEY, "Shot RPM multiplier", shot,
         0.7, 1.4, 0.01, null));
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.HOOD_OFFSET_KEY, "Shot hood offset", shot,
