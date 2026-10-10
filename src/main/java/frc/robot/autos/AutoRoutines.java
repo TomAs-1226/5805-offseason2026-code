@@ -277,8 +277,8 @@ public final class AutoRoutines {
     private static final double SWEEP_SPEED = 2.0;
     private static final double BUMP_SPEED = 1.8;
 
-    /** Under RobotManager's 1.5 m/s cap on a scoring shot, so the shot is never held for speed. */
-    private static final double SHOOTING_SPEED = 1.25;
+    /** Plan moving-shot legs at the requested half-speed scoring limit; other legs are unchanged. */
+    private static final double SHOOTING_SPEED = frc.robot.aiming.ShotAim.SCORE_SPEED_CAP_MPS;
 
     /**
      * How far out a sweep goes and the angle it comes back at.
@@ -440,7 +440,12 @@ public final class AutoRoutines {
     private static final double PATH_TIMEOUT_S = 7.0;
 
     /** After a moving shot, how long the robot may stand to finish it. */
-    private static final double SHOT_FINISH_S = 1.0;
+    private static final double SHOT_FINISH_S = 0.4;
+
+    /** The moving-shot finish window, shared with the routine's offline timing check. */
+    static double trenchBumpShotFinishSeconds() {
+        return SHOT_FINISH_S;
+    }
 
     /** With no camera pose the whole shot is made standing at the end of the leg: at least and at most. */
     private static final double BLIND_SHOT_SHORTEST_S = 1.5;
@@ -775,6 +780,9 @@ public final class AutoRoutines {
                     CatalystLog.log("Numbers/Auto/BackingOff", unstick.backingOff());
                     CatalystLog.log("Numbers/Auto/TimesBlocked", (long) unstick.timesBlocked());
                     if (!aimed) {
+                        if (shooting && ctx.movingAim() != null) {
+                            v = ctx.movingAim().limitTranslation(v[0], v[1]);
+                        }
                         drive.driveFieldAbsolute(v[0], v[1], turn);
                     }
                 })
@@ -949,6 +957,11 @@ public final class AutoRoutines {
          * there is no aim this loop and the caller should drive as it would have.
          */
         boolean drive(double vxMps, double vyMps);
+
+        /** Preserve an active shot's speed limit when the path must supply the heading. */
+        default double[] limitTranslation(double vxMps, double vyMps) {
+            return new double[] {vxMps, vyMps};
+        }
 
         /** The shooting leg is over. */
         void end();

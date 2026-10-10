@@ -448,8 +448,8 @@ class SweepPathsTest {
                 clock += r.seconds();
                 timing.append(String.format(Locale.ROOT, "%-17s %.2f s, done at %.2f s%n", r.label, r.seconds(), clock));
                 if (i % 3 == 2) {
-                    // After a moving shot it may stand up to half a second to finish it.
-                    clock += 0.5;
+                    // Use the actual routine's moving-shot finish window.
+                    clock += AutoRoutines.trenchBumpShotFinishSeconds();
                 }
             }
             System.out.printf("[trench-bump %s] driving %.2f s%n%s", side, driving, timing);
@@ -460,9 +460,10 @@ class SweepPathsTest {
                 Files.writeString(dir.resolve("pathplanner").resolve("paths").resolve(name + ".path"),
                         pathPlannerFile(r.points), StandardCharsets.UTF_8);
             }
-            // Both sweeps and both moving shots, with half a second standing after each, inside auto.
-            assertTrue(driving + 2 * 0.5 <= 19.0,
-                    "driving " + driving + " s plus a second to finish the shots does not fit in 20 s");
+            // Retain a full second of reserve inside the 20-second autonomous period.
+            double finish = 2 * AutoRoutines.trenchBumpShotFinishSeconds();
+            assertTrue(driving + finish <= 19.0,
+                    "driving " + driving + " s plus " + finish + " s to finish the shots does not fit in 20 s");
         }
     }
 

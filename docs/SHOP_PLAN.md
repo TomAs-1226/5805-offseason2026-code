@@ -197,6 +197,13 @@ Whatever is left. The pad map is `docs/controller-map.png`.
 
 ## Still to settle
 
+- October 9 scoring slowdown: SCORE is capped at 0.75 m/s; FEED stays at 4.0 m/s. The shallow
+  two-sweep HAL simulation completed in 19.44 s. Deep sweep paper timing is 19.88 s including
+  moving-shot finish, exceeding the existing 19-second reserve budget; deep auto timing work was
+  deferred at Thomas's request to deploy the scoring change immediately. This is not a hardware
+  validation of any auto. CANrange distance is live, but its requested detection adjustment still
+  needs the desired ball distance/indicator identified (Fuel present 0.55 m, hopper full 0.09 m).
+
 - Is the start pose legal as drawn?
 - Where the Fuel sits in the neutral zone (the paths assume x 7.36 to 9.18 m).
 - Intake roller wiring is being completed today; confirm its final IDs, bus and direction before Fuel tests.

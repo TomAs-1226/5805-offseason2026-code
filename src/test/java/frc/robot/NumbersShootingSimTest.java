@@ -34,13 +34,29 @@ class NumbersShootingSimTest {
     return robot.drive.getPose().getRotation().getDegrees();
   }
 
+  private static void sticks(double leftX, double rightX) {
+    int port = Constants.Controllers.DRIVER;
+    DriverStationSim.setJoystickAxesMaximumIndex(port, 3);
+    DriverStationSim.setJoystickAxesAvailable(port, 0b1111);
+    DriverStationSim.setJoystickAxis(port, 0, leftX);
+    DriverStationSim.setJoystickAxis(port, 1, 0.0);
+    DriverStationSim.setJoystickAxis(port, 2, rightX);
+    DriverStationSim.setJoystickAxis(port, 3, 0.0);
+    DriverStationSim.notifyNewData();
+  }
+
+  private static double speed(Numbers robot) {
+    var v = robot.drive.getChassisSpeeds();
+    return Math.hypot(v.vx, v.vy);
+  }
+
   @Test
   void scoringTurnsTheBackOntoTheHubAndOverdriveAsksForTurbo() throws Exception {
     assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
-    DriverStationSim.notifyNewData();
+    sticks(0.0, 0.0);
     Thread.sleep(100);
 
     Numbers robot = new Numbers();
@@ -77,6 +93,21 @@ class NumbersShootingSimTest {
     assertTrue(off < 5.0, "the robot turned its back onto the hub: heading " + headingDeg(robot));
     assertFalse(NetworkTableInstance.getDefault().getEntry("/Catalyst/Aim/State").getString("").isEmpty(),
         "the Console's aim contract is published");
+
+    // Manual turning must keep the scoring cap, while releasing translation still stops the robot
+    // with shoot held. Repeatedly resetting the limiter to last loop's capped velocity latched motion.
+    sticks(1.0, 0.35);
+    run(robot, 20);
+    assertEquals("DRIVER", NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/Numbers/Shared/HeadingOwner").getString(""));
+    assertTrue(speed(robot) > 0.1 && speed(robot) <= ShotAim.SCORE_SPEED_CAP_MPS + 0.1,
+        "manual heading still caps scoring translation: " + speed(robot));
+    sticks(0.0, 0.35);
+    run(robot, 30);
+    assertTrue(robot.aiming.shotAim().active(), "shoot remains held during manual turn");
+    assertTrue(speed(robot) < 0.1, "translation release stops while shoot is held: " + speed(robot));
+    sticks(0.0, 0.0);
+    run(robot, 5);
 
     // Overdrive waits out the shot, then asks for turbo.
     robot.holdOverdrive(true);

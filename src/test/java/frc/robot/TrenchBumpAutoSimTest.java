@@ -63,12 +63,19 @@ class TrenchBumpAutoSimTest {
     // read from the clock the commands use, not counted in loops.
     double startedAt = org.wpilib.system.Timer.getTimestamp();
     java.util.Set<String> statesAtShot = new java.util.TreeSet<>();
+    var autoTopics = org.wpilib.networktables.NetworkTableInstance.getDefault().getTable("Catalyst/Numbers/Auto");
+    String lastPath = "";
     // 26 s: long enough to see how late it is, if it is.
     for (; loops < 900 && Scheduler.getDefault().isScheduledOrRunning(auto); loops++) {
       robot.periodic();
       Thread.sleep(20);
       Pose2d pose = robot.drive.getPose();
       double t = org.wpilib.system.Timer.getTimestamp() - startedAt;
+      String path = autoTopics.getEntry("Path").getString("");
+      if (!path.equals(lastPath)) {
+        System.out.printf("[auto sim] path at %.2f s: %s%n", t, path);
+        lastPath = path;
+      }
       furthestX = Math.max(furthestX, pose.getX());
       double toShot = Math.hypot(pose.getX() - shotX, pose.getY() - shotY);
       if (away && toShot < 0.25) {
@@ -100,6 +107,10 @@ class TrenchBumpAutoSimTest {
     System.out.printf("[auto sim] reached the first shot at %.2f s, the second at %.2f s, finished at %.2f s; furthest x %.2f%n",
         firstShotAt, secondShotAt, finishedAt, furthestX);
     System.out.println("[auto sim] RobotManager states at the shot: " + statesAtShot);
+    System.out.println("[auto sim] final path=" + lastPath
+        + ", lost=" + autoTopics.getEntry("Lost").getString("")
+        + ", skipped=" + autoTopics.getEntry("Skipped").getString("")
+        + ", chose=" + autoTopics.getEntry("Chose").getString(""));
 
     assertTrue(furthestX > 7.2 && furthestX < 8.2,
         "it reached the lane in the Fuel and stayed our side of the centre line: furthest x " + furthestX);

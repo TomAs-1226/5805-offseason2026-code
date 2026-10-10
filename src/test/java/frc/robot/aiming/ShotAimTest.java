@@ -52,7 +52,7 @@ class ShotAimTest {
     }
 
     @Test
-    void scoringEasesTheDriverDownTo581sCapAtTenMetresPerSecondSquared() {
+    void scoringEasesTheDriverDownToHalfTheOriginalCapAtTenMetresPerSecondSquared() {
         ShotAim a = aim();
         a.start(ShotAim.Mode.SCORE, 0.0);
         // Driving straight at the hub at 4 m/s: closing on it swings nothing, so only the mode's cap acts.
@@ -69,9 +69,30 @@ class ShotAimTest {
         // The cap starts at the top speed (5.24) and falls 0.2 m/s a loop: after the second loop it is 4.84, above
         // the 4 m/s asked, so the driver still has all of it.
         assertEquals(4.0, firstLoop, 1e-9);
-        // (5.24 - 1.5) / 10 = 0.374 s: by 0.8 s the cap is 1.5.
+        // (5.24 - 0.75) / 10 = 0.449 s: by 0.8 s the cap is 0.75.
         assertEquals(ShotAim.SCORE_SPEED_CAP_MPS, Math.hypot(a.velocity()[0], a.velocity()[1]), 1e-9);
         assertEquals(ShotAim.SCORE_SPEED_CAP_MPS, a.capMps(), 1e-9);
+    }
+
+    @Test
+    void bothMovingShotModesLimitHeadingOverrideTranslationAndReleaseItWhenStopped() {
+        for (ShotAim.Mode mode : ShotAim.Mode.values()) {
+            ShotAim a = aim();
+            a.start(mode, 0.0);
+            stand(a, HUB_X + 3.0, HUB_Y, 0.0, 60);
+            double expectedCap = mode == ShotAim.Mode.SCORE ? 0.75 : 4.0;
+            assertEquals(expectedCap, a.capMps(), 1e-9);
+            double[] v = a.limitTranslation(3.0, -4.0);
+            assertEquals(expectedCap, Math.hypot(v[0], v[1]), 1e-9);
+            assertEquals(-0.75, v[0] / v[1], 1e-9, "the requested direction is preserved");
+            double[] slow = a.limitTranslation(0.1, -0.2);
+            assertEquals(0.1, slow[0], 1e-9);
+            assertEquals(-0.2, slow[1], 1e-9);
+            a.stop();
+            double[] released = a.limitTranslation(3.0, -4.0);
+            assertEquals(3.0, released[0], 1e-9);
+            assertEquals(-4.0, released[1], 1e-9);
+        }
     }
 
     @Test
@@ -131,8 +152,8 @@ class ShotAimTest {
         ShotAim a = aim();
         a.start(ShotAim.Mode.SCORE, 0.0);
         stand(a, HUB_X + 3.0, HUB_Y, 0.0, 60);
-        assertTrue(a.movingBeyondSafeSpeed(2.0), "2 m/s is past scoring's 1.5");
-        assertFalse(a.movingBeyondSafeSpeed(1.0));
+        assertTrue(a.movingBeyondSafeSpeed(1.0), "1 m/s is past scoring's 0.75");
+        assertFalse(a.movingBeyondSafeSpeed(0.5));
         assertTrue(a.nearGoalAngle(Math.toRadians(30), Math.toRadians(90)));
         assertFalse(a.nearGoalAngle(Math.toRadians(120), Math.toRadians(90)));
         assertTrue(ShotAim.isMoving(0.25));

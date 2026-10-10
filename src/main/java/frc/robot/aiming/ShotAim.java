@@ -35,8 +35,8 @@ public final class ShotAim {
     /** 581's goal-centric tolerances, m (AimParameterUtil: 10 in scoring, 20 in feeding). */
     public static final double SCORING_TOLERANCE_M = 0.254;
     public static final double FEEDING_TOLERANCE_M = 0.508;
-    /** 581's speed caps while shooting, m/s (Swerve.MAX_LINEAR_RATE_SCORING / _FEEDING). */
-    public static final double SCORE_SPEED_CAP_MPS = 1.5;
+    /** Scoring is half of 581's original 1.5 m/s; feeding retains its original speed. */
+    public static final double SCORE_SPEED_CAP_MPS = 0.75;
     public static final double FEED_SPEED_CAP_MPS = 4.0;
     /** How fast 581 lowers the cap, m/s² (Swerve's SlewRateLimiter falls at 10); it rises at once. */
     public static final double CAP_FALL_MPS2 = 10.0;
@@ -265,5 +265,16 @@ public final class ShotAim {
     /** The speed cap on the driver right now, m/s: 581's for the mode and the governor's, whichever is lower. */
     public double capMps() {
         return active ? Math.min(modeCap, shaper.capMps()) : Double.POSITIVE_INFINITY;
+    }
+
+    /** Keep the shot's translation limit when the driver or path owns heading instead of the aim. */
+    public double[] limitTranslation(double vxMps, double vyMps) {
+        double cap = capMps();
+        double speed = Math.hypot(vxMps, vyMps);
+        if (Double.isFinite(cap) && speed > cap) {
+            double scale = cap / speed;
+            return new double[] {vxMps * scale, vyMps * scale};
+        }
+        return new double[] {vxMps, vyMps};
     }
 }

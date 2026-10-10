@@ -213,6 +213,7 @@ public final class Numbers {
   private double lastSharedTime = Double.NaN;
   /** The field velocity the aim sent last loop, while it drives; null once teleop has taken it back. */
   private double[] aimSent;
+  private boolean aimSentExternal;
   private volatile FieldAssist.Mode assistMode = FieldAssist.Mode.NONE;
   /** How much the shared control helps: the driver preset's level (DriverPreset), not a button. */
   private volatile AssistLevel assistLevel = DriverPreset.NEUTRAL.assistLevel;
@@ -507,6 +508,11 @@ public final class Numbers {
               public boolean drive(double vxMps, double vyMps) {
                 autoShotVelocity = new double[] {vxMps, vyMps};
                 return aiming.drive(drivetrain);
+              }
+
+              @Override
+              public double[] limitTranslation(double vxMps, double vyMps) {
+                return aiming.shotAim().limitTranslation(vxMps, vyMps);
               }
 
               @Override
@@ -805,9 +811,10 @@ public final class Numbers {
           // it has nothing usable for, the driver's velocity goes out with no turn.
           if (d.external() && aiming.drive(drivetrain)) {
             aimSent = aiming.shotAim().velocity();
+            aimSentExternal = true;
             return;
           }
-          if (aimSent != null) {
+          if (aimSent != null && (aimSentExternal || !aiming.shotAim().active())) {
             // The aim has just let go. While it drove it held the speed under its own cap, and the
             // limiter kept following the stick; sending the limiter's velocity now would step the
             // robot from the aim's speed to the stick's in one loop. It picks up from what the aim
@@ -815,6 +822,7 @@ public final class Numbers {
             limiter.reset(aimSent[0], aimSent[1]);
             sharedVelocity = limiter.velocity();
             aimSent = null;
+            aimSentExternal = false;
           }
           if (frc.robot.config.DSOptions.ASSIST_SHADOW.get()) {
             // Shadow mode: the decision is computed and logged; the sticks alone drive.
@@ -822,8 +830,13 @@ public final class Numbers {
             drive.driveFieldAbsolute(raw[0], raw[1], rawOmega);
             return;
           }
-          double[] v = sharedVelocity;
+          double[] v = aiming.shotAim().limitTranslation(sharedVelocity[0], sharedVelocity[1]);
           drive.driveFieldAbsolute(v[0], v[1], d.omega());
+          if (aiming.shotAim().active()) {
+            // A driver's turn override keeps the shot's cap. Remember the actual sent velocity so
+            // releasing the shot resumes the acceleration limiter here, not at its uncapped request.
+            aimSent = v;
+          }
         })
         .beforeStarting(this::resetSharedControl)
         .withName("Teleop drive");
@@ -849,6 +862,7 @@ public final class Numbers {
         speeds.vx * Math.sin(heading) + speeds.vy * Math.cos(heading));
     lastSharedTime = Double.NaN;
     aimSent = null;
+    aimSentExternal = false;
   }
 
   /**
