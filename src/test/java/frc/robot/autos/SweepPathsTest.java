@@ -83,6 +83,11 @@ class SweepPathsTest {
     }
 
     private static Run drive(String label, List<PathPoint> points, int intakeOutAtPoint, Shove shove) {
+        return drive(label, points, intakeOutAtPoint, shove, 0);
+    }
+
+    private static Run drive(String label, List<PathPoint> points, int intakeOutAtPoint, Shove shove,
+            double firstTuckGateDelay) {
         PathFollower follower = new PathFollower(points, PathFollower.Limits.DEFAULT);
         double x = points.get(0).x();
         double y = points.get(0).y();
@@ -93,6 +98,7 @@ class SweepPathsTest {
         samples.add(new Sample(0, x, y, heading, 0));
         int intakeFrom = Integer.MAX_VALUE;
         boolean shoved = false;
+        double tuckGateStarted = Double.NaN;
         for (double t = DT; t < 12.0; t += DT) {
             if (shove != null && !shoved && t >= shove.atSeconds) {
                 shoved = true;
@@ -102,7 +108,12 @@ class SweepPathsTest {
                 vx = 0;
                 vy = 0;
             }
-            PathFollower.Output out = follower.update(x, y, heading, DT);
+            boolean tucked = firstTuckGateDelay == 0 || Double.isFinite(tuckGateStarted)
+                    && t - tuckGateStarted >= firstTuckGateDelay;
+            PathFollower.Output out = follower.update(x, y, heading, DT, tucked);
+            if (firstTuckGateDelay > 0 && !Double.isFinite(tuckGateStarted) && out.holdingAtGate()) {
+                tuckGateStarted = t;
+            }
             if (intakeOutAtPoint >= 0 && intakeFrom == Integer.MAX_VALUE
                     && out.progressM() >= follower.distanceAt(intakeOutAtPoint)) {
                 intakeFrom = samples.size();
@@ -549,6 +560,37 @@ class SweepPathsTest {
                 }
             }
             assertTrue(inFuel > 1.0, run.label + " sweeps " + inFuel + " m of the Fuel");
+        }
+    }
+
+    @Test
+    void observedFirstTuckWaitStillReservesACompleteSecondPass() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                for (boolean red : new boolean[] {false, true}) {
+                    var authored = AutoRoutines.trenchBumpPaths(right, deep);
+                    var paths = red ? authored.stream()
+                            .map(points -> points.stream().map(AutoRoutines::flipped).toList()).toList() : authored;
+                    double first = drive("first out", paths.get(0), 1).seconds()
+                            + drive("first return delayed tuck", paths.get(1), -1, null, 2.76).seconds()
+                            + drive("first shot marker", paths.get(2), 0).seconds()
+                            + AutoRoutines.trenchBumpShotFinishSeconds(0, deep);
+                    double second = drive("second out", paths.get(3), 2).seconds()
+                            + drive("second return", paths.get(4), -1).seconds()
+                            + drive("second shot marker", paths.get(5), 0).seconds()
+                            + AutoRoutines.trenchBumpShotFinishSeconds(1, deep);
+                    System.out.printf("[delayed tuck right=%s deep=%s red=%s] first %.2f second %.2f finish %.2f%n",
+                            right, deep, red, first, second, first + second);
+                    var steps = AutoRoutines.trenchBumpSteps(right, deep);
+                    var admission = (RoutineStep.OnlyIfBefore) steps.get(steps.size() - 1);
+                    assertTrue(second <= AutoRoutines.SWEEP_2_RESERVE_S, "complete second cycle must fit its reserve");
+                    boolean admitted = first < admission.beforeSeconds();
+                    System.out.printf("[delayed tuck] second admitted=%s%n", admitted);
+                    assertTrue(admitted, "observed first tuck wait must still admit the second");
+                    assertTrue(first + second < AutoRoutines.AUTO_DEADLINE_S,
+                            "both passes must fit before the actual abort");
+                }
+            }
         }
     }
 

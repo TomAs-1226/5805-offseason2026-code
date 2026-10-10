@@ -29,8 +29,9 @@ class HopperIntakeTest {
 
   private static class RecordingDeploy extends Deploy {
     boolean stowed;
+    double lastLengthInches;
     @Override public boolean isFullyStowed() { return stowed; }
-    @Override public void setLengthInches(double inches) {}
+    @Override public void setLengthInches(double inches) { lastLengthInches = inches; }
     @Override public void periodic() {}
   }
 
@@ -108,6 +109,8 @@ class HopperIntakeTest {
     hopper.periodic();
     assertEquals(HopperManagerState.INTAKING, hopper.getState());
     assertEquals("intake", intake.request);
+    assertEquals(12.35, deploy.lastLengthInches, 1e-9,
+        "automatic OUT uses the new half-inch-wider collection goal");
     assertEquals("idle", conveyor.request, "full protection still stops the floor");
     assertEquals("idle", feeder.request, "full protection still stops the feeder");
     int initialCalls = intake.collectionCalls;
@@ -131,6 +134,8 @@ class HopperIntakeTest {
     hopper.setOperatorWantsStow(true);
     hopper.periodic();
     assertEquals(HopperManagerState.IDLE_STOWED, hopper.getState());
+    assertEquals(7.0, deploy.lastLengthInches, 1e-9,
+        "automatic ramp tuck keeps the existing compression floor");
     assertEquals("retract", intake.request, "only the existing bounded retraction assist runs");
     hopper.setOperatorWantsStow(false);
     hopper.setWantsSafeStow(true);

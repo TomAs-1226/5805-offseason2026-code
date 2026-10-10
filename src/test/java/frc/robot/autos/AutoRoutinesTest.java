@@ -223,7 +223,8 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    assertEquals(new RoutineStep.AimedShot(2.2, 2.2),
+                    double seconds = 1.0;
+                    assertEquals(new RoutineStep.AimedShot(seconds, seconds),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
                     assertTrue(finish.whenPoseIsFresh().maxSeconds() < AutoRoutines.AUTO_DEADLINE_S);

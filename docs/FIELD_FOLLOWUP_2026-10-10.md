@@ -1,5 +1,34 @@
 # October 10 field follow-up
 
+## Bump transit and two-pass timing correction
+
+The sweep autos retain their authored 3.0 m/s braking plan and clear 2.10 m shot endpoint.
+A known square, tucked bump crossing with fresh inclination requests up to 3.5 m/s (about
+10.45 V before native limits), rising at the existing 3.5 m/s-squared acceleration limit.
+Turn allocation is bounded by actual module-speed headroom so turning does not normalize away
+that translation demand. Supply/stator limits and the native 40 A lower supply limit remain.
+
+The physical-incline latch prevents wheel-derived arrival or shooting handover while the chassis
+is tilted. A level crest retains forward travel until directional whole-body exit and path
+progress agree, followed by 100 ms of fresh level attitude. The bounded recovery stays in its
+known lane, tucked and within 10 degrees of the square crossing heading. Missing IMU, lane loss,
+untucked carriage, or excessive heading error stops recovery. Clearance continuation is limited
+to one second, and the physical-crossing latch to two seconds; path timeout remains seven seconds.
+False wheel progress cannot release the second pass intake while it is still on the incline.
+These checks use odometry and attitude; they cannot prove physical clearance during wheel slip.
+
+Both sweep scoring windows are now one second, preserving collection time for two passes.
+The second-cycle reserve is 9.1 seconds, admitting it before 10.7 seconds; the independent
+19.8-second routine deadline and lost-path abort remain. This intentionally trades a shorter
+first and second volley for another collection pass. The regression includes the recorded
+2.76-second first tuck-gate wait and checks both sides/alliances and shallow/deep variants.
+Additional physical delays can still shorten or cancel a second pass; no software check can
+establish ramp traction or underside clearance.
+
+Both auto OUT requests use the shared 12.35-inch deployed target, exactly 0.50 inch beyond
+11.85. Ramp tuck stays at 7 inches. The right-only CAN31 configuration, damaged CAN50 neutral,
+travel calibration, shot table and saved tuning are preserved.
+
 ## Larger intake opening after the right-only test
 
 Thomas reported two-Fuel jams with the usable right motor and requested more full extension.
@@ -64,7 +93,7 @@ The closed `WPILIB_20261010_174917_CAEL_Q7.wpilog` is saved on this laptop under
 `outputs/latest-match-2026-10-10/` directory. Q7 ran `f5049c9`, selecting **Right deep 2-sweep**.
 The return stopped collection at 608.91 seconds; no SCORE state occurred in auto. The chassis-level
 check stayed false from approximately 611.35 through 647.75 seconds, consistent with being stuck
-on the bump. Sustained auto travel power was already 70 A, so increasing that limit is not the fix.
+on the bump. Auto travel selected its 70 A upper supply limit. Native configuration still retains the 40 A lower limit after one second of limiting; this is not a sustained 70 A allowance.
 Every attempted tracked shuttle waited mainly on POSE LOST: some estimates were outside the field;
 others had slip/impact invalidation without an agreeing repair. Hood readiness was not the blocker.
 

@@ -6,6 +6,8 @@ import frc.lib.catalyst.logging.CatalystLog;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import frc.lib.catalyst.util.AllianceFlipUtil;
 import frc.robot.field.RebuiltField;
+import frc.robot.Constants;
+import frc.robot.TunerConstants;
 import frc.robot.managers.RobotManager;
 import frc.robot.power.PowerManager;
 import frc.robot.power.PowerState;
@@ -269,7 +271,7 @@ public final class AutoRoutines {
      */
     static final double AUTO_DEADLINE_S = 19.8;
     /** Reserve a complete short bump-out cycle, including its normal bounded stationary volley. */
-    static final double SWEEP_2_RESERVE_S = 10.3;
+    static final double SWEEP_2_RESERVE_S = 9.1;
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
 
     private static final double TRENCH_SPEED = 3.4;
@@ -465,8 +467,8 @@ public final class AutoRoutines {
      * The moving leg may spend its whole time waiting for readiness. Give the stopped volley a
      * meaningful finish window whether or not the camera is fresh; all normal shot gates still apply.
      */
-    private static final double BLIND_SHOT_SHORTEST_S = 2.2;
-    private static final double BLIND_SHOT_LONGEST_S = 2.2;
+    private static final double BLIND_SHOT_SHORTEST_S = 1.0;
+    private static final double BLIND_SHOT_LONGEST_S = 1.0;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {
@@ -474,7 +476,8 @@ public final class AutoRoutines {
     }
 
     static double trenchBumpShotFinishSeconds(int cycle, boolean deep) {
-        return cycle == 0 ? BLIND_SHOT_SHORTEST_S : BLIND_SHOT_LONGEST_S;
+        // Shorter bounded volleys reserve travel time for two actual collection passes.
+        return cycle == 0 ? 1.0 : BLIND_SHOT_LONGEST_S;
     }
 
     /**
@@ -538,10 +541,10 @@ public final class AutoRoutines {
                 // unreachable equality. Normal held-shot, pose, heading and inclination gates apply.
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
                 new RoutineStep.AimedShotEither(
-                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds),
+                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds),
                         // No camera: nothing was shot on the way here (the fallback shot is made
                         // standing still), so this is all of it - the hood has to come up first.
-                        new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds)),
+                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds)),
                 new RoutineStep.Request(RobotRequest.IDLE));
     }
 
@@ -825,8 +828,17 @@ public final class AutoRoutines {
                 && Math.hypot(vxMps, vyMps) >= BUMP_TRANSLATING_MPS
                 && Double.isFinite(freshInclinationDeg)
                 && freshInclinationDeg >= BUMP_TURN_INCLINATION_DEG;
-        double cap = loadedTransit ? BUMP_MAX_TURN_RADPS : PATH_MAX_TURN_RADPS;
+        double radius = Math.hypot(Constants.Chassis.MODULE_X_IN, Constants.Chassis.MODULE_Y_IN) * .0254;
+        double nativeSpeed = TunerConstants.kSpeedAt12Volts.in(org.wpilib.units.Units.MetersPerSecond);
+        double headroom = Math.max(0, (nativeSpeed - Math.hypot(vxMps, vyMps)) / radius);
+        double cap = loadedTransit ? Math.min(BUMP_MAX_TURN_RADPS, headroom) : PATH_MAX_TURN_RADPS;
         return Math.clamp(requestedRadps, -cap, cap);
+    }
+
+    static boolean crossingRequestAllowed(RobotRequest request, BumpTraversal.Result crossing,
+            boolean levelForShot) {
+        if (request == RobotRequest.START_INTAKE) return crossing.completionAllowed();
+        return request != RobotRequest.PREPARE_SCORE || levelForShot;
     }
 
     /**
@@ -837,6 +849,7 @@ public final class AutoRoutines {
         SwerveSubsystem drive = ctx.drive();
         BooleanSupplier red = ctx.red();
         PathFollower[] follower = new PathFollower[1];
+        BumpTraversal[] traversal = new BumpTraversal[1];
         double[] last = new double[1];
         PathArrival arrival = new PathArrival();
         boolean[] asked = new boolean[1];
@@ -860,18 +873,21 @@ public final class AutoRoutines {
                     PathFollower.Output out = follower[0].update(
                             pose.getX(), pose.getY(), pose.getRotation().getDegrees(), dt, tucked);
                     CatalystLog.log("Numbers/Auto/IntakeTucked", tucked);
+                    double inclination = ctx.robotManager().chassisInclinationDeg();
+                    BumpTraversal.Result crossing = traversal[0].update(out, pose.getX(), pose.getY(),
+                            pose.getRotation().getDegrees(), inclination, tucked, now);
                     double error = Math.toRadians(
-                            Math.IEEEremainder(out.headingDeg() - pose.getRotation().getDegrees(), 360.0));
+                            Math.IEEEremainder(crossing.headingDeg() - pose.getRotation().getDegrees(), 360.0));
                     // Q24 showed saturated yaw correction while tilted, with near-total slip.
                     // The manager's cached angle is finite only with the existing fresh native IMU
                     // checks. Lower turn allocation preserves translation headroom, without
                     // changing the path heading or stationary pre-crossing alignment gates.
                     double turn = pathTurnRate(PATH_HEADING_KP * error, bumpPath, out.holdingAtGate(),
-                            out.vx(), out.vy(), ctx.robotManager().chassisInclinationDeg());
-                    arrival.observe(out);
+                            crossing.vx(), crossing.vy(), inclination);
+                    if (crossing.completionAllowed()) arrival.observe(out);
                     // Wheel slip on a bump can advance XY odometry without clearing the incline.
                     // Keep travel power and path heading until the gyro also confirms a level chassis.
-                    boolean levelForShot = ctx.robotManager().chassisLevelForShot();
+                    boolean levelForShot = crossing.shotAllowed() && ctx.robotManager().chassisLevelForShot();
                     boolean shooting = levelForShot && step.shootFromPoint() >= 0
                             && out.progressM() >= follower[0].distanceAt(step.shootFromPoint());
                     boolean preparing = levelForShot && step.requestAtPoint() >= 0
@@ -887,13 +903,15 @@ public final class AutoRoutines {
                         }
                     }
                     if (!asked[0] && step.request() != null
-                            && (step.request() != RobotRequest.PREPARE_SCORE || levelForShot)
+                            && crossingRequestAllowed(step.request(), crossing, levelForShot)
                             && out.progressM() >= follower[0].distanceAt(step.requestAtPoint())) {
                         asked[0] = true;
                         requestAction(step.request(), ctx.robotManager()).run();
                     }
-                    double[] v = unstick.adjust(out.vx(), out.vy(), pose.getX(), pose.getY(), now,
-                            out.holdingAtGate(), follower[0].inGateCrossing(pose.getX(), pose.getY()));
+                    double[] v = crossing.physicalCrossing()
+                            ? new double[] {crossing.vx(), crossing.vy()}
+                            : unstick.adjust(crossing.vx(), crossing.vy(), pose.getX(), pose.getY(), now,
+                                out.holdingAtGate(), follower[0].inGateCrossing(pose.getX(), pose.getY()));
                     // A shooting leg: the path says where to go and the aim turns the robot. If the aim
                     // is not up (RobotManager has not begun the shot, or will not) the path's own
                     // heading stands, which on these legs is the back roughly at the hub anyway.
@@ -907,7 +925,8 @@ public final class AutoRoutines {
                     CatalystLog.log("Numbers/Auto/Path", step.label());
                     CatalystLog.log("Numbers/Auto/OffPathM", out.offPathM());
                     CatalystLog.log("Numbers/Auto/ProgressM", out.progressM());
-                    CatalystLog.log("Numbers/Auto/PathHeadingDeg", out.headingDeg());
+                    CatalystLog.log("Numbers/Auto/PathHeadingDeg", crossing.headingDeg());
+                    CatalystLog.log("Numbers/Auto/PhysicalBumpCrossing", crossing.physicalCrossing());
                     CatalystLog.log("Numbers/Auto/RequestedVxMps", v[0]);
                     CatalystLog.log("Numbers/Auto/RequestedVyMps", v[1]);
                     CatalystLog.log("Numbers/Auto/PathTurnRadps", turn);
@@ -928,6 +947,7 @@ public final class AutoRoutines {
                             .map(p -> flip ? flipped(p) : p)
                             .toList();
                     follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
+                    traversal[0] = new BumpTraversal(points);
                     last[0] = org.wpilib.system.Timer.getTimestamp();
                     arrival.reset();
                     asked[0] = false;
