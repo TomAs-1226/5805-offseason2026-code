@@ -161,14 +161,26 @@ public final class ShooterConfig {
 
   public static final String RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/RpmTrim";
   public static final String HOOD_OFFSET_KEY = "/Catalyst/Numbers/Shooter/HoodOffsetDeg";
+  public static final String NEAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/NearRpmTrim";
+  public static final String FAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FarRpmTrim";
+  public static final String FEED_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FeedRpmTrim";
   private static final org.wpilib.networktables.NetworkTableEntry RPM_TRIM =
       org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(RPM_TRIM_KEY);
   private static final org.wpilib.networktables.NetworkTableEntry HOOD_OFFSET =
       org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(HOOD_OFFSET_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry NEAR_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(NEAR_RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry FAR_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(FAR_RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry FEED_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(FEED_RPM_TRIM_KEY);
 
   static {
     RPM_TRIM.setDefaultDouble(1.0);
     HOOD_OFFSET.setDefaultDouble(0.0);
+    NEAR_RPM_TRIM.setDefaultDouble(1.0);
+    FAR_RPM_TRIM.setDefaultDouble(1.0);
+    FEED_RPM_TRIM.setDefaultDouble(1.0);
   }
 
   /**
@@ -190,6 +202,24 @@ public final class ShooterConfig {
   /** What a table's RPM becomes on this robot: the roller's size, then the hand trim. */
   public static double onThisRobot(double tableRpm) {
     return tableRpm * (REFERENCE_FLYWHEEL_DIAMETER_IN / FLYWHEEL_DIAMETER_IN) * rpmTrim();
+  }
+
+  /** Separate near/far corrections interpolate across the existing 1.42–4.92 m score table. */
+  public static double scoringRpm(double distanceM) {
+    double fraction = Double.isFinite(distanceM) ? Math.clamp((distanceM - 1.42) / 3.5, 0.0, 1.0) : 0.0;
+    double near = safeTrim(NEAR_RPM_TRIM, 1.4);
+    double far = safeTrim(FAR_RPM_TRIM, 1.4);
+    return onThisRobot(DISTANCE_TO_SCORE_RPM.get(distanceM)) * (near + (far - near) * fraction);
+  }
+
+  /** Shuttle correction is independent of the near/far scoring corrections. */
+  public static double feedingRpm(double distanceM) {
+    return onThisRobot(DISTANCE_TO_FEEDING_RPM.get(distanceM)) * safeTrim(FEED_RPM_TRIM, 1.6);
+  }
+
+  private static double safeTrim(org.wpilib.networktables.NetworkTableEntry entry, double max) {
+    double value = entry.getDouble(1.0);
+    return Double.isFinite(value) ? Math.clamp(value, 0.7, max) : 1.0;
   }
 
   /** DS pit-mode override applied to BOTH shooting and feeding RPM after the distance lookup. */

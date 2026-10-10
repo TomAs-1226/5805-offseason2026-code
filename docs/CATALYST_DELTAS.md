@@ -1,5 +1,19 @@
 # Deltas, defects, and deliberate divergences
 
+## October 10 practice follow-up
+
+Current behavior and field checks: [Game-day checks](GAMEDAY_2026-10-10.md).
+Vision findings and evidence limitations: [Practice vision review](PRACTICE_VISION_REVIEW.md).
+- Collection uses bounded live 8 V (4–10 V); hopper floor assists through bulk occupancy, with full/stowed guards.
+- Normal score/feed waits for usable pose; no automatic preset fallback. Explicit held force remains.
+- Scoring can carry an agreeing fix for 1.5 s without slip/impact; disagreement invalidates it until a fresh agreeing fix.
+- Separate persisted near/far scoring and shuttle RPM corrections default to 1.0. Published 581 tables were rechecked at commit 6a50549734a574086d401e7206c92166d9b21488 and match; no empirical refit is justified by the stationary downloaded logs.
+- Auto drive supply is deliberately 70 A in AUTO_FIRST_SEGMENT (stator/slip limit unchanged), returning to 40 A for scoring. Path progress reacquisition/gate rearming and 19.8 s routine cleanup are tested; real bump crossing is unverified.
+- Disabled drive motors use brake; explicit calibration hold uses coast. Native acceptance is published.
+- Competition tread radius is nominal 2 inches, confirmed by Thomas; loaded rolling radius/slip calibration remain outstanding.
+
+The older sections below describe historical port findings, not the current branch in every detail.
+
 Three lists, kept current as the port proceeds:
 
 1. **Catalyst gaps and bugs** — things wrong or missing in FrcCatalyst v1.0.0.

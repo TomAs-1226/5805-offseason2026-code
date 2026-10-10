@@ -326,6 +326,41 @@ class SweepPathsTest {
     }
 
     @Test
+    void aSlowForwardClimbDoesNotTriggerBackingOff() {
+        var unstick = new AutoRoutines.Unstick();
+        for (double t = 0; t < 3; t += DT) {
+            double[] sent = unstick.adjust(1.8, 0, 5 + .06 * t, 5, t, false);
+            assertEquals(1.8, sent[0], 1e-9);
+        }
+        assertEquals(0, unstick.timesBlocked());
+    }
+
+    @Test
+    void lateralMotionDoesNotHideBeingBlockedInTheForwardDirection() {
+        var unstick = new AutoRoutines.Unstick();
+        double[] sent = null;
+        for (double t = 0; t < .8; t += DT) {
+            sent = unstick.adjust(2, 0, 5, 5 + .4 * t, t, false);
+        }
+        assertTrue(sent[0] < 0);
+        assertEquals(1, unstick.timesBlocked());
+    }
+
+    @Test
+    void enteringACrossingCancelsBackoffAndNeverReversesWhileBlockedThere() {
+        var unstick = new AutoRoutines.Unstick();
+        for (double t = 0; t < .8; t += DT) {
+            unstick.adjust(1.8, 0, 5, 5, t, false);
+        }
+        assertTrue(unstick.backingOff());
+        for (double t = .8; t < 3; t += DT) {
+            assertEquals(1.8, unstick.adjust(1.8, 0, 5, 5, t, false, true)[0], 1e-9);
+            assertTrue(!unstick.backingOff());
+        }
+        assertEquals(1, unstick.timesBlocked(), "crossing protection must not generate repeated reversals");
+    }
+
+    @Test
     void theSecondSweepIsOnlyBegunWithTimeForItAndHasAWayOutThatForgivesADriftedPose() {
         List<RoutineStep> steps = AutoRoutines.trenchBumpSteps(false, false);
         RoutineStep.OnlyIfBefore second = steps.stream()
@@ -460,10 +495,20 @@ class SweepPathsTest {
                 Files.writeString(dir.resolve("pathplanner").resolve("paths").resolve(name + ".path"),
                         pathPlannerFile(r.points), StandardCharsets.UTF_8);
             }
-            // Retain a full second of reserve inside the 20-second autonomous period.
-            double finish = 2 * AutoRoutines.trenchBumpShotFinishSeconds();
-            assertTrue(driving + finish <= 19.0,
-                    "driving " + driving + " s plus " + finish + " s to finish the shots does not fit in 20 s");
+            // Assess the conditional routine actually scheduled, rather than claiming the deep
+            // route always fits two volleys at the reduced moving-shot speed.
+            double finish = AutoRoutines.trenchBumpShotFinishSeconds();
+            double firstVolley = runs.subList(0, 3).stream().mapToDouble(Run::seconds).sum() + finish;
+            List<RoutineStep> steps = AutoRoutines.trenchBumpSteps(right, deep);
+            var second = (RoutineStep.OnlyIfBefore) steps.get(steps.size() - 1);
+            boolean secondAdmitted = firstVolley < second.beforeSeconds();
+            double actualFinish = secondAdmitted ? driving + 2 * finish : firstVolley;
+            System.out.printf("[trench-bump %s] first volley %.2f s, second admitted %s, planned finish %.2f s%n",
+                    side, firstVolley, secondAdmitted, actualFinish);
+            assertTrue(firstVolley <= 10.5, "first volley must still be useful: " + firstVolley);
+            assertTrue(actualFinish <= 19.0,
+                    "the admitted routine must retain a second of reserve: " + actualFinish);
+            assertTrue(AutoRoutines.AUTO_DEADLINE_S < 20.0);
         }
     }
 

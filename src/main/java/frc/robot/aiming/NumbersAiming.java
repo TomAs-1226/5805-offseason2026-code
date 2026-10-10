@@ -97,6 +97,12 @@ public final class NumbersAiming implements AimingStatus {
     }
 
     private java.util.function.BooleanSupplier posePlaced = () -> true;
+    private java.util.function.BooleanSupplier poseUsable = () -> true;
+
+    /** A normal shot may turn toward a field target only while the fused pose is usable. */
+    public void setPoseUsable(java.util.function.BooleanSupplier poseUsable) {
+        this.poseUsable = poseUsable;
+    }
 
     /**
      * Whether the pose has ever been placed (by a camera, or an auto's start). While it has not, the robot
@@ -141,7 +147,7 @@ public final class NumbersAiming implements AimingStatus {
         this.headingRad = headingRad;
         this.speedMps = speedMps;
         this.red = red;
-        ShotAim.Mode mode = modeFor(state);
+        ShotAim.Mode mode = poseUsable.getAsBoolean() ? modeFor(state) : null;
         double[] target = mode == null ? null
                 : mode == ShotAim.Mode.SCORE ? (red ? RED_HUB : BLUE_HUB)
                 : field != null ? field.feedTarget(x, y) : null;

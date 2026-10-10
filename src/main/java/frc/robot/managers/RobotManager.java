@@ -16,6 +16,8 @@ import frc.robot.shooter.Shooter;
 import frc.robot.shooter.ShooterConfig;
 import org.wpilib.driverstation.RobotState;
 import java.util.function.BooleanSupplier;
+import java.util.function.DoubleSupplier;
+import java.util.Objects;
 
 /**
  * The robot's brain: the top-level coordinator, ported from team581's {@code
@@ -45,6 +47,34 @@ import java.util.function.BooleanSupplier;
  * #setFeedingDistanceMeters}; until it does, mid-range defaults are used.
  */
 public class RobotManager {
+
+  /** Conservative candidate for normal shots; requires validation on the physical robot. */
+  public static final double MAX_NORMAL_SHOT_INCLINATION_DEG = 5.0;
+
+  private DoubleSupplier chassisPitchDeg = () -> 0.0;
+  private DoubleSupplier chassisRollDeg = () -> 0.0;
+  private double chassisInclinationDeg = Double.NaN;
+
+  /** Live gyro angles in degrees. Missing/nonfinite readings prevent normal shots. */
+  public void setChassisInclination(DoubleSupplier pitchDeg, DoubleSupplier rollDeg) {
+    chassisPitchDeg = Objects.requireNonNull(pitchDeg);
+    chassisRollDeg = Objects.requireNonNull(rollDeg);
+  }
+
+  /** Inclination of the chassis up axis from vertical, including simultaneous pitch and roll. */
+  static double inclinationDegrees(double pitchDeg, double rollDeg) {
+    if (!Double.isFinite(pitchDeg) || !Double.isFinite(rollDeg)) return Double.NaN;
+    double vertical = Math.cos(Math.toRadians(pitchDeg)) * Math.cos(Math.toRadians(rollDeg));
+    return Math.toDegrees(Math.acos(Math.clamp(vertical, -1.0, 1.0)));
+  }
+
+  /** Last per-loop gyro inclination, for shot-blocker telemetry. */
+  public double chassisInclinationDeg() { return chassisInclinationDeg; }
+
+  public boolean chassisLevelForShot() {
+    return Double.isFinite(chassisInclinationDeg)
+        && chassisInclinationDeg <= MAX_NORMAL_SHOT_INCLINATION_DEG;
+  }
 
   // 581 RobotManager.PRESET_FEED_DISTANCE: the fixed distance the FALLBACK feed pipeline shoots at.
   private static final double PRESET_FEED_DISTANCE = 0.0;
@@ -144,6 +174,7 @@ public class RobotManager {
   }
 
   private void collectInputs() {
+    chassisInclinationDeg = inclinationDegrees(chassisPitchDeg.getAsDouble(), chassisRollDeg.getAsDouble());
     // Recompute the debounced "shooter at speed" against the state-appropriate RPM tolerance. Uses
     // last loop's commandedRpm — matching 581's collectInputs-before-actuation ordering.
     //
@@ -225,6 +256,7 @@ public class RobotManager {
 
       case PREPARE_SCORE -> {
         logScoringTransition();
+        if (!localizationHealthy()) yield currentState;
         // ZONE GUARD: in teleop, leaving the alliance zone auto-flips scoring into feeding; in AUTO
         // it just waits (autos must not surprise-flip). So does the driver's hub-only button
         // (zoneFlipsToFeed): the robot does not choose for it.
@@ -239,6 +271,10 @@ public class RobotManager {
 
       case SCORE -> {
         logScoringTransition();
+        // Losing the pose or tilting always stops transport, including with cancellation disabled.
+        if (!localizationHealthy() || !localizationTrustworthy() || !chassisLevelForShot()) {
+          yield RobotManagerState.PREPARE_SCORE;
+        }
         if (!isInAllianceZone()) {
           if (zoneFlipsToFeed()) {
             yield RobotManagerState.PREPARE_FEED;
@@ -257,6 +293,7 @@ public class RobotManager {
 
       case PREPARE_FEED -> {
         logFeedTransition();
+        if (!localizationHealthy()) yield currentState;
         // Inverse zone guard: entering the alliance zone flips feeding back to scoring, unconditional
         // in both auto and teleop (581) - except under the driver's shuttle-only button.
         if (isInAllianceZone() && zoneFlipsToScore()) {
@@ -266,6 +303,7 @@ public class RobotManager {
       }
 
       case FEED -> {
+        if (!localizationHealthy() || !chassisLevelForShot()) yield RobotManagerState.PREPARE_FEED;
         // 581 defect, kept deliberately: the zone guard runs BEFORE logFeedTransition() here (the
         // reverse of PREPARE_FEED), so the log is skipped on the frame it flips to scoring.
         if (isInAllianceZone() && zoneFlipsToScore()) {
@@ -460,6 +498,9 @@ public class RobotManager {
    * would have stopped on.
    */
   private String scoreBlocker() {
+    if (!localizationHealthy()) return "POSE LOST";
+    if (!Double.isFinite(chassisInclinationDeg)) return "IMU NOT READY";
+    if (!chassisLevelForShot()) return "ROBOT TILTED";
     if (!swerveAtGoal()) return "HEADING";
     if (swerveMovingBeyondSafeSpeed()) return "MOVING TOO FAST";
     if (swerveDriverStillDecidingSotm()) return "STEADY THE STICK";
@@ -477,19 +518,22 @@ public class RobotManager {
 
   /** The first of the feed gate's terms that fails, or null when it is open. */
   private String feedBlocker() {
+    if (!localizationHealthy()) return "POSE LOST";
+    if (!Double.isFinite(chassisInclinationDeg)) return "IMU NOT READY";
+    if (!chassisLevelForShot()) return "ROBOT TILTED";
     if (!swerveAtGoal()) return "HEADING";
     if (swerveMovingBeyondSafeSpeed()) return "MOVING TOO FAST";
     if (!shooterAtSpeedDebounced) return "SPIN-UP";
     if (!isInSafeFeedingLocation()) return "FEED PATH BLOCKED";
     if (!hood.atGoal(Hood.FEEDING_TOLERANCE_DEG)) return "HOOD";
-    if (!localizationHealthy()) return "POSE LOST";
     return null;
   }
 
   /** What is holding the current state back from shooting, for the driver's screen; "" when nothing is. */
   public String blockedBy() {
     String blocker = switch (state) {
-      case PREPARE_SCORE -> isInAllianceZone() ? scoreBlocker() : "OUT OF ZONE";
+      case PREPARE_SCORE -> !localizationHealthy() ? "POSE LOST"
+          : isInAllianceZone() ? scoreBlocker() : "OUT OF ZONE";
       case PREPARE_FEED -> feedBlocker();
       case PREPARE_FALLBACK_SCORE -> {
         if (isMoving()) yield "STOP TO SHOOT (NO POSE)";
@@ -609,9 +653,8 @@ public class RobotManager {
    * testing ran at whatever the distance table asked for, next to whoever was standing there.
    */
   private void commandShooter(double rpm) {
-    // 581's tables are for 581's roller; the size of ours and the hand trim come in here, once, so
-    // every state that asks for a table speed gets them and the tables stay as 581 measured them.
-    double commanded = ShooterConfig.onThisRobot(rpm);
+    // Shot helpers apply the roller conversion and their trims once; idle keeps its exact speed.
+    double commanded = rpm;
     // Never on a field: left on from the pit it is an 800 RPM shot all match.
     if (DSOptions.PIT_FUNCTIONALITY.get() && !RobotState.isFMSAttached()) {
       // A cap, not an override: a state that wants the wheels stopped still gets them stopped.
@@ -664,7 +707,7 @@ public class RobotManager {
   }
 
   private double scoreRpm(double distanceMeters) {
-    return ShooterConfig.DISTANCE_TO_SCORE_RPM.get(distanceMeters);
+    return ShooterConfig.scoringRpm(distanceMeters);
   }
 
   private double feedRpm() {
@@ -672,7 +715,7 @@ public class RobotManager {
   }
 
   private double feedRpm(double distanceMeters) {
-    return ShooterConfig.DISTANCE_TO_FEEDING_RPM.get(distanceMeters);
+    return ShooterConfig.feedingRpm(distanceMeters);
   }
 
   /** Scoring time of flight for the hub-active gate, from the (real) ShooterConfig table. */
@@ -806,7 +849,7 @@ public class RobotManager {
   /**
    * Where the two localization questions are answered.
    *
-   * @param healthy good enough to aim and feed from (false picks the FALLBACK pipelines)
+   * @param healthy good enough to aim and feed from (false holds normal shots in PREPARE)
    * @param trustworthy good enough to score from
    */
   public void setLocalization(BooleanSupplier healthy, BooleanSupplier trustworthy) {
@@ -1016,28 +1059,21 @@ public class RobotManager {
   }
 
   /**
-   * Begins scoring. The health check picks the normal vs FALLBACK pipeline; the guard prevents
-   * interrupting an in-progress shot. Latched for an autonomous routine, which ends it with {@link
-   * #idleRequest()}; outside autonomous it lasts one loop unless {@link #holdShoot} holds it.
+   * Begins normal scoring, waiting in PREPARE for a usable pose if vision is lost. Recovery resumes
+   * the same held request; it never selects a blind fixed-distance shot. Latched for an autonomous
+   * routine, which ends it with {@link #idleRequest()}; outside autonomous it lasts one loop unless
+   * {@link #holdShoot} or {@link #holdScore} holds it. The explicit force-shot request remains separate.
    */
   public void prepareScoreRequest() {
     if (state != RobotManagerState.FALLBACK_SCORE && state != RobotManagerState.SCORE) {
-      if (!localizationHealthy()) {
-        setStateFromRequest(RobotManagerState.PREPARE_FALLBACK_SCORE);
-      } else {
-        setStateFromRequest(RobotManagerState.PREPARE_SCORE);
-      }
+      setStateFromRequest(RobotManagerState.PREPARE_SCORE);
     }
   }
 
-  /** Begins feeding — mirror of {@link #prepareScoreRequest()}. */
+  /** Begins normal feeding; lost pose waits in PREPARE and never chooses the preset blind lob. */
   public void prepareFeedRequest() {
     if (state != RobotManagerState.FALLBACK_FEED && state != RobotManagerState.FEED) {
-      if (!localizationHealthy()) {
-        setStateFromRequest(RobotManagerState.PREPARE_FALLBACK_FEED);
-      } else {
-        setStateFromRequest(RobotManagerState.PREPARE_FEED);
-      }
+      setStateFromRequest(RobotManagerState.PREPARE_FEED);
     }
   }
 

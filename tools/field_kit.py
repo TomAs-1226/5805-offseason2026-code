@@ -60,7 +60,8 @@ def main():
         print('1 Local kit check    2 Advisory preflight    3 Open Console    4 Open camera web UI')
         print('5 Tag stand-off calculator    6 Capture known pose    7 Analyze captures')
         print('8 Enter measured camera mount    9 Offline build    10 Guarded offline deploy')
-        print('11 Open field guide    12 Open saved measurements    H Quick checklist    0 Exit')
+        print('11 Open field guide    12 Open saved measurements    13 Record enabled runs')
+        print('14 Game-day checks    H Quick checklist    0 Exit')
         choice = input('Choose: ').strip()
         try:
             if choice == '0':
@@ -116,6 +117,14 @@ def main():
                 folder = ROOT/'recordings/field-calibration'
                 folder.mkdir(parents=True, exist_ok=True)
                 os.startfile(folder)
+            elif choice == '13':
+                print('Read-only recorder. Start while disabled; it saves one CSV per enabled run.')
+                print('It keeps running through disable. Stop with Ctrl-C only AFTER disabling.')
+                print('Leave this laptop unattended while enabled; DS treats Space as E-stop.')
+                run([sys.executable, ROOT/'tools/record.py', '--no-report'])
+            elif choice == '14':
+                guide = args.kit_root/'Game Day Checks.txt' if args.kit_root else ROOT/'docs/GAMEDAY_2026-10-10.md'
+                os.startfile(guide)
             elif choice.lower() == 'h':
                 os.startfile(quick_doc)
             else:

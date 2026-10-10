@@ -28,15 +28,28 @@ class PowerManagerTest {
     }
 
     @Test
-    void theTableIs581sAndTheDriveKeepsTheCompBotsFortyAmpsOutsideTurbo() {
+    void autoTravelAndTurboGetSeventyAmpsWhileScoringKeepsForty() {
         assertEquals(50, PowerState.IDLE.intakeA, 0.0);
         assertEquals(20, PowerState.SCORING.feederA, 0.0);
         assertEquals(30, PowerState.BEAST_MODE.conveyorA, 0.0);
         assertEquals(85, PowerState.PRIORITIZE_INTAKE.intakeA, 0.0);
         assertEquals(10, PowerState.PRIORITIZE_INTAKE.tableDriveA, 0.0);
         for (PowerState s : PowerState.values()) {
-            assertEquals(s == PowerState.TURBO ? 70.0 : 40.0, s.driveSupplyA(), 0.0, s.name());
+            assertEquals(s == PowerState.TURBO || s == PowerState.AUTO_FIRST_SEGMENT ? 70.0 : 40.0,
+                    s.driveSupplyA(), 0.0, s.name());
         }
+    }
+
+    @Test
+    void autoTravelGivesDriveItsCurrentAndScoringCutsDriveBeforeRaisingTransport() {
+        PowerManager pm = new PowerManager(recordingChannels(), Runnable::run);
+        pm.request(PowerState.AUTO_FIRST_SEGMENT);
+        assertTrue(writes.contains("DRIVE=70"));
+        writes.clear();
+        pm.request(PowerState.SCORING);
+        assertTrue(writes.indexOf("DRIVE=40") < writes.indexOf("FEEDER=20"));
+        assertTrue(writes.indexOf("DRIVE=40") < writes.indexOf("CONVEYOR=20"));
+        assertEquals(PowerState.SCORING, pm.applied());
     }
 
     @Test

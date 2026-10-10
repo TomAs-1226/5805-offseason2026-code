@@ -18,6 +18,21 @@ class NumbersAimingTest {
         return new NumbersAiming(aim, new AimedDrive());
     }
 
+    @Test
+    void lostPoseStopsAutomaticTurningAndRecoversDuringTheSameHeldPrepare() {
+        NumbersAiming a = aiming();
+        boolean[] usable = {true};
+        a.setPoseUsable(() -> usable[0]);
+        a.update(0, RobotManagerState.PREPARE_SCORE, false, 2, 4, 0, 0, 0, 0, 0);
+        assertTrue(a.shotAim().active());
+        usable[0] = false;
+        a.update(.02, RobotManagerState.PREPARE_SCORE, false, 2, 4, 0, 0, 0, 0, 0);
+        assertFalse(a.shotAim().active(), "do not turn toward an invalid field target");
+        usable[0] = true;
+        a.update(.04, RobotManagerState.PREPARE_SCORE, false, 2, 4, 0, 0, 0, 0, 0);
+        assertTrue(a.shotAim().active(), "same prepare request resumes with a valid pose");
+    }
+
     /** A field where everything is in the alliance zone except x > 12, the trench is x < 1 and the feed spot is (3, 1). */
     private static final NumbersAiming.Field FIELD = new NumbersAiming.Field() {
         @Override public boolean inAllianceZone(double x, double y) { return x <= 12; }

@@ -25,6 +25,10 @@ final class NumbersTuning {
   static final List<Number> SETTINGS = List.of(
       new Number(ShooterConfig.RPM_TRIM_KEY, 1.0, 0.7, 1.4),
       new Number(ShooterConfig.HOOD_OFFSET_KEY, 0.0, -5.0, 5.0),
+      new Number(ShooterConfig.NEAR_RPM_TRIM_KEY, 1.0, 0.7, 1.4),
+      new Number(ShooterConfig.FAR_RPM_TRIM_KEY, 1.0, 0.7, 1.4),
+      new Number(ShooterConfig.FEED_RPM_TRIM_KEY, 1.0, 0.7, 1.6),
+      new Number(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY, 8.0, 4.0, 10.0),
       new Number(ShooterGainTuning.KP_KEY, ShooterConfig.KP, 0.0, 14.0),
       new Number(ShooterGainTuning.KS_KEY, ShooterConfig.KS, 0.0, 40.0),
       new Number(ShooterGainTuning.KV_KEY, ShooterConfig.KV, 0.0, 1.0),

@@ -70,7 +70,7 @@ The remote is GitHub only (`TomAs-1226/5805-offseason2026-code`). There is no Fo
 
 - **`TunableNumber` is switched off at boot** (`TunableNumber.disableTuning()` in `Numbers`). Anything
   built on it returns its default whatever a dashboard says. A live knob here is a plain NetworkTables
-  entry: `/Catalyst/Numbers/Shooter/RpmTrim`, `/Catalyst/Numbers/Hopper/*`. Eight shot/intake settings
+  entry: `/Catalyst/Numbers/Shooter/RpmTrim`, `/Catalyst/Numbers/Hopper/*`. Twelve shot/intake settings
   now persist separately in `numbers-tuning.properties`; flywheel kP/kS/kV apply asynchronously while
   disabled and report native acceptance under `Numbers/Shooter/Gains`. Check saved/applied status.
 - **Driver Station options go back to their code default at every restart** (`config/DSOptions.java`).

@@ -45,6 +45,8 @@ public final class LocalizationStatus {
     public double healthyAgreementM = 0.5;
     /** How long a TRUSTED pose stays HEALTHY on wheels alone while nothing slips, s. */
     public double trustedCarryS = 3.0;
+    /** Scoring may bridge a short loss of view after an agreeing fix, with no slip or impact, s. */
+    public double scoringCarryS = 1.5;
     /** A fix this recent keeps the pose DEGRADED rather than LOST, s. */
     public double degradedFixAgeS = 8.0;
   }
@@ -63,6 +65,8 @@ public final class LocalizationStatus {
   private double lastTrustedTime = Double.NaN;
   private Level level = Level.LOST;
   private String why = "never seen a tag";
+  private boolean scoringCarry;
+  private double unsafeFixTime = Double.NEGATIVE_INFINITY;
 
   public LocalizationStatus(Config config) {
     this.config = config;
@@ -101,6 +105,12 @@ public final class LocalizationStatus {
   public Level update(double now, boolean visionOn, boolean seeded, boolean onField, boolean slipping) {
     double age = Double.isNaN(lastFixTime) ? Double.POSITIVE_INFINITY : now - lastFixTime;
     double disagreement = Double.isNaN(lastFixDisagreementM) ? Double.POSITIVE_INFINITY : lastFixDisagreementM;
+    if (Double.isFinite(lastFixTime) && (!visionOn || !seeded || !onField || slipping
+        || disagreement > config.trustedAgreementM)) {
+      // A collision/slip invalidates this anchor even after the motion has settled.
+      // A queued solve captured before the impact must not repair a post-impact pose.
+      unsafeFixTime = Math.max(unsafeFixTime, now);
+    }
 
     if (!visionOn) {
       set(Level.LOST, "vision switched off");
@@ -108,7 +118,8 @@ public final class LocalizationStatus {
       set(Level.LOST, "never seen a tag");
     } else if (!onField) {
       set(Level.LOST, "pose off the field");
-    } else if (age <= config.trustedFixAgeS && disagreement <= config.trustedAgreementM) {
+    } else if (!slipping && lastFixTime > unsafeFixTime
+        && age <= config.trustedFixAgeS && disagreement <= config.trustedAgreementM) {
       set(Level.TRUSTED, "");
       lastTrustedTime = now;
     } else if (age <= config.healthyFixAgeS && disagreement <= config.healthyAgreementM) {
@@ -124,6 +135,9 @@ public final class LocalizationStatus {
     } else {
       set(Level.LOST, Double.isInfinite(age) ? "never seen a tag" : String.format("no fix %.0f s", age));
     }
+    scoringCarry = level == Level.HEALTHY && !slipping && age >= 0.0
+        && age <= config.scoringCarryS && disagreement <= config.trustedAgreementM
+        && lastFixTime > unsafeFixTime;
     return level;
   }
 
@@ -153,7 +167,7 @@ public final class LocalizationStatus {
 
   /** 581's isTrustworthy(): good enough to score from. */
   public boolean trustworthy() {
-    return level == Level.TRUSTED;
+    return level == Level.TRUSTED || scoringCarry;
   }
 
   /**

@@ -212,6 +212,32 @@ class AutoRoutinesTest {
     // Helpers
     // ============================================================================================
 
+    @Test
+    void bothSweepCyclesRestoreTravelPowerAfterWarmupBeforeRequestingTheShot() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                List<RoutineStep> first = AutoRoutines.trenchBumpSteps(right, deep);
+                RoutineStep.OnlyIfBefore second = (RoutineStep.OnlyIfBefore) first.get(first.size() - 1);
+                assertEquals(9.0, second.beforeSeconds(), EPS, "second-cycle deadline stays conservative");
+                for (List<RoutineStep> cycle : List.of(first, second.steps())) {
+                    int warmup = -1;
+                    for (int i = 0; i < cycle.size(); i++) {
+                        if (cycle.get(i).equals(new RoutineStep.Request(RobotRequest.WARMUP_SCORE))) {
+                            warmup = i;
+                            break;
+                        }
+                    }
+                    assertTrue(warmup >= 0);
+                    assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), cycle.get(warmup + 1));
+                    RoutineStep.DrivePath back = (RoutineStep.DrivePath) cycle.get(warmup + 2);
+                    assertEquals(RobotRequest.PREPARE_SCORE, back.request());
+                    assertEquals(back.shootFromPoint(), back.requestAtPoint());
+                    assertTrue(back.timeoutSeconds() <= 7.0);
+                }
+            }
+        }
+    }
+
     private static RobotRequest requestAt(List<RoutineStep> steps, int index) {
         RoutineStep step = steps.get(index);
         assertTrue(step instanceof RoutineStep.Request, "step " + index + " is " + step);

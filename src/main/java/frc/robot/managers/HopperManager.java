@@ -477,20 +477,23 @@ public class HopperManager {
   }
 
   /**
-   * 581 smartIntakeBallFillRequest(): fill if allowed; else if the tower already holds fuel, idle;
-   * otherwise run the intake-assist churn (conveyor forward at low volts, feeder <b>backward</b> to
-   * hold fuel below the tower sensor).
+   * Intake transport: fill if allowed, otherwise use low-voltage floor assist with the feeder
+   * backward. Numbers' occupancy input sees bulk Fuel in the hopper, not a ball staged at the
+   * shooter, so it must not stop the floor as soon as the first Fuel arrives. A full hopper or
+   * stowed intake still stops both transport stages.
    */
   private void smartIntakeBallFill() {
+    if (deploy.isFullyStowed() || hopperFull.getAsBoolean()) {
+      conveyor.idle();
+      feeder.idle();
+      return;
+    }
     if (shouldFillBalls()) {
       conveyor.ballFilling();
       feeder.ballFilling();
-    } else if (towerSensorDebounced) {
-      conveyor.idle();
-      feeder.idle();
     } else {
       conveyor.intakeAssist(); // 581 conveyor.intakeRequest() (INTAKE state, ";TBD" 2 V)
-      feeder.intaking(); // 581 feeder.intakeRequest() (INTAKING state, -1 V backward)
+      feeder.intaking(); // Reverse holds Fuel below the idle shooter while the floor clears the intake.
     }
   }
 

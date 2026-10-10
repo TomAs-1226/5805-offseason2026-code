@@ -127,8 +127,8 @@ class NumbersTunablesTest {
     assertTrue(seen.contains("Driver/D-pad right"), "force shot");
     assertTrue(seen.contains("Driver/D-pad left"), "eject");
     assertTrue(seen.contains("Driver/D-pad up"), "retract the intake");
-    assertFalse(seen.contains("Driver/Y"), "the shuttle button went: RT feeds from outside our zone");
-    assertEquals(13, bindings.size(), "two sticks and the eleven the driver mapped");
+    assertTrue(seen.contains("Driver/Y"), "explicit held shuttle independent of RT's zone choice");
+    assertEquals(14, bindings.size(), "two sticks and the twelve the driver mapped");
     for (Control c : bindings) {
       String action = c.action().toLowerCase();
       // Not buttons any more: letting go is the stop, and the limit and the help level are set in code.

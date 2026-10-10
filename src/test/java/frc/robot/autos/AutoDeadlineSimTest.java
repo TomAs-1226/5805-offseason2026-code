@@ -1,0 +1,198 @@
+package frc.robot.autos;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import frc.robot.Numbers;
+import frc.robot.NumbersAutoTestFixture;
+import frc.robot.managers.RobotManagerState;
+import frc.robot.power.PowerManager;
+import frc.robot.power.PowerState;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.*;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.Scheduler;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.simulation.SimHooks;
+import org.wpilib.system.Timer;
+
+/** Command lifecycle checks with the HAL clock advanced explicitly, not wall-clock sleeps. */
+class AutoDeadlineSimTest {
+    private static Numbers robot;
+    private boolean aimEnded;
+    private int aimCalls;
+    private int fallbackLimitCalls;
+    private double pitchDeg;
+    private PowerManager power;
+
+    @BeforeAll
+    static void setup() throws Exception {
+        assertTrue(HAL.initialize());
+        DriverStationSim.setDsAttached(true);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.setRobotMode(RobotMode.AUTONOMOUS);
+        DriverStationSim.notifyNewData();
+        Thread.sleep(100);
+        robot = NumbersAutoTestFixture.create();
+    }
+
+    @BeforeEach
+    void start() {
+        Scheduler.getDefault().cancelAll();
+        robot.robotManager.setAutoWarmup(() -> false);
+        robot.robotManager.stopIntake();
+        robot.robotManager.idleRequest();
+        SimHooks.pauseTiming();
+        aimEnded = false;
+        aimCalls = 0;
+        fallbackLimitCalls = 0;
+        pitchDeg = 0;
+        power = new PowerManager(Map.of(), Runnable::run);
+        robot.robotManager.setPowerManager(power);
+        robot.robotManager.setChassisInclination(() -> pitchDeg, () -> 0);
+        robot.robotManager.periodic();
+    }
+
+    @AfterEach
+    void finish() {
+        Scheduler.getDefault().cancelAll();
+        robot.robotManager.setPowerManager(robot.power);
+        robot.robotManager.setChassisInclination(() -> 0, () -> 0);
+        SimHooks.resumeTiming();
+    }
+
+    private AutoRoutines.AutoContext context() {
+        return new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                null, () -> true, () -> false, new AutoRoutines.MovingAim() {
+                    @Override public boolean drive(double vx, double vy) { aimCalls++; return false; }
+                    @Override public double[] limitTranslation(double vx, double vy) {
+                        fallbackLimitCalls++;
+                        return new double[] {vx, vy};
+                    }
+                    @Override public void end() { aimEnded = true; }
+                });
+    }
+
+    private double run(Command command, double maximumS) {
+        if (!Scheduler.getDefault().isScheduledOrRunning(command)) {
+            Scheduler.getDefault().schedule(command);
+        }
+        double began = Timer.getTimestamp();
+        do {
+            SimHooks.stepTimingAsync(.02);
+            Scheduler.getDefault().run();
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+        } while (Scheduler.getDefault().isScheduledOrRunning(command)
+                && Timer.getTimestamp() - began < maximumS);
+        return Timer.getTimestamp() - began;
+    }
+
+    private void assertStopped(Command command) {
+        assertFalse(Scheduler.getDefault().isScheduledOrRunning(command));
+        assertTrue(aimEnded);
+        assertEquals(RobotManagerState.IDLE, robot.robotManager.getState());
+        assertFalse(robot.hopperManager.isIntaking());
+    }
+
+    @Test
+    void aLongRoutineStopsBeforeTwentySecondsAndCleansUp() {
+        Command command = AutoRoutines.toCommand(List.of(
+                new RoutineStep.Request(RobotRequest.START_INTAKE),
+                new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
+                new RoutineStep.WaitSeconds(30)), context());
+        double elapsed = run(command, 20.1);
+        assertTrue(elapsed >= 19.8 && elapsed < 20.0, "deadline elapsed " + elapsed);
+        assertStopped(command);
+    }
+
+    @Test
+    void cancellationAlsoEndsAimAndIntake() {
+        Command command = AutoRoutines.toCommand(List.of(
+                new RoutineStep.Request(RobotRequest.START_INTAKE),
+                new RoutineStep.WaitSeconds(30)), context());
+        run(command, .2);
+        Scheduler.getDefault().cancel(command);
+        Scheduler.getDefault().run();
+        robot.robotManager.periodic();
+        robot.hopperManager.periodic();
+        assertStopped(command);
+    }
+
+    @Test
+    void aPermanentlyClosedTrenchAbortsThePathWithoutStartingTheFollowingShot() {
+        robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(0, 0,
+                org.wpilib.math.geometry.Rotation2d.ZERO));
+        Command command = AutoRoutines.toCommand(List.of(
+                new RoutineStep.DrivePath("Blocked gate", List.of(new PathPoint(0, 0, 0, 1),
+                        new PathPoint(0, 0, 0, 1).gated(.12), new PathPoint(2, 0, 0, 1)), 7),
+                new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
+                new RoutineStep.WaitSeconds(30)), context());
+        double elapsed = run(command, 8);
+        assertTrue(elapsed >= 7 && elapsed < 7.2, "blocked path elapsed " + elapsed);
+        assertStopped(command);
+    }
+
+    private Command returnWithPrematureOdometryProgress() {
+        robot.robotManager.setAutoWarmup(() -> true);
+        robot.robotManager.warmupScoreRequest();
+        power.request(PowerState.AUTO_FIRST_SEGMENT);
+        // Estimated XY has reached the shooting region, although pitch still says "on the bump".
+        robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(1.1, 0,
+                org.wpilib.math.geometry.Rotation2d.ZERO));
+        return AutoRoutines.toCommand(List.of(new RoutineStep.DrivePath("Inclined return",
+                List.of(new PathPoint(0, 0, 0, 1), new PathPoint(1, 0, 0, .75),
+                        new PathPoint(5, 0, 0, .75)), 7, 1, RobotRequest.PREPARE_SCORE, 1)), context());
+    }
+
+    @Test
+    void inclinedReturnKeepsTravelPowerAndPathHeadingDespitePrematureOdometryProgress() {
+        pitchDeg = 8;
+        robot.robotManager.periodic();
+        Command command = returnWithPrematureOdometryProgress();
+        run(command, .2);
+        assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
+        assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
+        assertEquals(70.0, power.requested().driveSupplyA());
+        assertEquals(0, aimCalls, "inclined path must retain its own heading");
+        assertEquals(0, fallbackLimitCalls, "inclined travel is not yet a shooting leg");
+
+        pitchDeg = 0;
+        robot.robotManager.periodic();
+        run(command, .2);
+        assertTrue(robot.robotManager.getState() == RobotManagerState.PREPARE_SCORE
+                || robot.robotManager.getState() == RobotManagerState.SCORE);
+        assertTrue(power.requested() != PowerState.AUTO_FIRST_SEGMENT);
+        assertEquals(40.0, power.requested().driveSupplyA());
+        assertTrue(aimCalls > 0, "level path may engage moving aim");
+        assertTrue(fallbackLimitCalls > 0, "unavailable aim still uses the translation fallback");
+    }
+
+    @Test
+    void renewedInclinationCancelsPathShotAndRestoresTravelPowerUntilLevel() {
+        Command command = returnWithPrematureOdometryProgress();
+        run(command, .2);
+        assertTrue(aimCalls > 0);
+        int previousAimCalls = aimCalls;
+        int previousFallbackCalls = fallbackLimitCalls;
+
+        pitchDeg = -8;
+        robot.robotManager.periodic();
+        run(command, .2);
+        assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
+        assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
+        assertEquals(70.0, power.requested().driveSupplyA());
+        assertEquals(previousAimCalls, aimCalls);
+        assertEquals(previousFallbackCalls, fallbackLimitCalls);
+        assertTrue(aimEnded, "inclination must release moving aim");
+
+        pitchDeg = 0;
+        robot.robotManager.periodic();
+        run(command, .2);
+        assertTrue(aimCalls > previousAimCalls, "level recovery must rearm the path shot");
+        assertTrue(power.requested() != PowerState.AUTO_FIRST_SEGMENT);
+        assertEquals(40.0, power.requested().driveSupplyA());
+    }
+}

@@ -44,8 +44,8 @@ import org.wpilib.system.Timer;
  *       {@code Setup/ZeroWheels} true while disabled - the laptop reading the encoders can do it.
  * </ol>
  *
- * <p>All of it needs the modules to turn by hand, so this also coasts the drivetrain whenever the
- * robot is disabled and brakes it when it enables.
+ * <p>Manual wheel setup needs the modules to turn by hand: an explicitly selected calibration hold
+ * coasts the drivetrain. Ordinary disabled and enabled operation both brake it.
  *
  * <p>What X1's needed and Numbers' does not: discovering motors on unknown ids through the Phoenix
  * diagnostic server. Numbers has a CAN plan, and the Find motor mode checks it id by id.
@@ -462,9 +462,18 @@ final class WheelSetup {
       });
 
   private void neutralModes() {
-    NeutralModeValue want = RobotState.isEnabled() && !holding ? NeutralModeValue.Brake : NeutralModeValue.Coast;
+    // Match disable must brake. Coast is reserved for an explicitly selected calibration hold.
+    NeutralModeValue want = holding ? NeutralModeValue.Coast : NeutralModeValue.Brake;
     if (want != neutral) {
-      neutralWriter.execute(() -> drivetrain.configNeutralMode(want));
+      neutralWriter.execute(() -> {
+        StatusCode result = StatusCode.OK;
+        for (int attempt = 0; attempt < 3; attempt++) {
+          result = drivetrain.configNeutralMode(want);
+          if (result.isOK()) break;
+        }
+        CatalystLog.log(SETUP + "NeutralModeApplied", result.isOK() ? want.name() : "UNKNOWN");
+        CatalystLog.log(SETUP + "NeutralModeError", result.isOK() ? "" : result.getName());
+      });
       neutral = want;
       CatalystLog.log(SETUP + "NeutralMode", want.name());
     }

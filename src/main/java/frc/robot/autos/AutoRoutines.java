@@ -270,7 +270,8 @@ public final class AutoRoutines {
      * The second sweep is only begun this early in auto. It takes about 9 s out, back and shooting, so
      * started later than this it ends with the robot out in the Fuel when teleop begins.
      */
-    private static final double SWEEP_2_LATEST_START_S = 11.0;
+    private static final double SWEEP_2_LATEST_START_S = 9.0;
+    static final double AUTO_DEADLINE_S = 19.8;
 
     private static final double TRENCH_SPEED = 2.5;
     private static final double OPEN_SPEED = 3.2;
@@ -453,8 +454,8 @@ public final class AutoRoutines {
 
     /**
      * Trench out, sweep back toward the hub, bump in, shoot on the move to the trench's mouth; twice.
-     * The second moving shot is the last thing in the routine, so if the clock runs out it is the shot
-     * that is cut short and never the driving.
+     * The second sweep is admitted only before nine seconds. Deep sweeps or collision delays may
+     * therefore finish after one volley; every routine stops and idles by 19.8 seconds.
      */
     static List<RoutineStep> trenchBumpSteps(boolean right, boolean deep) {
         List<List<PathPoint>> p = trenchBumpPaths(right, deep);
@@ -480,7 +481,7 @@ public final class AutoRoutines {
                                 INTAKE_OUT_AT_SWEEP_2, RobotRequest.START_INTAKE),
                         new RoutineStep.DrivePath("Sweep 2 out over the bump", p.get(6), PATH_TIMEOUT_S,
                                 INTAKE_OUT_AT_SWEEP_2_OVER_BUMP, RobotRequest.START_INTAKE)),
-                p.get(4), p.get(5), PowerState.PRIORITIZE_INTAKE));
+                p.get(4), p.get(5), PowerState.AUTO_FIRST_SEGMENT));
         steps.add(new RoutineStep.OnlyIfBefore(SWEEP_2_LATEST_START_S, List.copyOf(second)));
         return List.copyOf(steps);
     }
@@ -497,6 +498,9 @@ public final class AutoRoutines {
                 // The shooter spins up on the way back; in auto RobotManager keeps a warm-up it was
                 // asked for.
                 new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
+                // Warm-up changes power to SCORING on entry. Restore travel torque for the bump;
+                // PREPARE_SCORE at the clear shooting point restores the scoring limits.
+                new RoutineStep.Power(intakePower),
                 // Back over the bump and on to the trench's mouth without stopping. Off the bump the
                 // shot is asked for, and from there the aim has the heading.
                 new RoutineStep.DrivePath(label + " back and shooting", backAndShooting, PATH_TIMEOUT_S,
@@ -645,7 +649,7 @@ public final class AutoRoutines {
     // Step list -> CatalystCommand
     // ============================================================================================
 
-    private static CatalystCommand toCommand(List<RoutineStep> steps, AutoContext ctx) {
+    static CatalystCommand toCommand(List<RoutineStep> steps, AutoContext ctx) {
         double[] startedAt = {Double.NaN};
         List<Command> commands = new ArrayList<>();
         commands.add(Commands.runOnce(() -> startedAt[0] = org.wpilib.system.Timer.getTimestamp())
@@ -653,7 +657,16 @@ public final class AutoRoutines {
         boolean[] lost = {false};
         commands.add(Commands.runOnce(() -> lost[0] = false).withName("Start the routine"));
         commands.addAll(toCommands(steps, ctx, startedAt, lost));
-        return Commands.sequence(commands.toArray(Command[]::new));
+        return Commands.sequence(commands.toArray(Command[]::new))
+                .withTimeout(AUTO_DEADLINE_S)
+                .finallyDo(interrupted -> {
+                    if (ctx.movingAim() != null) {
+                        ctx.movingAim().end();
+                    }
+                    ctx.drive().driveFieldAbsolute(0, 0, 0);
+                    ctx.robotManager().stopIntake();
+                    ctx.robotManager().idleRequest();
+                });
     }
 
     /**
@@ -755,17 +768,32 @@ public final class AutoRoutines {
                             Math.IEEEremainder(out.headingDeg() - pose.getRotation().getDegrees(), 360.0));
                     double turn = Math.clamp(PATH_HEADING_KP * error, -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS);
                     arrived[0] = out.arrived();
+                    // Wheel slip on a bump can advance XY odometry without clearing the incline.
+                    // Keep travel power and path heading until the gyro also confirms a level chassis.
+                    boolean levelForShot = ctx.robotManager().chassisLevelForShot();
+                    boolean shooting = levelForShot && step.shootFromPoint() >= 0
+                            && out.progressM() >= follower[0].distanceAt(step.shootFromPoint());
+                    if (asked[0] && step.shootFromPoint() >= 0 && !shooting) {
+                        // Displacement or inclination took us back onto the crossing. Stop feeding
+                        // now; ask again only in the clear shooting region with a level chassis.
+                        asked[0] = false;
+                        ctx.robotManager().idleRequest();
+                        ctx.robotManager().warmupScoreRequest();
+                        if (ctx.power() != null) {
+                            ctx.power().request(PowerState.AUTO_FIRST_SEGMENT);
+                        }
+                    }
                     if (!asked[0] && step.request() != null
+                            && (step.request() != RobotRequest.PREPARE_SCORE || levelForShot)
                             && out.progressM() >= follower[0].distanceAt(step.requestAtPoint())) {
                         asked[0] = true;
                         requestAction(step.request(), ctx.robotManager()).run();
                     }
-                    double[] v = unstick.adjust(out.vx(), out.vy(), pose.getX(), pose.getY(), now, out.holdingAtGate());
+                    double[] v = unstick.adjust(out.vx(), out.vy(), pose.getX(), pose.getY(), now,
+                            out.holdingAtGate(), follower[0].inGateCrossing(pose.getX(), pose.getY()));
                     // A shooting leg: the path says where to go and the aim turns the robot. If the aim
                     // is not up (RobotManager has not begun the shot, or will not) the path's own
                     // heading stands, which on these legs is the back roughly at the hub anyway.
-                    boolean shooting = step.shootFromPoint() >= 0
-                            && out.progressM() >= follower[0].distanceAt(step.shootFromPoint());
                     boolean aimed = shooting && ctx.movingAim() != null && ctx.movingAim().drive(v[0], v[1]);
                     if (!shooting && ctx.movingAim() != null && step.shootFromPoint() >= 0) {
                         // Shoved back before the shooting part: the aim is not led by a velocity
@@ -825,7 +853,8 @@ public final class AutoRoutines {
      */
     static final class Unstick {
         private static final double ASKED_MPS = 0.8;
-        private static final double MOVING_MPS = 0.15;
+        // A slow climb is still progress. Measure along the request, not lateral collision motion.
+        private static final double MOVING_MPS = 0.04;
         private static final double BLOCKED_FOR_S = 0.6;
         private static final double BACK_OFF_FOR_S = 0.45;
         private static final double BACK_OFF_MPS = 1.0;
@@ -857,13 +886,28 @@ public final class AutoRoutines {
 
         /** The velocity to send: what was asked, or for a moment its opposite. */
         double[] adjust(double vx, double vy, double x, double y, double now, boolean meantToBeStill) {
+            return adjust(vx, vy, x, y, now, meantToBeStill, false);
+        }
+
+        double[] adjust(double vx, double vy, double x, double y, double now,
+                boolean meantToBeStill, boolean inCrossing) {
+            double asked = Math.hypot(vx, vy);
             if (!Double.isNaN(lastX) && now > lastTime) {
-                double measured = Math.hypot(x - lastX, y - lastY) / (now - lastTime);
+                double measured = asked > 1e-9
+                        ? ((x - lastX) * vx + (y - lastY) * vy) / asked / (now - lastTime)
+                        : 0.0;
                 speed += 0.3 * (measured - speed);
             }
             lastX = x;
             lastY = y;
             lastTime = now;
+            if (meantToBeStill || inCrossing) {
+                // Never reverse through a trench or bump, including a newly rearmed gate.
+                // A persistent blockage still ends at the path's unchanged timeout.
+                backOffUntil = Double.NaN;
+                slowSince = Double.NaN;
+                return new double[] {vx, vy};
+            }
             if (backingOff()) {
                 if (now < backOffUntil) {
                     return new double[] {backX, backY};
@@ -871,8 +915,7 @@ public final class AutoRoutines {
                 backOffUntil = Double.NaN;
                 slowSince = Double.NaN;
             }
-            double asked = Math.hypot(vx, vy);
-            if (meantToBeStill || asked < ASKED_MPS || speed > MOVING_MPS) {
+            if (asked < ASKED_MPS || speed > MOVING_MPS) {
                 slowSince = Double.NaN;
                 return new double[] {vx, vy};
             }

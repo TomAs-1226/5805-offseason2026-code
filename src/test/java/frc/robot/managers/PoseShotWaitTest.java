@@ -1,0 +1,296 @@
+package frc.robot.managers;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import frc.robot.config.FeatureFlags;
+import frc.robot.conveyor.Conveyor;
+import frc.robot.deploy.Deploy;
+import frc.robot.feeder.Feeder;
+import frc.robot.hood.Hood;
+import frc.robot.hub.HubActivity;
+import frc.robot.intake.Intake;
+import frc.robot.shooter.Shooter;
+import frc.robot.shooter.ShooterConfig;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.simulation.DriverStationSim;
+
+/** Real manager transitions with ready mechanisms: pose loss and tilt must stop normal transport. */
+class PoseShotWaitTest {
+  private static boolean healthy;
+  private static boolean headingReady;
+  private static double pitchDeg;
+  private static double rollDeg;
+  private static RecordingFeeder feeder;
+  private static HopperManager hopper;
+  private static RobotManager robot;
+  private static ReadyShooter shooter;
+
+  private static class ReadyShooter extends Shooter {
+    double target;
+    @Override public void setTarget(double rps) { target = rps; }
+    @Override public double getVelocityRps() { return target; }
+  }
+
+  private static class ReadyHood extends Hood {
+    @Override public boolean atGoal() { return true; }
+    @Override public boolean atGoal(double toleranceDeg) { return true; }
+    @Override public void setAngleDeg(double angleDeg) {}
+  }
+
+  private static class RecordingFeeder extends Feeder {
+    boolean shooting;
+    @Override public void shoot() { shooting = true; }
+    @Override public void idle() { shooting = false; }
+  }
+
+  @BeforeAll
+  static void setUp() throws Exception {
+    assertTrue(HAL.initialize());
+    DriverStationSim.setDsAttached(true);
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
+    DriverStationSim.notifyNewData();
+    Thread.sleep(100);
+    feeder = new RecordingFeeder();
+    hopper = new HopperManager(new Deploy(), new Intake(), new Conveyor(), feeder,
+        () -> false, () -> true);
+    shooter = new ReadyShooter();
+    robot = new RobotManager(hopper, new ReadyHood(), shooter, new HubActivity() {
+      @Override public boolean willBeActiveIn(double seconds) { return true; }
+    });
+    robot.setAutoWarmup(() -> false);
+    robot.setLocalization(() -> healthy, () -> healthy);
+    robot.setChassisInclination(() -> pitchDeg, () -> rollDeg);
+    robot.setAimingStatus(new AimingStatus() {
+      @Override public boolean atGoal(double seconds) { return headingReady; }
+      @Override public boolean movingBeyondSafeSpeed() { return false; }
+      @Override public boolean driverStillDecidingSotm() { return false; }
+      @Override public boolean nearGoalAngle(double toleranceDeg) { return true; }
+      @Override public boolean isMoving() { return false; }
+      @Override public boolean inAllianceZone() { return true; }
+      @Override public boolean inSafeFeedingLocation() { return true; }
+      @Override public boolean nearTrench() { return false; }
+      @Override public boolean imuAccelerationLowEnoughToShoot() { return true; }
+      @Override public double distanceToHubM() { return 2.79; }
+      @Override public double distanceToFeedTargetM() { return 8.71; }
+    });
+  }
+
+  private void tick() {
+    robot.periodic();
+    hopper.periodic();
+  }
+
+  @Test
+  void inclinationUsesBothAxesAndTheCandidateFiveDegreeCone() {
+    assertEquals(0.0, RobotManager.inclinationDegrees(0.0, 0.0), 1e-9);
+    assertEquals(5.0, RobotManager.inclinationDegrees(5.0, 0.0), 1e-9);
+    assertTrue(RobotManager.inclinationDegrees(3.0, -3.0)
+        < RobotManager.MAX_NORMAL_SHOT_INCLINATION_DEG);
+    assertTrue(RobotManager.inclinationDegrees(4.0, 4.0)
+        > RobotManager.MAX_NORMAL_SHOT_INCLINATION_DEG,
+        "checking each axis independently would miss this combined inclination");
+    assertTrue(Double.isNaN(RobotManager.inclinationDegrees(Double.NaN, 0.0)));
+    assertTrue(Double.isNaN(RobotManager.inclinationDegrees(0.0, Double.POSITIVE_INFINITY)));
+  }
+
+  @Test
+  void stationaryTiltStopsNormalShotsAndHeldRequestsResumeWhenLevelEvenWithoutOptionalCancellation() {
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
+    var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
+    cancel.setBoolean(false);
+    healthy = true;
+    headingReady = true;
+    try {
+      for (boolean shuttle : new boolean[] {false, true}) {
+        robot.holdScore(false);
+        robot.holdShuttle(false);
+        pitchDeg = 8.0;
+        rollDeg = 0.0;
+        if (shuttle) robot.holdShuttle(true);
+        else robot.holdScore(true);
+        RobotManagerState prepare = shuttle ? RobotManagerState.PREPARE_FEED : RobotManagerState.PREPARE_SCORE;
+        RobotManagerState active = shuttle ? RobotManagerState.FEED : RobotManagerState.SCORE;
+        // All other gates report ready, including zero motion and acceptable XY acceleration.
+        for (double[] angles : new double[][] {{8, 0}, {-8, 0}, {0, 8}, {0, -8}, {4, 4},
+            {Double.NaN, 0}, {0, Double.POSITIVE_INFINITY}}) {
+          pitchDeg = angles[0];
+          rollDeg = angles[1];
+          tick();
+          tick();
+          assertEquals(prepare, robot.getState(), "stationary tilt cannot start a normal shot");
+          assertEquals(Double.isFinite(angles[0]) && Double.isFinite(angles[1])
+              ? "ROBOT TILTED" : "IMU NOT READY", robot.blockedBy());
+          assertFalse(robot.chassisLevelForShot());
+          assertFalse(feeder.shooting);
+        }
+
+        pitchDeg = 0.0;
+        rollDeg = 0.0;
+        tick();
+        tick();
+        assertEquals(active, robot.getState(), "held shot resumes when level without a new press");
+        assertTrue(robot.chassisLevelForShot());
+        assertEquals(0.0, robot.chassisInclinationDeg(), 1e-9);
+        assertTrue(feeder.shooting);
+        rollDeg = -8.0;
+        tick();
+        assertEquals(prepare, robot.getState(), "tilt stops active transport even with cancellation disabled");
+        assertEquals("ROBOT TILTED", robot.blockedBy());
+        assertFalse(feeder.shooting);
+        rollDeg = 0.0;
+        tick();
+        tick();
+        assertEquals(active, robot.getState());
+        assertTrue(feeder.shooting);
+        if (shuttle) robot.holdShuttle(false);
+        else robot.holdScore(false);
+        tick();
+        assertEquals(RobotManagerState.IDLE, robot.getState());
+        assertFalse(feeder.shooting);
+      }
+
+      pitchDeg = 8.0;
+      robot.holdForceShoot(true);
+      tick();
+      tick();
+      assertEquals(RobotManagerState.FORCE_SCORE, robot.getState(), "explicit held force shot remains the escape");
+      assertTrue(feeder.shooting);
+      robot.holdForceShoot(false);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      pitchDeg = 0.0;
+      rollDeg = 0.0;
+      cancel.setBoolean(true);
+      robot.holdScore(false);
+      robot.holdShuttle(false);
+      robot.holdForceShoot(false);
+    }
+  }
+
+  @Test
+  void separateShotTrimsReachManagerTargetsOnceAndDoNotChangeIdle() {
+    healthy = true;
+    headingReady = true;
+    var nt = NetworkTableInstance.getDefault();
+    var global = nt.getEntry(ShooterConfig.RPM_TRIM_KEY);
+    var near = nt.getEntry(ShooterConfig.NEAR_RPM_TRIM_KEY);
+    var far = nt.getEntry(ShooterConfig.FAR_RPM_TRIM_KEY);
+    var feed = nt.getEntry(ShooterConfig.FEED_RPM_TRIM_KEY);
+    global.setDouble(1.1);
+    near.setDouble(1.2);
+    far.setDouble(0.9);
+    feed.setDouble(1.3);
+    try {
+      robot.setScoringDistanceMeters(1.42);
+      robot.holdScore(true);
+      tick();
+      assertEquals(1350.0 * 1.1 * 1.2, shooter.target * 60.0, 1e-9);
+      robot.setScoringDistanceMeters(4.92);
+      tick();
+      assertEquals(1900.0 * 1.1 * 0.9, shooter.target * 60.0, 1e-9);
+      robot.setScoringDistanceMeters(3.17);
+      tick();
+      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(3.17) * 1.1 * 1.05,
+          shooter.target * 60.0, 1e-9, "near/far corrections interpolate at the midpoint");
+      robot.holdScore(false);
+      tick();
+      assertEquals(250.0, shooter.target * 60.0, 1e-9, "shot trims do not alter warm idle");
+      robot.setFeedingDistanceMeters(8.71);
+      robot.holdShuttle(true);
+      tick();
+      assertEquals(2300.0 * 1.1 * 1.3, shooter.target * 60.0, 1e-9,
+          "shuttle uses its own trim and the global trim exactly once");
+      near.setDouble(1.4);
+      far.setDouble(0.7);
+      tick();
+      assertEquals(2300.0 * 1.1 * 1.3, shooter.target * 60.0, 1e-9,
+          "scoring corrections cannot change shuttle speed");
+      feed.setDouble(20.0);
+      tick();
+      assertEquals(2300.0 * 1.1 * 1.6, shooter.target * 60.0, 1e-9);
+      feed.setDouble(Double.NaN);
+      tick();
+      assertEquals(2300.0 * 1.1, shooter.target * 60.0, 1e-9);
+    } finally {
+      robot.holdScore(false);
+      robot.holdShuttle(false);
+      global.setDouble(1.0);
+      near.setDouble(1.0);
+      far.setDouble(1.0);
+      feed.setDouble(1.0);
+      robot.setScoringDistanceMeters(2.79);
+    }
+  }
+
+  @Test
+  void scoreAndExplicitShuttleWaitResumeAndStopOnPoseLossEvenWithoutOptionalCancellation() {
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean(); // Initialize before editing the simulation flag.
+    var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
+    cancel.setBoolean(false);
+    try {
+      for (boolean shuttle : new boolean[] {false, true}) {
+        robot.holdScore(false);
+        robot.holdShuttle(false);
+        healthy = false;
+        headingReady = false;
+        if (shuttle) robot.holdShuttle(true);
+        else robot.holdScore(true);
+        RobotManagerState prepare = shuttle ? RobotManagerState.PREPARE_FEED : RobotManagerState.PREPARE_SCORE;
+        RobotManagerState active = shuttle ? RobotManagerState.FEED : RobotManagerState.SCORE;
+        tick();
+        assertEquals(prepare, robot.getState(), "normal held request waits instead of selecting blind fallback");
+        assertEquals("POSE LOST", robot.blockedBy(), "pose blocker precedes inactive heading readiness");
+        assertFalse(feeder.shooting);
+
+        healthy = true;
+        headingReady = true;
+        tick();
+        tick();
+        assertEquals(active, robot.getState(), "recovery resumes without a new button press");
+        assertTrue(feeder.shooting);
+
+        healthy = false;
+        headingReady = false;
+        tick();
+        assertEquals(prepare, robot.getState(), "pose loss stops even with CancelInProgressShot false");
+        assertFalse(feeder.shooting);
+        healthy = true;
+        headingReady = true;
+        tick();
+        tick();
+        assertEquals(active, robot.getState());
+        if (shuttle) robot.holdShuttle(false);
+        else robot.holdScore(false);
+        tick();
+        assertEquals(RobotManagerState.IDLE, robot.getState());
+        assertFalse(feeder.shooting, "releasing remains the stop");
+      }
+
+      healthy = false;
+      headingReady = false;
+      robot.holdForceShoot(true);
+      tick();
+      tick();
+      assertEquals(RobotManagerState.FORCE_SCORE, robot.getState(), "explicit held force shot remains available");
+      assertTrue(feeder.shooting);
+      robot.holdForceShoot(false);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      cancel.setBoolean(true);
+      robot.holdScore(false);
+      robot.holdShuttle(false);
+      robot.holdForceShoot(false);
+    }
+  }
+}

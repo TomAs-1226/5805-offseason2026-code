@@ -1,8 +1,14 @@
 # Shop plan: last session before the competition
 
+October 10 follow-up: use [Game-day checks](GAMEDAY_2026-10-10.md) for the current test order.
+Offline changes raise collection to 8 V, restore disabled brake, add separate near/far/shuttle
+RPM trims and held Y shuttle, correct dashboard chooser routing in Console, tighten vision
+freshness, and improve bounded auto recovery. They require deployment and physical checks.
+The event update completed on beta 16; older version and tuning notes below are historical.
+
 October 9 tuning supersedes the earlier intake/agitation values below: one inward sweep starts
 at 90% of requested flywheel speed, targets 1.8 seconds, and ends at 7.0 inches (2 inches beyond
-the unchanged fully-in reference). Intake/shoot/retract roller outputs are 6.5/3.25/2.75 V.
+the unchanged fully-in reference). Intake/shoot/retract roller outputs were 6.5/3.25/2.75 V on the practice build.
 The tighter feeding readiness gate remains unchanged. Duration 1.8 and endpoint 7.0 were saved
 and verified on the disabled robot; 21 focused tests and the release build passed. Verify actual
 movement and ball flow: the target duration does not measure physical completion.

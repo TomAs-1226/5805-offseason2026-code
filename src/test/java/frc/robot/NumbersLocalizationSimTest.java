@@ -15,8 +15,7 @@ import org.wpilib.simulation.DriverStationSim;
 
 /**
  * The whole robot in simulation, through what localization now decides: with vision switched off
- * the pose reads LOST and the one shoot button takes 581's FALLBACK pipeline; with it on the pose is
- * TRUSTED and the same button scores normally.
+ * the pose reads LOST and a held normal shot waits; with it restored the same held request resumes.
  */
 class NumbersLocalizationSimTest {
 
@@ -32,7 +31,7 @@ class NumbersLocalizationSimTest {
   }
 
   @Test
-  void lostLocalizationTakesTheFallbackAndTheOperatorCanTakeTheDrive() throws Exception {
+  void lostLocalizationWaitsAndTheHeldShotResumesWhenVisionReturns() throws Exception {
     assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
@@ -49,8 +48,7 @@ class NumbersLocalizationSimTest {
     assertEquals(Level.TRUSTED, robot.localization.level(), "simulation's pose is the truth");
     assertEquals("TRUSTED", nt("/Catalyst/Numbers/Localization/Level"));
 
-    // Vision switched off in the pit: nothing is fused, the pose is LOST, and the shoot button takes
-    // the FALLBACK pipeline - which the port's stubs made unreachable.
+    // Vision switched off: no automatic blind fallback shot and no turn toward an untrusted aim.
     var useTags = NetworkTableInstance.getDefault().getEntry("/DSOptions/UseTagLimelights");
     useTags.setBoolean(false);
     run(robot, 3);
@@ -58,15 +56,14 @@ class NumbersLocalizationSimTest {
     robot.robotManager.holdShoot(true);
     run(robot, 2);
     RobotManagerState state = robot.robotManager.getState();
-    assertTrue(state == RobotManagerState.PREPARE_FALLBACK_SCORE || state == RobotManagerState.FALLBACK_SCORE,
-        "blind, the robot scores from the fallback pipeline: " + state);
+    assertEquals(RobotManagerState.PREPARE_SCORE, state, "blind, the held shot waits for pose");
+    assertEquals("POSE LOST", robot.robotManager.blockedBy());
+    assertEquals("DRIVER", nt("/Catalyst/Numbers/DriveOwner"));
 
-    // Vision back: TRUSTED again, and the same button scores normally.
+    // Vision back: TRUSTED again, without releasing/repressing the held button.
     useTags.setBoolean(true);
-    robot.robotManager.holdShoot(false);
     run(robot, 3);
     assertEquals(Level.TRUSTED, robot.localization.level());
-    robot.robotManager.holdShoot(true);
     run(robot, 2);
     state = robot.robotManager.getState();
     assertTrue(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE,

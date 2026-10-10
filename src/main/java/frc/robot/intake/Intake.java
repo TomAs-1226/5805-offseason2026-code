@@ -2,6 +2,8 @@ package frc.robot.intake;
 
 import frc.lib.catalyst.mechanisms.RollerMechanism;
 import frc.robot.Constants;
+import org.wpilib.networktables.NetworkTableEntry;
+import org.wpilib.networktables.NetworkTableInstance;
 
 /**
  * Intake roller subsystem: two counter-rotating rollers that pull fuel into the hopper.
@@ -17,8 +19,11 @@ import frc.robot.Constants;
  */
 public class Intake {
 
-  // Reduced on hardware October 9: the original 581 voltages ran these rollers too fast.
-  private static final double INTAKE_VOLTAGE = 6.5; // INTAKE: pull fuel in
+  /** Collection only: 6.5 V was reported weak in groups; this starting value still needs loaded testing. */
+  public static final String COLLECTION_VOLTS_KEY = "/Catalyst/Numbers/Intake/CollectionVolts";
+  public static final double DEFAULT_COLLECTION_VOLTS = 8.0;
+  public static final double MIN_COLLECTION_VOLTS = 4.0;
+  public static final double MAX_COLLECTION_VOLTS = 10.0;
   private static final double EJECT_VOLTAGE = -6.0; // EJECT: spit fuel out
   private static final double SHOOT_VOLTAGE = 3.25; // SHOOT: low-speed agitate while shooting
   /** While the intake slides back in: enough to roll Fuel in ahead of it, so none is pinched under it. */
@@ -26,15 +31,18 @@ public class Intake {
   // IDLE = 0 V -> NeutralOut (coast), emitted by idle() below rather than a 0 V hold.
 
   // 581 IntakeConfig current limits: 75 A stator, 25 A supply. The supply value is only the boot
-  // default — the power manager rewrites it at runtime (25 A at IDLE, up to 80 A intaking, down to
+  // default — the power manager rewrites it at runtime (50 A at IDLE, 85 A intake priority, down to
   // 5 A in turbo). The stator limit is never touched. Both motors coast on neutral.
   private static final double STATOR_CURRENT_LIMIT_AMPS = 75.0;
   private static final double SUPPLY_CURRENT_LIMIT_AMPS = 25.0;
 
   private final RollerMechanism mechanism;
+  private final NetworkTableEntry collectionVolts =
+      NetworkTableInstance.getDefault().getEntry(COLLECTION_VOLTS_KEY);
 
   /** Constructs the intake and its two opposed rollers from {@link Constants} CAN IDs. */
   public Intake() {
+    collectionVolts.setDefaultDouble(DEFAULT_COLLECTION_VOLTS);
     mechanism =
         new RollerMechanism(
             RollerMechanism.Config.builder()
@@ -54,9 +62,13 @@ public class Intake {
                 .build());
   }
 
-  /** Runs the intake forward at 6.5 V to pull fuel into the hopper. */
+  /** Runs collection at the live bounded voltage; shooting and retract assist use separate values. */
   public void intake() {
-    mechanism.getMotor().setVoltage(INTAKE_VOLTAGE);
+    double requested = collectionVolts.getDouble(DEFAULT_COLLECTION_VOLTS);
+    double volts = Double.isFinite(requested)
+        ? Math.clamp(requested, MIN_COLLECTION_VOLTS, MAX_COLLECTION_VOLTS)
+        : DEFAULT_COLLECTION_VOLTS;
+    mechanism.getMotor().setVoltage(volts);
   }
 
   /**

@@ -164,11 +164,11 @@ public class TunerConstants {
   private static final double kSteerGearRatio = 12.1;
 
   /**
-   * Thomas confirmed a 1.98 in radius for today's rubber test wheels (2026-10-08).
-   * Recheck the rolling radius when the competition WCP tread wheels are fitted.
+   * Thomas confirmed the competition tread wheels are fitted, nominal radius 2 in (2026-10-09).
+   * This is the nominal size, not a measured loaded rolling radius; verify on carpet tomorrow.
    */
   public static final Distance kWheelRadius =
-      Inches.of(1.98); // rubber test wheels, confirmed by Thomas 2026-10-08
+      Inches.of(2.0); // competition tread wheels, nominal radius confirmed by Thomas 2026-10-09
 
   // Theoretical free speed (m/s) at 12 V applied output, from the X60's FOC free speed through the
   // drive ratio to the wheel - so it follows the two placeholders it is made from.

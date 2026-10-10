@@ -146,6 +146,12 @@ final class NumbersTunables {
         0.7, 1.4, 0.01, null));
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.HOOD_OFFSET_KEY, "Shot hood offset", shot,
         -5.0, 5.0, 0.1, "deg"));
+    t.add(Tunable.number(frc.robot.shooter.ShooterConfig.NEAR_RPM_TRIM_KEY, "Near score RPM correction (1.42 m)", shot,
+        0.7, 1.4, 0.01, null));
+    t.add(Tunable.number(frc.robot.shooter.ShooterConfig.FAR_RPM_TRIM_KEY, "Far score RPM correction (4.92 m)", shot,
+        0.7, 1.4, 0.01, null));
+    t.add(Tunable.number(frc.robot.shooter.ShooterConfig.FEED_RPM_TRIM_KEY, "Shuttle RPM correction", shot,
+        0.7, 1.6, 0.01, null));
     t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KP_KEY, "Flywheel kP (applies disabled)", shot,
         0.0, 14.0, 0.25, "A/rps"));
     t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KS_KEY, "Flywheel kS (applies disabled)", shot,
@@ -153,6 +159,8 @@ final class NumbersTunables {
     t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KV_KEY, "Flywheel kV (applies disabled)", shot,
         0.0, 1.0, 0.01, "A/rps"));
     String hopper = "Intake and hopper (saved on disable)";
+    t.add(Tunable.number(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY, "Collection roller voltage", hopper,
+        4.0, 10.0, 0.25, "V"));
     t.add(Tunable.number(SWEEP_SECONDS, "Single inward sweep duration", hopper, 0.0, 3.0, 0.1, "s"));
     t.add(Tunable.number(SWEEP_INCHES, "Fuel-safe inward endpoint", hopper, 7.0, 11.8, 0.1, "in"));
     t.add(Tunable.number(FUEL_ABOARD, "Fuel aboard below range", hopper, 0.0, 0.8, 0.01, "m"));

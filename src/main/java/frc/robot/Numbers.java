@@ -258,7 +258,7 @@ public final class Numbers {
   public final PhysicsConstraints constraints;
   /** The pre-drive system check (the System check mode; Console's pre-match card). */
   public final SystemCheck checks;
-  /** Wheel zeroing, the module map and ratio checks, and coast-while-disabled. */
+  /** Wheel zeroing, module checks, and braking except during an explicit calibration hold. */
   final WheelSetup setup;
   /** The intake's and the hood's travel, measured by hand with the robot disabled. */
   final TravelSetup travelSetup;
@@ -441,6 +441,7 @@ public final class Numbers {
     // leaves the managers running would otherwise slide the intake out with no button down.
     hopperManager.setOperatorWantsStow(intakeRestsIn);
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
+    robotManager.setChassisInclination(() -> freshChassisAngle(true), () -> freshChassisAngle(false));
 
     // The battery and the shot, as 581 has them for this robot (frc.robot.power, frc.robot.aiming):
     // RobotManager asks the power manager for a state on each transition, and asks the aim its
@@ -489,6 +490,7 @@ public final class Numbers {
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
     robotManager.setLocalization(localization::healthy, localization::trustworthy);
+    aiming.setPoseUsable(localization::healthy);
     // The warm-up 581's robot does by itself - a full hopper in our zone spins the shooter up, and the
     // aim then turns the robot and caps its speed with no button held - only at assist level FULL.
     // Below that the shooter, the heading and the speed wait for the driver's shoot button.
@@ -625,6 +627,9 @@ public final class Numbers {
       hopperManager.periodic();
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
+    CatalystLog.log("Numbers/Shot/ChassisInclinationDeg", robotManager.chassisInclinationDeg());
+    CatalystLog.log("Numbers/Shot/ChassisLevel", robotManager.chassisLevelForShot());
+    CatalystLog.log("Numbers/Shot/ChassisInclinationLimitDeg", RobotManager.MAX_NORMAL_SHOT_INCLINATION_DEG);
     CatalystLog.log("Numbers/IntakeRestsIn", intakeRestsIn);
     CatalystLog.log("Numbers/DefendMode", defend);
     CatalystLog.log("Numbers/Hopper/CanRangeConnected", hopperCanRange.isConnected());
@@ -1116,9 +1121,19 @@ public final class Numbers {
         .withName("Aimed shot");
   }
 
+  /** Cached native attitude must be valid and recent before a normal shot leaves a bump. */
+  private double freshChassisAngle(boolean pitch) {
+    var signal = pitch ? pigeon.getPigeon().getPitch() : pigeon.getPigeon().getRoll();
+    // Phoenix's desktop model has no physical bump; tests can supply its simulated attitude.
+    if (RobotBase.isSimulation()) return signal.getValueAsDouble();
+    double age = signal.getTimestamp().getLatency();
+    return signal.getStatus().isOK() && Double.isFinite(age) && age >= 0 && age <= .25
+        ? signal.getValueAsDouble() : Double.NaN;
+  }
+
   /**
-   * Localization, the hub-tag mode and the shot steadiness, once a loop before the aim: everything
-   * RobotManager's gates ask about the pose and the robot's motion is current when it asks.
+   * Localization, the hub-tag mode and shot steadiness, once a loop before the aim, so the manager's
+   * pose and motion gates read current inputs.
    */
   private void updateLocalization() {
     double now = Timer.getTimestamp();
@@ -1128,7 +1143,7 @@ public final class Numbers {
         && pose.getY() >= -0.5 && pose.getY() <= Constants.FIELD_WIDTH_M + 0.5;
     // Simulation has no cameras and its pose is the truth: a perfect fix every loop, so simulation
     // runs the pipelines the field does. UseTagLimelights off still reads LOST, which is how a test
-    // reaches the FALLBACK pipelines.
+    // verifies normal shooting waits for a usable pose.
     boolean groundTruth = RobotBase.isSimulation();
     if (groundTruth) {
       localization.recordFix(now, 0.0);
@@ -1139,7 +1154,7 @@ public final class Numbers {
     CatalystLog.log("Numbers/Localization/PosePlaced", posePlaced);
     LocalizationStatus.Level level = localization.update(now,
         frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), groundTruth || vision.isSeeded(), onField,
-        physics.analyze().isSlipping());
+        physics.analyze().isSlipping() || !steadiness.steady(ShotSteadiness.DEFAULT_THRESHOLD_MPS2));
     RobotManagerState state = robotManager.getState();
     // The cameras go to the hub's tags while the robot scores, and already when a shot is likely
     // soon (a full hopper in our zone, roughly facing the hub): getting the pose ready moves nothing.
@@ -1150,6 +1165,7 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shot/LikelySoon", shotSoon);
 
     CatalystLog.log("Numbers/Localization/Level", level.name());
+    CatalystLog.log("Numbers/Localization/ScoringUsable", localization.trustworthy());
     CatalystLog.log("Numbers/Localization/Why", localization.why());
     CatalystLog.log("Numbers/Localization/SecondsSinceFix",
         Math.min(localization.secondsSinceFix(now), 999.0));
@@ -1467,6 +1483,10 @@ public final class Numbers {
     driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED)
         .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShoot(!defend)))
         .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShoot(false)));
+    // Y: explicit shuttle while held, independent of the automatic zone choice on RT.
+    driver.faceUp()
+        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShuttle(!defend)))
+        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShuttle(false)));
     // D-pad right: the force shot, which bypasses every interlock. Held, like every shot.
     driver.dpadRight()
         .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(!defend)))
@@ -1814,6 +1834,12 @@ public final class Numbers {
           }
 
           @Override
+          public double getYawRateRadPerSec() {
+            // Camera spin rejection must use the gyro, not slipping wheel kinematics.
+            return drive.getYawRateRadPerSec();
+          }
+
+          @Override
           public void addVisionMeasurement(Pose2d pose, double timestamp, Matrix<N3, N1> stdDevs) {
             // The pit switch: vision off fuses nothing, and localization reads LOST.
             if (!frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()) {
@@ -1831,7 +1857,8 @@ public final class Numbers {
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
             physics.observe(PoseObservation.of(pose, timestamp, "vision"));
-            localization.recordFix(Timer.getTimestamp(), disagreement);
+            // Freshness follows frame capture time, not the arrival of a delayed queue.
+            localization.recordFix(timestamp, disagreement);
           }
 
           // Seeding and re-anchoring replace the pose outright - heading included only while
@@ -1848,7 +1875,7 @@ public final class Numbers {
             }
             drive.resetPose(next);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
-            localization.recordFix(Timer.getTimestamp(), 0.0);
+            localization.recordFix(timestamp, 0.0);
           }
         })
         .fieldDimensions(Constants.FIELD_LENGTH_M, Constants.FIELD_WIDTH_M)

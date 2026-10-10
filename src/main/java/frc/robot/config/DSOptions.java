@@ -10,11 +10,11 @@ import org.wpilib.networktables.BooleanSubscriber;
  * table shape is stable from the start.
  */
 public final class DSOptions {
-  /** Off: no tag fix is fused, localization reads LOST and RobotManager runs its FALLBACK pipelines. */
+  /** Off: no tag fix is fused, localization reads LOST and normal shooting waits for usable pose. */
   public static final BooleanSubscriber USE_TAG_LIMELIGHTS = DSOption.of("UseTagLimelights", true);
 
-  /** 581's hub-tag mode: while scoring, the cameras solve from our hub's tags only (HubTagMode). */
-  public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", true);
+  /** Numbers has one rear camera: retain all mapped tags by default instead of narrowing its view. */
+  public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", false);
   public static final BooleanSubscriber USE_HUB_STATE = DSOption.of("UseHubState", true);
   /**
    * 581's bump assist (FieldAssist): driving at a bump, the heading snaps square to it and the driver

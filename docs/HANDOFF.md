@@ -1,5 +1,33 @@
 # Numbers: handoff, 2026-10-08
 
+## October 9 at home: post-practice candidate
+
+This section supersedes the dated status below. Active checkout remains
+`codex/socal-alpha7` / `5805-offseason2026-code-socal-alpha7`, source-including
+`../FrcCatalyst-alpha7`. Last physical deployment before this work: `dbc4842`.
+The robot is offline tonight; no new physical deployment or calibration is claimed.
+Event updates to beta 16 completed earlier. Competition tread wheels are now fitted;
+Thomas confirmed **2-inch radius** (not diameter), applied as the nominal value.
+Robot mass remains 139.8 lb with battery and bumpers; slip current is still an unmeasured placeholder.
+
+Use [Game-day checks](GAMEDAY_2026-10-10.md) for the current controls, tuning and offline tools,
+and [Practice vision review](PRACTICE_VISION_REVIEW.md) for verified defects and unknowns.
+The six downloaded practice WPILogs are stationary/pit files with no accepted vision fixes;
+the actual moving match log is still needed. Desktop `auto.mp4` and `match.mp4` were reviewed;
+inspect `CAEL_P7` recursively on reconnection for synchronized telemetry.
+Keep existing hood/intake travel and wheel zeros. Do not treat the normal 7-inch intake park as fully-in zero.
+
+The final focused run passed 44 tests across eight classes and built the Systemcore application
+distribution. The library's full suite passed 978 tests; Console's frontend passed 447 tests and
+33 deterministic native tests. An independent agent reviewed the inclination, auto-power,
+localization and cleanup changes without finding a blocker. Full robot verification is being
+repeated after this candidate commit; actual final status is recorded in the local verification
+report, not inferred from these prior checks. The provisional 5-degree gyro inclination limit
+requires a level-floor check before normal shooting. Review nighttime exposure under field lighting.
+
+The October 8 sections below are historical: their unpushed/deployed status, image 15,
+practice wheel radius and earlier agitation defaults are superseded.
+
 Pre-push review and the full 317-test Numbers build passed; see [GITHUB_REVIEW.md](GITHUB_REVIEW.md).
 Before the next intake enable, confirm its actual power-on reference: fresh zero-count Talons still
 assume the original physical fully-in position, while normal powered stow is now bumper-flush.

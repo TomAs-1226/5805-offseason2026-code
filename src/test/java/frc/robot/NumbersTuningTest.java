@@ -22,6 +22,10 @@ class NumbersTuningTest {
       nt.getEntry(ShooterGainTuning.KP_KEY).setDouble(2.0);
       nt.getEntry(NumbersTunables.SWEEP_SECONDS).setDouble(2.5);
       nt.getEntry(NumbersTunables.FUEL_ABOARD).setDouble(0.60);
+      nt.getEntry(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY).setDouble(8.5);
+      nt.getEntry(ShooterConfig.NEAR_RPM_TRIM_KEY).setDouble(0.95);
+      nt.getEntry(ShooterConfig.FAR_RPM_TRIM_KEY).setDouble(1.05);
+      nt.getEntry(ShooterConfig.FEED_RPM_TRIM_KEY).setDouble(1.2);
       nt.getEntry(NumbersTunables.MEASURE_TRAVEL).setBoolean(true);
       nt.getEntry(NumbersTunables.FIND_MOTOR_ID).setDouble(31.0);
       tuning.periodic(false, 0.0);
@@ -35,7 +39,7 @@ class NumbersTuningTest {
       try (var input = Files.newInputStream(file)) { disk.load(input); }
       assertFalse(disk.containsKey(NumbersTunables.MEASURE_TRAVEL));
       assertFalse(disk.containsKey(NumbersTunables.FIND_MOTOR_ID));
-      assertEquals(9, disk.size(), "eight numeric settings and a schema revision only");
+      assertEquals(NumbersTuning.SETTINGS.size() + 1, disk.size(), "numeric allowlist and a schema revision only");
     }
     try (var restarted = NetworkTableInstance.create()) {
       restarted.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(0.9);
@@ -45,6 +49,10 @@ class NumbersTuningTest {
       assertEquals(2.0, restarted.getEntry(ShooterGainTuning.KP_KEY).getDouble(0), 1e-9);
       assertEquals(2.5, restarted.getEntry(NumbersTunables.SWEEP_SECONDS).getDouble(0), 1e-9);
       assertEquals(0.60, restarted.getEntry(NumbersTunables.FUEL_ABOARD).getDouble(0), 1e-9);
+      assertEquals(8.5, restarted.getEntry(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY).getDouble(0), 1e-9);
+      assertEquals(0.95, restarted.getEntry(ShooterConfig.NEAR_RPM_TRIM_KEY).getDouble(0), 1e-9);
+      assertEquals(1.05, restarted.getEntry(ShooterConfig.FAR_RPM_TRIM_KEY).getDouble(0), 1e-9);
+      assertEquals(1.2, restarted.getEntry(ShooterConfig.FEED_RPM_TRIM_KEY).getDouble(0), 1e-9);
       assertFalse(restarted.getEntry(NumbersTunables.MEASURE_TRAVEL).getBoolean(false));
     }
   }

@@ -9,7 +9,8 @@ package frc.robot.power;
  * {@code Swerve.applyCurrentLimits} writes {@code IS_COMP_BOT ? comp.CurrentLimits : practice.CurrentLimits
  * .withSupplyCurrentLimit(amps)}, and the conditional binds the new limit to the practice bot's side alone: the comp
  * bot keeps its initial {@value #DRIVE_SUPPLY_A} A in every state. Numbers does the same ({@link #driveSupplyA()}),
- * except in {@link #TURBO}, which is what its overdrive is for.
+ * except in {@link #TURBO} and auto collection travel. Thomas requested more auto drive torque after
+ * the October 9 practice; AUTO_FIRST_SEGMENT now uses its intended 70 A, returning to 40 A for shots.
  */
 public enum PowerState {
     //                   shooter intake deploy hood feeder conveyor drive
@@ -49,9 +50,9 @@ public enum PowerState {
         this.tableDriveA = tableDriveA;
     }
 
-    /** The drive's supply limit in this state, A per motor: {@value #DRIVE_SUPPLY_A}, or the table's in turbo. */
+    /** The drive's supply limit in this state, A per motor: {@value #DRIVE_SUPPLY_A}, or the table's in turbo/auto travel. */
     public double driveSupplyA() {
-        return this == TURBO ? tableDriveA : DRIVE_SUPPLY_A;
+        return this == TURBO || this == AUTO_FIRST_SEGMENT ? tableDriveA : DRIVE_SUPPLY_A;
     }
 
     /** The seven limits in {@link PowerManager.Load} order, A. */
