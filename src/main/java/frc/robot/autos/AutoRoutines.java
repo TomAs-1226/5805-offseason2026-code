@@ -273,7 +273,6 @@ public final class AutoRoutines {
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
 
     private static final double TRENCH_SPEED = 3.4;
-    private static final double OPEN_SPEED = 3.8;
     private static final double SWEEP_SPEED = 3.2;
     /** Preserve shallow turn-in bounds at the centre line; accelerate only once sweeping inward. */
     private static final double SHALLOW_ENTRY_SPEED = 2.6;
@@ -328,12 +327,12 @@ public final class AutoRoutines {
                     // The first turn approaches the centre-line exclusion boundary. Unlike the
                     // other open transitions, it needs room to shed speed before the Fuel sweep.
                     new PathPoint(Math.min(farX - 0.55, 7.30), startY + 0.40, intakeDeg,
-                            farX <= SHALLOW.farX ? 2.2 : OPEN_SPEED).gated(BUMP_GATE_M),
-                    new PathPoint(farX, startY, intakeDeg,
-                            farX <= SHALLOW.farX ? SHALLOW_ENTRY_SPEED : SWEEP_SPEED));
-            return joined(approach, farX <= SHALLOW.farX
-                    ? List.of(settledIntoSweep(startY), end(startY))
-                    : List.of(end(startY)));
+                            farX <= SHALLOW.farX ? 2.2 : SHALLOW_ENTRY_SPEED).gated(BUMP_GATE_M),
+                    new PathPoint(farX, startY, intakeDeg, SHALLOW_ENTRY_SPEED));
+            // The deep turn also reverses the translation direction sharply. Higher approach
+            // speed overshoots its heading gate and loses time reacquiring the entry plane.
+            // Accelerate only after half a metre of the actual inward collection strip.
+            return joined(approach, List.of(settledIntoSweep(startY), end(startY)));
         }
     }
 

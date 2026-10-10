@@ -14,9 +14,8 @@ Autonomous OUT now arms collection immediately, including a loaded hopper. Full-
 feeder protection still apply. STOW, auto finish, cancellation and idle disarm that collection request.
 Shot preparation takes precedence; a loaded-shot recovery cannot restart the intake's agitation.
 The return keeps the full chassis square until it clears the bump and delays braking until clear.
-Bump travel now requests 3.0 m/s, collection up to 3.2 m/s, trench travel 3.4 m/s and deep open approach
-3.8 m/s, with slower shallow turn-in segments where
-geometry permits. Standard sweeps finish with a bounded stationary volley at the clear return pose
+Bump travel now requests 3.0 m/s, collection up to 3.2 m/s, trench travel 3.4 m/s, with bounded turn-in segments to avoid
+losing time rejoining after a fast corner. Standard sweeps finish with a bounded stationary volley at the clear return pose
 (Blue left: 2.10 m, 5.464 m), first volley lasting 2.2 seconds and second 2.2–2.6 seconds. Hood/RPM preparation begins at the earlier clear
 point; an explicit scoring request follows arrival. Custom moving-shot paths
 retain the 0.75 m/s scoring cap. Existing current, slip and level limits remain.
@@ -61,7 +60,9 @@ The second collection's alignment gate is below its strip, keeping the whole rem
 the gate's entry plane. Previously crossing behind that plane repeatedly rearmed alignment and
 prevented the second pass from completing. Endpoint arrival is now latched during command cleanup;
 an extra odometry sample cannot cancel a successfully completed leg and incorrectly mark it lost.
-Shallow collection holds 2.6 m/s through its first 0.5 m to complete the turn, then requests 3.2 m/s.
+Collection holds 2.6 m/s through its first 0.5 m to complete the turn, then requests 3.2 m/s.
+The shallow approach is capped at 2.2 m/s; the deep approach at 2.6 m/s. The rejected 3.8 m/s
+deep approach took longer to complete in simulation because of overshoot and path recovery.
 The carriage's outward voltage ceiling rises from 3 to 4 V; retraction remains limited to 3 V,
 with the existing current, stall and calibrated travel protections. Check for binding or harder
 end-stop contact in a disabled-to-test sequence before using the faster carriage in a match.

@@ -5,7 +5,7 @@
 - Q7 saved locally; tracked shuttle blocked by lost pose, auto by persistent chassis inclination.
   Travel already retained 70 A. Return geometry now accounts for the whole bumper footprint before
   turning/braking, with 3.0 m/s bump and up to 3.2 m/s collection requests (2.6 m/s through the first
-  0.5 m of a shallow strip). Returns explicitly tuck and
+  0.5 m of each strip). Returns explicitly tuck and
   verify retraction before crossing. The second pass uses a shorter bump route with a complete-cycle
   reserve; the final-point speed cap no longer slows the preceding ramp segment.
 - Explicit autonomous OUT collection starts without another INTAKE marker, while STOW/idle/cleanup

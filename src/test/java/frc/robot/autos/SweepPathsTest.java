@@ -457,6 +457,23 @@ class SweepPathsTest {
     }
 
     @Test
+    void theFullDeepStripStaysForwardOfItsFirstAlignmentGate() {
+        for (boolean right : new boolean[] {false, true}) {
+            List<PathPoint> points = AutoRoutines.trenchBumpPaths(right, true).get(0);
+            PathPoint gate = points.get(2);
+            PathPoint before = points.get(1);
+            double dx = gate.x() - before.x();
+            double dy = gate.y() - before.y();
+            double length = Math.hypot(dx, dy);
+            for (int i = 3; i < points.size(); i++) {
+                PathPoint point = points.get(i);
+                double beyond = ((point.x() - gate.x()) * dx + (point.y() - gate.y()) * dy) / length;
+                assertTrue(beyond > .15, "the full 2 m deep strip must not rearm its first entry gate: " + beyond);
+            }
+        }
+    }
+
+    @Test
     void theSecondFuelStripNeverReturnsBehindItsAlignmentGate() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
@@ -494,8 +511,11 @@ class SweepPathsTest {
                 shallow.get(0).get(4).y() - shallow.get(0).get(3).y()), 1e-9);
         assertEquals(2.2, shallow.get(3).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.6, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
-        assertEquals(3.8, deep.get(0).get(2).maxSpeedMps(), 1e-9);
-        assertEquals(3.2, deep.get(0).get(3).maxSpeedMps(), 1e-9);
+        assertEquals(2.6, deep.get(0).get(2).maxSpeedMps(), 1e-9);
+        assertEquals(2.6, deep.get(0).get(3).maxSpeedMps(), 1e-9);
+        assertEquals(2.6, deep.get(0).get(4).maxSpeedMps(), 1e-9);
+        assertEquals(.50, Math.hypot(deep.get(0).get(4).x() - deep.get(0).get(3).x(),
+                deep.get(0).get(4).y() - deep.get(0).get(3).y()), 1e-9);
         for (List<List<PathPoint>> paths : List.of(shallow, deep)) {
             for (int out : new int[] {0, 3}) {
                 List<PathPoint> points = paths.get(out);
