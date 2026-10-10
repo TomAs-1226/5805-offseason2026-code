@@ -20,17 +20,20 @@ class IntakeVoltageTest {
   private static Intake intake;
   private static double now;
   private static boolean enabled;
+  private static Intake.MotorLoad load;
 
   @BeforeAll
   static void setUp() {
     assertTrue(HAL.initialize());
-    intake = new Intake(() -> now, () -> enabled);
+    load = new Intake.MotorLoad(70, 12, true);
+    intake = new Intake(() -> now, () -> enabled, () -> load);
   }
 
   @BeforeEach
   void resetCollection() {
     now = 0;
     enabled = true;
+    load = new Intake.MotorLoad(70, 12, true);
     intake.idle();
     NetworkTableInstance.getDefault().getEntry(Intake.COLLECTION_VOLTS_KEY).setDouble(8);
   }
@@ -46,6 +49,101 @@ class IntakeVoltageTest {
       intake.intake();
     }
     assertEquals(9, requestedVolts(), 1e-9);
+  }
+
+  private void requestConfirmedJam() {
+    intake.idle();
+    load = new Intake.MotorLoad(70, 12, true);
+    for (int i = 0; i <= 15; i++) {
+      now = i * .02;
+      intake.intake();
+    }
+    load = new Intake.MotorLoad(0, 70, true);
+    for (int i = 16; i <= 27; i++) {
+      now = i * .02;
+      intake.intake();
+    }
+    assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
+  }
+
+  @Test
+  void automaticClearingUsesRealNeutralAndReverseRequestsAndNeverPowersDamagedLeft() {
+    requestConfirmedJam();
+    now = .67;
+    intake.intake();
+    assertEquals(-4, requestedVolts(), 1e-9);
+    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    now = .88;
+    intake.intake();
+    assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
+    now = .98;
+    intake.intake();
+    assertEquals(8, requestedVolts(), 1e-9, "clearing restarts forward at baseline, not the boost");
+    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    assertEquals(75, intake.getMechanism().getMotor().getStatorCurrentLimit());
+  }
+
+  @Test
+  void anEnabledPausedManagerCannotLeaveTheClearingPulseRunning() {
+    requestConfirmedJam();
+    now = .67;
+    intake.intake();
+    assertEquals(-4, requestedVolts(), 1e-9);
+    now = .80;
+    intake.periodic(); // No manager update: the independent robot loop still ticks Intake.
+    assertEquals(-4, requestedVolts(), 1e-9);
+    now = .88;
+    intake.periodic();
+    assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
+    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    intake.intake();
+    assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
+    now = .98;
+    intake.intake();
+    assertEquals(8, requestedVolts(), 1e-9);
+  }
+
+  @Test
+  void disabledOrStaleObservationsCannotRetainAReverseRequest() {
+    requestConfirmedJam();
+    now = .67;
+    intake.intake();
+    assertEquals(-4, requestedVolts(), 1e-9);
+    load = new Intake.MotorLoad(0, 70, false);
+    now = .69;
+    intake.intake();
+    assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
+    requestConfirmedJam();
+    now = .67;
+    intake.intake();
+    enabled = false;
+    intake.periodic(); // Managers may be paused, so no idle() call can be assumed.
+    assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
+    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    enabled = true;
+    now = .69;
+    intake.intake();
+    assertEquals(8, requestedVolts(), 1e-9);
+  }
+
+  @Test
+  void activeShotCollectionCancelsRecoveryAndRetainsForwardVoltage() {
+    requestConfirmedJam();
+    now = .67;
+    intake.intake();
+    assertEquals(-4, requestedVolts(), 1e-9);
+    now = .69;
+    intake.intakeWithoutJamRecovery();
+    assertEquals(8, requestedVolts(), 1e-9);
+    for (int i = 35; i <= 70; i++) {
+      now = i * .02;
+      intake.intakeWithoutJamRecovery();
+      assertEquals(8, requestedVolts(), 1e-9, "a loaded stalled motor cannot reverse while feeding");
+    }
+    intake.shoot();
+    assertEquals(3.25, requestedVolts(), 1e-9);
+    intake.retractAssist();
+    assertEquals(2.75, requestedVolts(), 1e-9);
   }
 
   @Test
@@ -92,6 +190,7 @@ class IntakeVoltageTest {
     intake.intake();
     assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
     enabled = true;
+    load = new Intake.MotorLoad(70, 12, true);
     now += .02;
     intake.intake();
     assertEquals(8, requestedVolts(), 1e-9, "disabled time cannot prime collection boost");

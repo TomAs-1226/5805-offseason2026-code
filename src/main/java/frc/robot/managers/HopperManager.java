@@ -340,7 +340,7 @@ public class HopperManager {
       }
       case INTAKING -> {
         commandDeploy(DeployPose.INTAKE);
-        intake.intake();
+        runCollectionRollers();
         smartIntakeBallFill();
       }
       case EJECTING -> {
@@ -375,7 +375,7 @@ public class HopperManager {
       }
       case SCORE_AND_INTAKE -> {
         commandDeploy(DeployPose.INTAKE);
-        intake.intake();
+        intake.intakeWithoutJamRecovery();
         conveyor.shoot();
         feeder.shoot();
       }
@@ -390,11 +390,17 @@ public class HopperManager {
       }
       case FEED_AND_INTAKE -> {
         commandDeploy(DeployPose.INTAKE);
-        intake.intake();
+        intake.intakeWithoutJamRecovery();
         conveyor.shoot();
         feeder.shoot();
       }
     }
+  }
+
+  /** Automatic roller recovery is collection-only and never borrows a carriage homing phase. */
+  private void runCollectionRollers() {
+    if (deploy.hasHomed()) intake.intake();
+    else intake.intakeWithoutJamRecovery();
   }
 
   private void whileInState(HopperManagerState currentState) {
@@ -407,10 +413,10 @@ public class HopperManager {
     }
 
     switch (currentState) {
-      case INTAKING, SCORE_AND_INTAKE, FEED_AND_INTAKE -> {
-        // Collection voltage follows continuous enabled collection time; re-assert every loop.
-        // The ordinary SCORE/FEED agitation and inward-sweep commands remain separate.
-        intake.intake();
+      case INTAKING -> runCollectionRollers();
+      case SCORE_AND_INTAKE, FEED_AND_INTAKE -> {
+        // Feeding retains its forward collection assist; automatic clearing must not reverse it.
+        intake.intakeWithoutJamRecovery();
       }
       case PREPARE_SCORE -> {
         if (prepareCompactionAllowed && !scoreSweepFeedingStarted) {

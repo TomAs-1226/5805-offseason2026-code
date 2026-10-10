@@ -8,6 +8,7 @@ import org.wpilib.driverstation.RobotState;
 import org.wpilib.system.Timer;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
 import frc.robot.Constants;
 import org.wpilib.networktables.NetworkTableEntry;
 import org.wpilib.networktables.NetworkTableInstance;
@@ -16,9 +17,9 @@ import org.wpilib.networktables.NetworkTableInstance;
  * Intake roller subsystem: two counter-rotating rollers that pull fuel into the hopper.
  *
  * <p>Ported from team581's {@code frc.robot.intake.Intake} (IntakeState / IntakeConfig). A "dumb"
- * open-loop roller — it holds no logic and never self-transitions. {@code HopperManager} drives
- * every state by calling the plain {@code void} methods below each loop; direction and neutral
- * behavior come from the motor configuration, not from these methods.
+ * open-loop roller. {@code HopperManager} requests its mode every loop; collection alone may run
+ * a bounded stop/reverse/retry sequence for a fresh measured motor stall. Direction and neutral
+ * behavior come from the established motor configuration.
  *
  * <p>With the damaged left drive isolated, only CAN 31 receives powered commands. Its standalone
  * Clockwise_Positive output preserves its previous opposed-follower direction. Repaired mode uses
@@ -55,7 +56,10 @@ public class Intake {
   private final NeutralOut isolatedNeutral = new NeutralOut();
   private final DoubleSupplier timestamp;
   private final BooleanSupplier enabled;
+  private final Supplier<MotorLoad> motorLoad;
   private final CollectionBoost collectionBoost = new CollectionBoost();
+  private final IntakeJamRecovery jamRecovery = new IntakeJamRecovery();
+  private static final double JAM_SIGNAL_MAX_AGE_SECONDS = .10;
   private final NetworkTableEntry collectionVolts =
       NetworkTableInstance.getDefault().getEntry(COLLECTION_VOLTS_KEY);
 
@@ -65,8 +69,16 @@ public class Intake {
   }
 
   Intake(DoubleSupplier timestamp, BooleanSupplier enabled) {
+    this(timestamp, enabled, null);
+  }
+
+  /** Deterministic motor observations for native-output tests; production reads cached signals. */
+  record MotorLoad(double velocityRps, double statorAmps, boolean fresh) {}
+
+  Intake(DoubleSupplier timestamp, BooleanSupplier enabled, Supplier<MotorLoad> motorLoad) {
     this.timestamp = timestamp;
     this.enabled = enabled;
+    this.motorLoad = motorLoad;
     collectionVolts.setDefaultDouble(DEFAULT_COLLECTION_VOLTS);
     var config = RollerMechanism.Config.builder()
                 .name("Intake")
@@ -91,6 +103,15 @@ public class Intake {
   /** Reassert left isolation every robot loop, including disabled and parked states. */
   public void periodic() {
     if (isolatedLeft != null) isolatedLeft.setControl(isolatedNeutral);
+    if (!enabled.getAsBoolean()) {
+      collectionBoost.reset();
+      jamRecovery.reset();
+      mechanism.getMotor().stop();
+    } else if (jamRecovery.reverseExpired(timestamp.getAsDouble())) {
+      // Managers may be paused while this safety periodic still runs. Never retain -4 V past
+      // its deadline; the next collection request owns the normal settle transition.
+      mechanism.getMotor().stop();
+    }
   }
 
   /** Package-visible for the actual native isolation-request regression. */
@@ -98,12 +119,49 @@ public class Intake {
 
   /** Runs collection at the live bounded voltage; shooting and retract assist use separate values. */
   public void intake() {
+    collect(true);
+  }
+
+  /** Combined shooting/feeding collection never automatically reverses into an active shot. */
+  public void intakeWithoutJamRecovery() {
+    jamRecovery.reset();
+    collect(false);
+  }
+
+  private void collect(boolean recoverStalls) {
     double requested = collectionVolts.getDouble(DEFAULT_COLLECTION_VOLTS);
     boolean isEnabled = enabled.getAsBoolean();
-    double volts = collectionBoost.voltage(timestamp.getAsDouble(), isEnabled, requested);
-    if (isEnabled) mechanism.getMotor().setVoltage(volts);
+    double now = timestamp.getAsDouble();
+    if (jamRecovery.phase() != IntakeJamRecovery.Phase.COLLECTING) collectionBoost.reset();
+    double volts = collectionBoost.voltage(now, isEnabled, requested);
+    if (recoverStalls) {
+      MotorLoad load = motorLoad == null ? cachedMotorLoad() : motorLoad.get();
+      volts = jamRecovery.voltage(now, isEnabled, volts,
+          load == null ? Double.NaN : load.velocityRps(),
+          load == null ? Double.NaN : load.statorAmps(), load != null && load.fresh());
+      if (jamRecovery.phase() != IntakeJamRecovery.Phase.COLLECTING) collectionBoost.reset();
+    } else if (!Double.isFinite(now)) {
+      collectionBoost.reset();
+      volts = 0.0;
+    }
+    if (isEnabled && volts != 0.0) mechanism.getMotor().setVoltage(volts);
     else mechanism.getMotor().stop();
     publishOutput(volts);
+  }
+
+  private static boolean freshJamSignalAge(double age) {
+    return Double.isFinite(age) && age >= 0.0 && age <= JAM_SIGNAL_MAX_AGE_SECONDS;
+  }
+
+  private MotorLoad cachedMotorLoad() {
+    var motor = mechanism.getMotor().getTalonFX();
+    // Read cached Phoenix signals only. The ordinary motor periodic owns signal updates.
+    var velocity = motor.getVelocity(false);
+    var stator = motor.getStatorCurrent(false);
+    boolean fresh = velocity.getStatus().isOK() && stator.getStatus().isOK()
+        && freshJamSignalAge(velocity.getTimestamp().getLatency())
+        && freshJamSignalAge(stator.getTimestamp().getLatency());
+    return new MotorLoad(velocity.getValueAsDouble(), stator.getValueAsDouble(), fresh);
   }
 
   /**
@@ -111,6 +169,7 @@ public class Intake {
    * bumper as it comes back jams it part-way (the drive team, 2026-10-07).
    */
   public void retractAssist() {
+    jamRecovery.reset();
     collectionBoost.reset();
     mechanism.getMotor().setVoltage(RETRACT_VOLTAGE);
     publishOutput(RETRACT_VOLTAGE);
@@ -118,6 +177,7 @@ public class Intake {
 
   /** Reverses the intake at -6 V to spit fuel out. */
   public void eject() {
+    jamRecovery.reset();
     collectionBoost.reset();
     mechanism.getMotor().setVoltage(EJECT_VOLTAGE);
     publishOutput(EJECT_VOLTAGE);
@@ -125,6 +185,7 @@ public class Intake {
 
   /** Runs a low-speed 3.25 V agitate to keep fuel moving while shooting. */
   public void shoot() {
+    jamRecovery.reset();
     collectionBoost.reset();
     mechanism.getMotor().setVoltage(SHOOT_VOLTAGE);
     publishOutput(SHOOT_VOLTAGE);
@@ -132,6 +193,7 @@ public class Intake {
 
   /** Commands neutral output (coast) — 581 IntakeState.IDLE emits NeutralOut, not a 0 V hold. */
   public void idle() {
+    jamRecovery.reset();
     collectionBoost.reset();
     mechanism.getMotor().stop();
     publishOutput(0.0);
@@ -144,7 +206,9 @@ public class Intake {
     CatalystLog.log("Numbers/Intake/PrimaryCanId",
         RIGHT_ONLY ? Constants.Mechanisms.INTAKE_RIGHT : Constants.Mechanisms.INTAKE_LEFT);
     CatalystLog.log("Numbers/Intake/CollectionBoostActive", collectionBoost.active());
-    CatalystLog.log("Numbers/Intake/CommandedVolts", volts);
+    CatalystLog.log("Numbers/Intake/CommandedVolts", enabled.getAsBoolean() ? volts : 0.0);
+    CatalystLog.log("Numbers/Intake/JamRecoveryPhase", jamRecovery.phase().name());
+    CatalystLog.log("Numbers/Intake/JamRecoveryAttempts", jamRecovery.attempts());
   }
 
   /** Continuous collection needs repeated commands; interruptions never borrow a previous timer. */

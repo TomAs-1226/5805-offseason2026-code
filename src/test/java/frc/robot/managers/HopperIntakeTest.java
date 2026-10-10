@@ -29,6 +29,8 @@ class HopperIntakeTest {
 
   private static class RecordingDeploy extends Deploy {
     boolean stowed;
+    boolean homed = true;
+    @Override public boolean hasHomed() { return homed; }
     double lastLengthInches;
     @Override public boolean isFullyStowed() { return stowed; }
     @Override public void setLengthInches(double inches) { lastLengthInches = inches; }
@@ -39,6 +41,7 @@ class HopperIntakeTest {
     String request;
     int collectionCalls;
     @Override public void intake() { request = "intake"; collectionCalls++; }
+    @Override public void intakeWithoutJamRecovery() { request = "intake-forward"; collectionCalls++; }
     @Override public void idle() { request = "idle"; }
     @Override public void eject() { request = "eject"; }
     @Override public void shoot() { request = "shoot"; }
@@ -77,6 +80,7 @@ class HopperIntakeTest {
     full = false;
     occupied = true;
     deploy.stowed = false;
+    deploy.homed = true;
     hopper.setDriverWantsIntake(false);
     hopper.setDriverWantsEject(false);
     hopper.setWantsSafeStow(false);
@@ -99,6 +103,27 @@ class HopperIntakeTest {
   @AfterEach
   void restoreDriverStation() throws InterruptedException {
     mode(RobotMode.TELEOPERATED, false);
+  }
+
+  @Test
+  void collectionRecoveryIsExcludedDuringHomingAndCombinedScoreOrFeed() {
+    hopper.setDriverWantsIntake(true);
+    deploy.homed = false;
+    hopper.periodic();
+    assertEquals("intake-forward", intake.request, "homing cannot start an automatic reverse");
+    deploy.homed = true;
+    hopper.periodic();
+    assertEquals("intake", intake.request, "normal collection can recover stalls after homing");
+    hopper.scoreRequest();
+    assertEquals(HopperManagerState.SCORE_AND_INTAKE, hopper.getState());
+    assertEquals("intake-forward", intake.request);
+    hopper.periodic();
+    assertEquals("intake-forward", intake.request, "active scoring must retain forward collection assist");
+    hopper.feedRequest();
+    assertEquals(HopperManagerState.FEED_AND_INTAKE, hopper.getState());
+    assertEquals("intake-forward", intake.request);
+    hopper.periodic();
+    assertEquals("intake-forward", intake.request, "active shuttling cannot be automatically reversed");
   }
 
   @Test

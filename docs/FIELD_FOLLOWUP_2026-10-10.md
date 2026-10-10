@@ -1,5 +1,29 @@
 # October 10 field follow-up
 
+## Automatic collection-stall recovery
+
+Collection on the usable right CAN31 now watches cached, status-valid motor velocity and stator
+current, each no older than100ms. After250ms of startup grace, speed at or below5 motorRPS and
+at least45A continuously for200ms initiates a bounded clearing cycle: neutral120ms, reverse at
+-4V for200ms, neutral80ms, then forward collection at its existing baseline with a fresh startup
+window. Three recovery attempts are permitted per continuous collection request. A further
+confirmed stall holds only the intake roller neutral until release/idle/eject or another request
+mode change or disable; feedback/request-timing interruptions do not erase the three-attempt
+budget. This never blocks startup, autonomous loading or Driver Station enable.
+
+Collection boost restarts after recovery. Auto collection and ordinary held intake use recovery;
+combined scoring/shuttling collection, ordinary shot agitation, retract assistance and carriage
+homing do not initiate an automatic reverse. Disabled loops neutral both intake motors and reset
+recovery even if the managers are paused. Invalid or stale feedback cannot initiate a recovery;
+loss during clearing cancels it to neutral and retains the retry budget; a request gap or clock
+discontinuity also preserves the budget and inserts neutral settling. A separate periodic deadline
+stops an expired reverse pulse even while the managers are paused. Damaged CAN50 stays neutral, and current limits,
+carriage travel/zeros, shot tuning and autonomous routes are unchanged.
+
+This detects a loaded motor stall, not a pulley slipping while the motor still turns. Thresholds
+and clearing effectiveness require a loaded hardware check. The robot was unavailable during
+this implementation; report build/test/push separately from deployment.
+
 ## Bump transit and two-pass timing correction
 
 The sweep autos retain their authored 3.0 m/s braking plan and clear 2.10 m shot endpoint.
