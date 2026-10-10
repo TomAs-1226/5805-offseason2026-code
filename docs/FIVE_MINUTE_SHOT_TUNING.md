@@ -11,6 +11,11 @@ or StartFieldKit.cmd > **15**. This requires the robot LAN, no Internet or AI.
 The simple menu is **1 Set RPM**, **2 Test three balls**, **3 Table mode**,
 **4 Save successful close/far RPM**, **5 Restore original baseline**, **0 Exit**.
 You can also type a target such as `1400` directly. Menu2 asks for tape distance in inches.
+After menu4 or5, stay disabled until **SAVED TO ROBOT** appears. The tool checks the robot's
+save status; confirmed corrections apply in auto and SOTF and survive reboot. Menu4 saves close/far
+endpoints; it also records measured distance/RPM in `recordings/shot-tuning/saved-points.jsonl`
+for a later code-table update. Other measured distances stay in the volley files. Stationary tuning
+does not measure the moving-shot time of flight.
 Connect DS in disabled Teleop first; if DS is absent the tool waits without changing anything.
 The command examples below remain available as shortcuts.
 

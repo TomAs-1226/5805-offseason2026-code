@@ -61,6 +61,23 @@ def validate_baseline(values):
             raise ValueError('Invalid baseline setting '+key)
 
 
+def wait_saved(read, guard, expected, timeout=4., now=time.monotonic, sleep=time.sleep):
+    """Allow the robot's disabled-only writer to observe, debounce and finish its atomic save."""
+    began = now()
+    status = '/Catalyst/Numbers/Tuning/'
+    while now()-began < timeout:
+        guard()
+        error = read(status+'Error')
+        if isinstance(error, str) and error:
+            raise ValueError('Robot tuning save failed: '+error)
+        if (now()-began >= .8 and read(status+'SavePending') is False
+                and read(status+'SavedFile') is True and error == ''
+                and all(read(key) == value for key, value in expected.items())):
+            return True
+        sleep(.05)
+    raise ValueError('Save not confirmed. Keep disabled and connected; do not reboot until SavePending=false and Error is empty.')
+
+
 def main():
     import ntcore
     ap = argparse.ArgumentParser(description=__doc__)
@@ -100,6 +117,7 @@ def main():
         last_reason = None
         while True:
             try:
+                point = None
                 guard()
                 break
             except ValueError as exc:
@@ -176,6 +194,11 @@ def main():
                     if not isinstance(global_trim, (int, float)) or not .7 <= global_trim <= 1.4:
                         raise ValueError('Invalid global trim.')
                     command = [endpoint, str(manual/(table*global_trim))]
+                    point = {'time': time.time(), 'tape_m': measured, 'alliance': alliance,
+                             'manual_rpm': manual, 'endpoint': endpoint, 'trim': float(command[1]),
+                             'global_trim': global_trim, 'hood_offset_deg': read(SHOT+'HoodOffsetDeg'),
+                             'robot_table_range_m': read('/Catalyst/RobotManager/ScoringDistanceMeters'),
+                             'robot_commit': read('/Catalyst/Numbers/Build/Commit')}
                     print(f'Saving {endpoint} trim {float(command[1]):.4f} from {manual:.0f}RPM. Other endpoint unchanged.')
                 elif command == ['5']:
                     command = ['restore']
@@ -189,7 +212,8 @@ def main():
                     if command[0] == 'restore':
                         for key, value in baseline.items():
                             write(key, value)
-                        print('Original baseline restored. Wait for Numbers/Tuning/SavePending=false and Error empty.')
+                        wait_saved(read, guard, baseline)
+                        print('SAVED TO ROBOT: original baseline restored; manual RPM off. Reboot-safe.')
                     if command[0] == 'q':
                         return 0
                 elif command[0] == 'd':
@@ -207,10 +231,19 @@ def main():
                     trim = float(command[1])
                     if not math.isfinite(trim) or not .7 <= trim <= 1.4:
                         raise ValueError('Trim must be .7..1.4; adjust by .02 initially.')
-                    write(SHOT+command[0].title()+'RpmTrim', trim)
+                    key = SHOT+command[0].title()+'RpmTrim'
+                    write(key, trim)
                     write(MANUAL, 0.)
                     override_changed = False
-                    print('Table mode restored with new trim; settings save while disabled.')
+                    wait_saved(read, guard, {key: trim})
+                    if point is not None:
+                        point['robot_save_confirmed'] = True
+                        point = {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in point.items()}
+                        folder = ROOT/'recordings/shot-tuning'
+                        folder.mkdir(parents=True, exist_ok=True)
+                        with (folder/'saved-points.jsonl').open('a', encoding='utf-8') as file:
+                            file.write(json.dumps(point, allow_nan=False)+'\n')
+                    print('SAVED TO ROBOT: table mode active for AUTO + SOTF; manual RPM off. Reboot-safe.')
                 elif command == ['v']:
                     folder = ROOT/'recordings/shot-tuning'
                     folder.mkdir(parents=True, exist_ok=True)

@@ -1,9 +1,24 @@
 import math
 import unittest
-from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, TRIMS
+from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, wait_saved, TRIMS
 
 
 class ShotPracticeTest(unittest.TestCase):
+    def test_save_confirmation_waits_for_writer_and_refuses_pending_or_failed_save(self):
+        status = '/Catalyst/Numbers/Tuning/'
+        trim = '/Catalyst/Numbers/Shooter/NearRpmTrim'
+        values = {trim: .98, status+'SavePending': False, status+'SavedFile': True, status+'Error': ''}
+        clock = [0.]
+        def sleep(seconds):
+            clock[0] += seconds
+        self.assertTrue(wait_saved(values.get, lambda: None, {trim: .98}, now=lambda: clock[0], sleep=sleep))
+        self.assertGreaterEqual(clock[0], .8)
+        for changes in ({status+'SavePending': True}, {trim: 1.}, {status+'SavedFile': None}, {status+'Error': 'disk full'}):
+            clock[0] = 0.
+            read = {**values, **changes}.get
+            with self.assertRaises(ValueError):
+                wait_saved(read, lambda: None, {trim: .98}, timeout=1., now=lambda: clock[0], sleep=sleep)
+
     def test_ranges_are_robot_center_and_correct_alliance_not_camera_to_tag(self):
         pose = [4.6255-1.42, 4.0346, 0, 0, 0, 0, 0, 1, 0, 0, 0]
         self.assertAlmostEqual(1.42, hub_range(pose, 'blue'))
