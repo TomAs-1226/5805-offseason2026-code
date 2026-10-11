@@ -13,6 +13,67 @@ import org.wpilib.networktables.NetworkTableInstance;
 class NumbersTuningTest {
   @TempDir Path directory;
 
+  @Test void oldCollectionVoltageMigratesExactlyOnceAndPreservesEveryOtherSavedSetting() throws Exception {
+    for (String revision : new String[] {"1", "2"}) {
+      for (double oldVolts : new double[] {8.0, 10.0, 30.0, -2.0}) {
+        Path file = directory.resolve("rollers-" + revision + "-" + oldVolts + ".properties");
+        Properties original = new Properties();
+        original.setProperty("TUNING_REVISION", revision);
+        for (var setting : NumbersTuning.SETTINGS) {
+          original.setProperty(setting.key(), Double.toString(setting.fallback()));
+        }
+        original.setProperty(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY, Double.toString(oldVolts));
+        original.setProperty(ShooterConfig.RPM_TRIM_KEY, "1.07");
+        original.setProperty(ShooterConfig.HOOD_OFFSET_KEY, "0.4");
+        original.setProperty(ShooterConfig.tunedDistanceKey(0), "1.9558");
+        original.setProperty(ShooterConfig.tunedRpmKey(0), "1450");
+        original.setProperty(ShooterGainTuning.KP_KEY, "2.1");
+        original.setProperty(NumbersTunables.SWEEP_SECONDS, "1.8");
+        try (var output = Files.newOutputStream(file)) { original.store(output, "old actual volts"); }
+        String before = Files.readString(file);
+        double expectedVolts = Math.clamp(oldVolts, 4.0, 10.0) * .9;
+        try (var nt = NetworkTableInstance.create()) {
+          NumbersTuning tuning = new NumbersTuning(nt, file);
+          assertEquals(expectedVolts, nt.getEntry(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY).getDouble(0), 1e-9);
+          for (var setting : NumbersTuning.SETTINGS) {
+            if (setting.key().equals(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY)) continue;
+            double expected = Double.parseDouble(original.getProperty(setting.key()));
+            if (revision.equals("1") && setting.key().equals(NumbersTunables.SWEEP_SECONDS)) expected = 1.2;
+            assertEquals(expected, nt.getEntry(setting.key()).getDouble(-1), 1e-9, setting.key());
+          }
+          assertTrue(tuning.pending());
+          tuning.periodic(false, 1);
+          assertEquals(before, Files.readString(file), "migration must never write while enabled");
+          tuning.periodic(true, 1.1);
+          assertFalse(tuning.pending());
+        }
+        Properties saved = new Properties();
+        try (var input = Files.newInputStream(file)) { saved.load(input); }
+        assertEquals("3", saved.getProperty("TUNING_REVISION"));
+        try (var nt = NetworkTableInstance.create()) {
+          NumbersTuning reloaded = new NumbersTuning(nt, file);
+          assertEquals(expectedVolts, nt.getEntry(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY).getDouble(0), 1e-9,
+              "revision 3 must not reduce a saved actual voltage again");
+          assertFalse(reloaded.pending());
+        }
+      }
+    }
+  }
+
+  @Test void collectionDefaultsAndLiveBoundsAreActualReducedVolts() {
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, null);
+      var volts = nt.getEntry(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY);
+      assertEquals(7.2, volts.getDouble(0));
+      volts.setDouble(10);
+      tuning.periodic(false, 0);
+      assertEquals(9, volts.getDouble(0));
+      volts.setDouble(-2);
+      tuning.periodic(false, .02);
+      assertEquals(3.6, volts.getDouble(0));
+    }
+  }
+
   @Test void changingTheDurationBackBeforeMigrationSavesStillUpgradesTheSchema() throws Exception {
     Path file = directory.resolve("edited-migration.properties");
     Files.writeString(file, "TUNING_REVISION=1\n" + NumbersTunables.SWEEP_SECONDS + "=1.8\n");
@@ -48,7 +109,7 @@ class NumbersTuningTest {
       assertFalse(tuning.pending());
       Properties disk = new Properties();
       try (var input = Files.newInputStream(file)) { disk.load(input); }
-      assertEquals("2", disk.getProperty("TUNING_REVISION"));
+      assertEquals("3", disk.getProperty("TUNING_REVISION"));
       assertEquals("1.2", disk.getProperty(NumbersTunables.SWEEP_SECONDS));
       nt.getEntry(NumbersTunables.SWEEP_SECONDS).setDouble(1.8);
       tuning.periodic(true, 3);

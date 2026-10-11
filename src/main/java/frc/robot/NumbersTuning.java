@@ -41,7 +41,9 @@ final class NumbersTuning {
       new Number(NumbersTunables.AIM_KP, NumbersTunables.AIM_KP_DEFAULT, 0.0, 15.0),
       new Number(NumbersTunables.AIM_MAX_RATE, NumbersTunables.AIM_MAX_RATE_DEFAULT, 0.5, 10.0),
       new Number(NumbersTunables.AIM_EXIT_BEHIND, 0.286, 0.0, 0.5),
-      new Number(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY, 8.0, 4.0, 10.0),
+      new Number(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY,
+          frc.robot.intake.Intake.DEFAULT_COLLECTION_VOLTS,
+          frc.robot.intake.Intake.MIN_COLLECTION_VOLTS, frc.robot.intake.Intake.MAX_COLLECTION_VOLTS),
       new Number(ShooterGainTuning.KP_KEY, ShooterConfig.KP, 0.0, 14.0),
       new Number(ShooterGainTuning.KS_KEY, ShooterConfig.KS, 0.0, 40.0),
       new Number(ShooterGainTuning.KV_KEY, ShooterConfig.KV, 0.0, 1.0),
@@ -79,7 +81,7 @@ final class NumbersTuning {
     if (file != null && Files.exists(file)) {
       try (var input = Files.newInputStream(file)) {
         loaded.load(input);
-        if (!List.of("1", "2").contains(loaded.getProperty(REVISION, "")))
+        if (!List.of("1", "2", "3").contains(loaded.getProperty(REVISION, "")))
           throw new IOException("unsupported tuning revision");
         hasSavedFile = true;
       } catch (IOException | RuntimeException e) {
@@ -87,7 +89,8 @@ final class NumbersTuning {
         error = "Load failed: " + e.getMessage();
       }
     }
-    boolean migratedSweep = false;
+    boolean oldCollectionRevision = List.of("1", "2").contains(loaded.getProperty(REVISION, ""));
+    boolean migrated = oldCollectionRevision;
     for (Number setting : SETTINGS) {
       double value = setting.fallback();
       String text = loaded.getProperty(setting.key());
@@ -96,12 +99,17 @@ final class NumbersTuning {
           double raw = Double.parseDouble(text);
           if (!Double.isFinite(raw)) throw new IllegalArgumentException("non-finite value");
           value = setting.safe(raw);
+          // Revision 3 stores actual volts. Clamp against the OLD bounds before reducing once,
+          // so saved 10 V becomes 9 V rather than being prematurely clamped and scaled twice.
+          if (oldCollectionRevision && setting.key().equals(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY)) {
+            value = setting.safe(Math.clamp(raw, 4.0, 10.0) * .9);
+          }
           // Upgrade the old default once, retaining custom durations and all shot calibration.
           // Revision 2 lets a later deliberate 1.8 s choice survive a reboot.
           if ("1".equals(loaded.getProperty(REVISION))
               && setting.key().equals(NumbersTunables.SWEEP_SECONDS) && raw == 1.8) {
             value = HopperManager.DEFAULT_SCORE_SWEEP_SECONDS;
-            migratedSweep = true;
+            migrated = true;
           }
         } catch (RuntimeException e) {
           error = "Invalid saved value: " + setting.key();
@@ -112,7 +120,7 @@ final class NumbersTuning {
     }
     saved = read();
     observed = saved;
-    migrationPending = migratedSweep;
+    migrationPending = migrated;
     pending = migrationPending;
   }
 
@@ -140,7 +148,7 @@ final class NumbersTuning {
     lastAttempt = now;
     try {
       Properties values = new Properties();
-      values.setProperty(REVISION, "2");
+      values.setProperty(REVISION, "3");
       current.forEach((key, value) -> values.setProperty(key, Double.toString(value)));
       Path parent = file.toAbsolutePath().getParent();
       Files.createDirectories(parent);

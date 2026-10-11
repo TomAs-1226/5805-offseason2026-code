@@ -39,4 +39,7 @@ slips while the motor continues spinning will not qualify as a motor stall. Comb
 shuttling collection and shot agitation do not start an automatic reverse. Keep clear of powered
 rollers; do not create a jam by hand.
 
-Existing shot tuning, travel measurements, 12.35-inch full extension and 7-inch tuck are preserved.
+Existing shot tuning, travel measurements, 12.55-inch full extension and 7-inch tuck are preserved.
+
+Collection is now 7.2 V by default, boosted to 8.1 V after two seconds, with a 60 A stator limit.
+Old saved collection voltages migrate once to 90%; shot settings remain unchanged.

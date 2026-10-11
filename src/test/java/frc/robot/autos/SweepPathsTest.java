@@ -29,7 +29,7 @@ class SweepPathsTest {
     /** Over the bumpers (27 x 28.5 in frame, 3.5 in bumpers), and how far the intake reaches past the front. */
     private static final double LENGTH = 0.864;
     private static final double WIDTH = 0.902;
-    private static final double INTAKE_REACH = 0.17 + .50 * .0254;
+    private static final double INTAKE_REACH = 0.17 + .70 * .0254;
 
     /** How quickly the paper robot's speed can follow what it is asked for. */
     private static final double PLANT_ACCEL = 4.0;

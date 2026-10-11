@@ -114,6 +114,7 @@ class HopperIntakeTest {
     deploy.homed = true;
     hopper.periodic();
     assertEquals("intake", intake.request, "normal collection can recover stalls after homing");
+    assertEquals(12.55, deploy.lastLengthInches, 1e-9, "teleop OUT uses the shared wider collection goal");
     hopper.scoreRequest();
     assertEquals(HopperManagerState.SCORE_AND_INTAKE, hopper.getState());
     assertEquals("intake-forward", intake.request);
@@ -134,8 +135,8 @@ class HopperIntakeTest {
     hopper.periodic();
     assertEquals(HopperManagerState.INTAKING, hopper.getState());
     assertEquals("intake", intake.request);
-    assertEquals(12.35, deploy.lastLengthInches, 1e-9,
-        "automatic OUT uses the new half-inch-wider collection goal");
+    assertEquals(12.55, deploy.lastLengthInches, 1e-9,
+        "automatic OUT uses the same wider collection goal as teleop");
     assertEquals("idle", conveyor.request, "full protection still stops the floor");
     assertEquals("idle", feeder.request, "full protection still stops the feeder");
     int initialCalls = intake.collectionCalls;

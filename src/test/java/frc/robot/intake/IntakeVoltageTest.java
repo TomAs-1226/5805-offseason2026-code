@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.configs.MotorOutputConfigs;
+import com.ctre.phoenix6.configs.CurrentLimitsConfigs;
 import com.ctre.phoenix6.signals.InvertedValue;
 import frc.robot.Constants;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,7 +36,7 @@ class IntakeVoltageTest {
     enabled = true;
     load = new Intake.MotorLoad(70, 12, true);
     intake.idle();
-    NetworkTableInstance.getDefault().getEntry(Intake.COLLECTION_VOLTS_KEY).setDouble(8);
+    NetworkTableInstance.getDefault().getEntry(Intake.COLLECTION_VOLTS_KEY).setDouble(7.2);
   }
 
   private double requestedVolts() {
@@ -48,7 +49,7 @@ class IntakeVoltageTest {
       now += .02;
       intake.intake();
     }
-    assertEquals(9, requestedVolts(), 1e-9);
+    assertEquals(8.1, requestedVolts(), 1e-9);
   }
 
   private void requestConfirmedJam() {
@@ -78,9 +79,9 @@ class IntakeVoltageTest {
     assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
     now = .98;
     intake.intake();
-    assertEquals(8, requestedVolts(), 1e-9, "clearing restarts forward at baseline, not the boost");
+    assertEquals(7.2, requestedVolts(), 1e-9, "clearing restarts forward at baseline, not the boost");
     assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
-    assertEquals(75, intake.getMechanism().getMotor().getStatorCurrentLimit());
+    assertEquals(60, intake.getMechanism().getMotor().getStatorCurrentLimit());
   }
 
   @Test
@@ -100,7 +101,7 @@ class IntakeVoltageTest {
     assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
     now = .98;
     intake.intake();
-    assertEquals(8, requestedVolts(), 1e-9);
+    assertEquals(7.2, requestedVolts(), 1e-9);
   }
 
   @Test
@@ -123,7 +124,7 @@ class IntakeVoltageTest {
     enabled = true;
     now = .69;
     intake.intake();
-    assertEquals(8, requestedVolts(), 1e-9);
+    assertEquals(7.2, requestedVolts(), 1e-9);
   }
 
   @Test
@@ -134,11 +135,11 @@ class IntakeVoltageTest {
     assertEquals(-4, requestedVolts(), 1e-9);
     now = .69;
     intake.intakeWithoutJamRecovery();
-    assertEquals(8, requestedVolts(), 1e-9);
+    assertEquals(7.2, requestedVolts(), 1e-9);
     for (int i = 35; i <= 70; i++) {
       now = i * .02;
       intake.intakeWithoutJamRecovery();
-      assertEquals(8, requestedVolts(), 1e-9, "a loaded stalled motor cannot reverse while feeding");
+      assertEquals(7.2, requestedVolts(), 1e-9, "a loaded stalled motor cannot reverse while feeding");
     }
     intake.shoot();
     assertEquals(3.25, requestedVolts(), 1e-9);
@@ -160,11 +161,16 @@ class IntakeVoltageTest {
     assertTrue(motor.getTalonFX().getConfigurator().refresh(output).isOK());
     assertEquals(InvertedValue.Clockwise_Positive, output.Inverted,
         "positive collection retains CAN 31's former opposed physical direction");
+    var limits = new CurrentLimitsConfigs();
+    assertTrue(motor.getTalonFX().getConfigurator().refresh(limits).isOK());
+    assertTrue(limits.StatorCurrentLimitEnable);
+    assertEquals(60, limits.StatorCurrentLimit, 1e-9,
+        "the usable motor's native loaded torque limit must actually be reduced");
     motor.setSupplyCurrentLimit(50);
     assertEquals(50, motor.getSupplyCurrentLimit());
-    assertEquals(75, motor.getStatorCurrentLimit(), "one motor does not receive extra current");
+    assertEquals(60, motor.getStatorCurrentLimit(), "one motor does not receive extra current");
     intake.intake();
-    assertEquals(8, requestedVolts(), 1e-9);
+    assertEquals(7.2, requestedVolts(), 1e-9);
     assertInstanceOf(NeutralOut.class, isolated.getAppliedControl());
     intake.eject();
     assertEquals(-6, requestedVolts(), 1e-9);
@@ -182,7 +188,7 @@ class IntakeVoltageTest {
       interruption.run();
       now += .02;
       intake.intake();
-      assertEquals(8, requestedVolts(), 1e-9, "the next collection starts from its baseline");
+      assertEquals(7.2, requestedVolts(), 1e-9, "the next collection starts from its baseline");
     }
     sustainCollection();
     enabled = false;
@@ -193,16 +199,16 @@ class IntakeVoltageTest {
     load = new Intake.MotorLoad(70, 12, true);
     now += .02;
     intake.intake();
-    assertEquals(8, requestedVolts(), 1e-9, "disabled time cannot prime collection boost");
+    assertEquals(7.2, requestedVolts(), 1e-9, "disabled time cannot prime collection boost");
   }
 
   @Test
   void collectionReadsLiveVoltageWithFiniteBoundsAndSafeFallback() {
     var setting = NetworkTableInstance.getDefault().getEntry(Intake.COLLECTION_VOLTS_KEY);
-    assertEquals(8.0, setting.getDouble(-1.0));
+    assertEquals(7.2, setting.getDouble(-1.0));
     for (double[] sample : new double[][] {
-        {6.5, 6.5}, {9.0, 9.0}, {20.0, 10.0}, {-2.0, 4.0},
-        {Double.NaN, 8.0}, {Double.POSITIVE_INFINITY, 8.0}}) {
+        {6.5, 6.5}, {9.0, 9.0}, {20.0, 9.0}, {-2.0, 3.6},
+        {Double.NaN, 7.2}, {Double.POSITIVE_INFINITY, 7.2}}) {
       setting.setDouble(sample[0]);
       intake.intake();
       assertEquals(sample[1], requestedVolts(), 1e-9);
@@ -212,6 +218,6 @@ class IntakeVoltageTest {
     assertEquals(3.25, requestedVolts(), 1e-9);
     intake.retractAssist();
     assertEquals(2.75, requestedVolts(), 1e-9);
-    assertEquals(75.0, intake.getMechanism().getMotor().getStatorCurrentLimit(), 1e-9);
+    assertEquals(60.0, intake.getMechanism().getMotor().getStatorCurrentLimit(), 1e-9);
   }
 }

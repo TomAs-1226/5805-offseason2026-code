@@ -1,5 +1,24 @@
 # October 10 field follow-up
 
+## Additional extension and reduced collection load
+
+The shared fully deployed target increases another 0.20 inch, from 12.35 to 12.55 inches, in both
+teleop and autonomous OUT. The native forward soft limit retains 0.05-inch slack at 12.60 inches.
+The original 11.8-inch calibration reference, measured travel/zero/scaling and 7-inch tuck remain.
+The sweep footprint checks include the extra 0.20 inch of reach.
+
+Collection voltage decreases 10%: the default 8 V becomes 7.2 V and the two-second boosted 9 V
+becomes 8.1 V; the actual collection maximum is 9 V. The existing tuning knob reports actual volts.
+Tuning revision 3 scales saved revision-1/2 collection voltages once, so an old saved setting cannot
+undo this reduction after startup. Its disabled atomic save and every shot setting are preserved.
+Low-voltage shooting/retract assistance, ejection and the gentle -4 V recovery pulse stay unchanged.
+
+The roller stator limit decreases from 75 A to 60 A to reduce stall torque. Jam detection remains
+45 A with the bounded three-attempt recovery; damaged left CAN50 remains neutral. These changes
+reduce commanded load but do not establish the strength of a damaged pulley or eliminate mechanical
+binding. Check the repaired mechanism with a loaded intake before relying on it in a match.
+
+
 ## Teleop drive responsiveness
 
 Normal and aimed teleop now use native closed-loop wheel velocity by default, with the existing

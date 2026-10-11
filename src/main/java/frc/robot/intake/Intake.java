@@ -31,23 +31,23 @@ public class Intake {
   /** Left CAN 50 is mechanically damaged; command only neutral until repaired. */
   public static final boolean RIGHT_ONLY = true;
 
-  /** Collection only: 6.5 V was reported weak in groups; this starting value still needs loaded testing. */
+  /** Actual collection volts, reduced 10% after loaded roller/pulley damage; still needs loaded testing. */
   public static final String COLLECTION_VOLTS_KEY = "/Catalyst/Numbers/Intake/CollectionVolts";
-  public static final double DEFAULT_COLLECTION_VOLTS = 8.0;
-  public static final double MIN_COLLECTION_VOLTS = 4.0;
-  public static final double MAX_COLLECTION_VOLTS = 10.0;
+  public static final double DEFAULT_COLLECTION_VOLTS = 7.2;
+  public static final double MIN_COLLECTION_VOLTS = 3.6;
+  public static final double MAX_COLLECTION_VOLTS = 9.0;
   public static final double COLLECTION_BOOST_DELAY_SECONDS = 2.0;
-  public static final double COLLECTION_BOOST_VOLTS = 1.0;
+  public static final double COLLECTION_BOOST_VOLTS = 0.9;
   private static final double EJECT_VOLTAGE = -6.0; // EJECT: spit fuel out
   private static final double SHOOT_VOLTAGE = 3.25; // SHOOT: low-speed agitate while shooting
   /** While the intake slides back in: enough to roll Fuel in ahead of it, so none is pinched under it. */
   private static final double RETRACT_VOLTAGE = 2.75;
   // IDLE = 0 V -> NeutralOut (coast), emitted by idle() below rather than a 0 V hold.
 
-  // 581 IntakeConfig current limits: 75 A stator, 25 A supply. The supply value is only the boot
+  // Loaded roller damage: reduce 581's 75 A stator limit to 60 A. Supply remains 25 A at boot
   // default — the power manager rewrites it at runtime (50 A at IDLE, 85 A intake priority, down to
   // 5 A in turbo). The stator limit is never touched. Both motors coast on neutral.
-  private static final double STATOR_CURRENT_LIMIT_AMPS = 75.0;
+  private static final double STATOR_CURRENT_LIMIT_AMPS = 60.0;
   private static final double SUPPLY_CURRENT_LIMIT_AMPS = 25.0;
 
   private final RollerMechanism mechanism;
