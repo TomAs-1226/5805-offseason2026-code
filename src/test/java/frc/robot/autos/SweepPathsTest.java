@@ -965,11 +965,19 @@ class SweepPathsTest {
                     phase.put("maxSeconds", shot.whenPoseIsFresh().maxSeconds());
                     phase.put("otherwiseMinSeconds", shot.otherwise().minSeconds());
                     phase.put("otherwiseMaxSeconds", shot.otherwise().maxSeconds());
+                    phase.put("useRemainingAutoTime", shot.whenPoseIsFresh().useRemainingAutoTime());
+                    if (shot.whenPoseIsFresh().useRemainingAutoTime()) {
+                        phase.put("finishBeforeSeconds", AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.FINAL_VOLLEY_CLEANUP_S);
+                    }
                     phase.put("readiness", "normal gates remain active; a time window does not promise feeding");
                 }
                 case RoutineStep.AimedShot shot -> {
                     phase.put("type", "normal_aimed_shot"); phase.put("minSeconds", shot.minSeconds());
                     phase.put("maxSeconds", shot.maxSeconds());
+                    phase.put("useRemainingAutoTime", shot.useRemainingAutoTime());
+                    if (shot.useRemainingAutoTime()) {
+                        phase.put("finishBeforeSeconds", AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.FINAL_VOLLEY_CLEANUP_S);
+                    }
                 }
                 case RoutineStep.WaitSeconds wait -> { phase.put("type", "wait"); phase.put("seconds", wait.seconds()); }
                 case RoutineStep.DriveTo target -> {

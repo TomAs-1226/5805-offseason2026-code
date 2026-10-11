@@ -48,9 +48,15 @@ with slower tight turns and a separate 0.75 m/s scoring translation cap. Actual 
 acceleration, clearance, yaw, motor load and traction. Disruptor travel is bounded at 12 seconds,
 plus its bounded tuck wait; cleanup restores idle power and neutral drive.
 
-Collection routes use right-only CAN31, default deployment reach, two-second boost and bounded
+Collection routes use repaired CAN50/CAN31 together on S4, default deployment reach, two-second boost and bounded
 stall recovery. Teleop stick-click reach does not carry into auto. Shot settings and existing
 auto readiness are preserved. Pre-match diagnostics remain advisory and never gate enable.
+
+The final two-sweep volley uses the actual time remaining after travel instead of a fixed 0.9-second
+cap. It ends early when the hopper reports clear, and leaves 0.35 second for cooperative command
+cleanup before the independent 19.8-second routine timeout. The first finish retains its 0.6-second
+bound. Moving-shot yaw releases the old path heading while aim is unavailable; shot readiness gates
+remain active.
 
 Software checks cover catalog agreement, mirrored route geometry, timing, tuck gates, disturbance
 clearance and cleanup. Hardware must establish ball capture, jam clearance, bump traction and shot

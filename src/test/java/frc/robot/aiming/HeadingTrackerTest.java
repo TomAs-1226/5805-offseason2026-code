@@ -264,4 +264,22 @@ class HeadingTrackerTest {
         assertTrue(worst <= 3.0 + 1e-9, "asked for " + worst + " rad/s");
         assertTrue(worst > 2.5, "the pass should have pushed the feedforward to the limit; it reached " + worst);
     }
+    @Test
+    void unsentAimRequestsDoNotLearnDriverOrPathYawAsDisturbance() {
+        HeadingTracker t = new HeadingTracker();
+        t.setControlApplied(false);
+        for (int i = 0; i < 50; i++) {
+            t.updateMeasuredMotion(i * .02, 7, 3, 0, 1.5, 1, 0, HUB[0], HUB[1]);
+            assertEquals(0, t.disturbanceRadps(), 0);
+        }
+        t.setControlApplied(true);
+        for (int i = 50; i < 80; i++) {
+            t.updateMeasuredMotion(i * .02, 7, 3, 0, 1.5, 1, 0, HUB[0], HUB[1]);
+        }
+        assertTrue(Math.abs(t.disturbanceRadps()) > .01, "applied feedback remains active");
+        t.setControlApplied(false);
+        t.updateMeasuredMotion(1.6, 7, 3, 0, 1.5, 1, 0, HUB[0], HUB[1]);
+        assertEquals(0, t.disturbanceRadps(), 0, "releasing yaw discards observer history");
+    }
+
 }

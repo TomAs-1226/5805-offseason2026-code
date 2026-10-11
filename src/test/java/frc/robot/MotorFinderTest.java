@@ -41,18 +41,18 @@ class MotorFinderTest {
 
   @Test
   void aMechanismMotorIsCheckedAgainstWhatPositiveShouldDo() {
-    CanDevice intake = plan("IntakeRight");
+    CanDevice intake = plan("IntakeLeft");
     String v = MotorFinder.verdict(intake.id(), intake, intake.bus(), true, 9.0, NOTHING, MODULES);
     assertTrue(v.contains("the intake rollers pull fuel in"), v);
     assertTrue(v.contains("inversion"), v);
   }
 
   @Test
-  void theDamagedLeftIntakeCannotBePoweredByFindMotor() {
+  void theRepairedIntakeRestoresLeftLeaderAndRightFollowerMetadata() {
     CanDevice left = plan("IntakeLeft");
-    assertTrue(MotorFinder.refusal(left.id(), left).contains("isolated"));
+    assertNull(MotorFinder.refusal(left.id(), left));
     assertNull(MotorFinder.refusal(31, plan("IntakeRight")));
-    assertEquals("", plan("IntakeRight").leader());
+    assertEquals("IntakeLeft", plan("IntakeRight").leader());
   }
 
   @Test

@@ -317,6 +317,13 @@ public final class HeadingTracker {
         return config;
     }
 
+    private boolean controlApplied = true;
+
+    /** Whether the preceding drive loop actually handed this controller's request to the drivetrain. */
+    public void setControlApplied(boolean applied) {
+        controlApplied = applied;
+    }
+
     /** The shot's time of flight by distance, s; null for no lead (aim straight at the target). */
     public void setTimeOfFlight(DoubleUnaryOperator tof) {
         timeOfFlight = tof;
@@ -469,12 +476,23 @@ public final class HeadingTracker {
             }
         }
         double wn = config.bandwidthRadps;
-        double pull = chasing ? wn * wn * error : 0.0;
-        double accel = goalAccel - pull - 2.0 * wn * (refRate - goalRate);
-        accel = clamp(accel, -config.maxAccelRadps2, config.maxAccelRadps2);
-        refRate += accel * dt;
-        refRad += refRate * dt;
-        refAccel = accel;
+        // Native desktop/overrun loops can approach100ms. Large semi-implicit steps can
+        // alternate the reference's acceleration feedforward. Preserve the gains/bounds but
+        // integrate at no more than20ms, ending at the current goal rather than predicting it
+        // forward again. A normal20ms update retains exactly the original single-step behavior.
+        int steps = Math.max(1, (int) Math.ceil(dt / .02));
+        double h = dt / steps;
+        for (int i = 0; i < steps; i++) {
+            double remaining = (steps - i - 1) * h;
+            double localGoal = goalRad - goalRate * remaining + .5 * goalAccel * remaining * remaining;
+            double localRate = goalRate - goalAccel * remaining;
+            double pull = chasing ? wn * wn * (refRad - localGoal) : 0.0;
+            double accel = goalAccel - pull - 2.0 * wn * (refRate - localRate);
+            accel = clamp(accel, -config.maxAccelRadps2, config.maxAccelRadps2);
+            refRate += accel * h;
+            refRad += refRate * h;
+            refAccel = accel;
+        }
 
         // ------------------------------------------------ what the facing request is given
         // Faced halfway through the loop this direction is held for, so the heading loop's error is centred.
@@ -494,6 +512,13 @@ public final class HeadingTracker {
      * the feedforward takes it out.
      */
     private void observe(double gyroRate, double heading, double speed, double ff, double dt) {
+        if (!controlApplied) {
+            // A path or the driver owned yaw. Never learn its motion against an unsent aim request.
+            requestCount = 0;
+            modelRate = 0;
+            disturbance = 0;
+            return;
+        }
         double request = clamp(ff - disturbance + config.kP * wrap(direction - heading), -config.maxRateRadps,
                 config.maxRateRadps);
         int n = requestHist.length;

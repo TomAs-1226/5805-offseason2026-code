@@ -1,5 +1,58 @@
 # October 10-11 field follow-up
 
+## Current prepared update: repaired intake and auto/aim recovery
+
+Both intake drives are repaired. The prepared source restores **CAN 50 as the
+counterclockwise-positive leader and CAN 31 as its opposed follower on `can_s4`**. The shared
+60 A stator ceiling, default 12.55-inch opening, optional reach, 7-inch ramp tuck and physical
+travel/zero calibration stay unchanged. The previous emergency right-only arrangement below is
+history, not the current prepared motor configuration.
+
+Collection applies one final **4% output reduction** to the saved/live request and its boost:
+7.2 V produces 6.912 V; boosted 8.1 V produces 7.776 V. The tuning value remains the request;
+`Numbers/Intake/CommandedVolts` reports the actual output. Saved requests are not rewritten or
+repeatedly migrated. Feed/agitation 3.25 V, retract assistance 2.75 V, eject -6 V and clearing
+reverse -4 V remain separate and unchanged.
+
+Automatic collection recovery now observes both motors. Either motor's fresh, status-valid
+low-speed/high-current sample can establish a stall, even if the partner is stale. Speed and current
+must belong to the same motor; missing feedback cannot manufacture a stall. The existing startup
+grace, confirmation, stop/reverse/settle timing, three-attempt budget and disabled/reverse-expiry
+neutral guards remain. Combined shooting/feed collection never starts automatic reverse.
+
+Physics Core now receives pose, chassis velocity and module velocities from one coherent native
+drivetrain frame, avoiding disagreement from asynchronous mixed samples. The heading disturbance
+observer learns only when aim actually owned the previous yaw request; driver/path yaw does not
+train it against an unsent aim command. Heading-reference integration uses substeps no longer than
+20 ms on longer loops, retaining the existing gains and bounds. These are software corrections,
+not proof of field accuracy or physical traction.
+
+Two-pass autos keep shooting during their physically clear return. Their final volley receives the
+actual remaining auto time **less 0.35 seconds reserved for command cleanup**, with the independent
+19.8-second timeout retained. The first finish, second-pass admission and normal pose, heading,
+hood, RPM, level and steadiness gates remain. The final window is an opportunity to feed when ready;
+it does not force an invalid shot or guarantee an empty hopper.
+
+Status: the earlier dirty `0deb021` deployment successfully restarted with the repaired pair and
+physics/aim changes. The subsequent vision-reader fix and final-volley cleanup reserve are newer
+source; their final validation and deployment are recorded separately. Consult `Build Verification.json` for the actual
+packaged/deployed revision rather than treating the chronology below as a readiness declaration.
+
+Quick controls and checks after the new build is verified deployed:
+
+- Hold **LT** to collect; releasing it stops the rollers and leaves the intake out. Confirm both
+  rollers pull inward together and transfer one Fuel without pulley slip before a larger pile.
+- With LT held, right-stick click selects **+0.10 inch** (12.65); left-stick click selects
+  **+0.20 inch** (12.75). Both means +0.20, not an accumulated +0.30. Release the clicks and the
+  selected reach stays; **D-pad up** retracts and resets it. Auto uses ordinary 12.55-inch reach.
+- **B** taps the existing manual unjam. Automatic recovery is collection-only; watch
+  `Numbers/Intake/JamRecoveryPhase`, `JamRecoveryAttempts` and `CommandedVolts` for a natural stall.
+- Hold **RT** for normal shooting. Manual right-stick turn pauses feeding while keeping RT held;
+  release the stick to reacquire normal aiming/localization readiness. **Y** holds shuttle mode.
+- Choose the exact deep one/two-pass or trench disruptor name in Driver Station. To choose in
+  Console, Driver Station must select **Selected on dashboard**. Verify the alliance and placed
+  start against the route preview; a preview is not a measured robot trajectory.
+
 ## Current held-shoot steering and trench disruptors
 
 Hold RT for normal hub shooting. Move the right stick to steer: the driver owns yaw, auto aim
@@ -16,7 +69,7 @@ Current new choices in BOTH Driver Station and Console:
 - Left trench disruptor
 - Right trench disruptor
 
-One-pass routes use the current deep first collection, default reach, right-only roller and stall
+One-pass routes use the current deep first collection, default reach, repaired paired rollers and stall
 recovery, then tuck for the square bump return and shoot while moving after ramp clearance. Their
 normal aimed stationary finish is 2-3.25 seconds; they never start a second collection pass.
 Two-pass routes and Center back-and-shoot remain. Shallow, Leave, Shoot and leave and the old
@@ -37,8 +90,9 @@ Hub-tag acquisition rejects rawfiducials records older than 0.25 seconds. A came
 all-tag acquisition after the existing debounce. MegaTag2, existing pose carry and successful shot
 calibration remain. Rear camera address is 10.58.5.13; exposure/mount settings are unchanged.
 
-The sections below record earlier changes; the current catalog and controls above supersede any
-older selectable names or behavior they describe. Build Verification.json distinguishes the
+The sections below are an implementation chronology. Their original "now" statements, right-only
+hardware, older reach values and offline/deployment status describe that stage, not this prepared
+update. The current guidance above supersedes them. Build Verification.json distinguishes the
 prepared build from the last verified deployed robot commit.
 
 ## Earlier deeper sweep collection and automatic stall recovery

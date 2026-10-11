@@ -270,6 +270,8 @@ public final class AutoRoutines {
      * Collision or slow retraction can still force the routine's independent 19.8 s abort.
      */
     static final double AUTO_DEADLINE_S = 19.8;
+    /** Commands v3 cancellation unwinds cooperatively; leave time to neutralize after the last volley. */
+    static final double FINAL_VOLLEY_CLEANUP_S = .35;
 
     /** A preload-only center fallback. 77 inches is travel, not the final hub distance. */
     public static final double CENTER_RETREAT_M = 77 * .0254;
@@ -602,7 +604,7 @@ public final class AutoRoutines {
                 new RoutineStep.DrivePath("Sweep 1 out", p.get(0), PATH_TIMEOUT_S, INTAKE_OUT_AT_SWEEP_1,
                         RobotRequest.START_INTAKE),
                 p.get(1), p.get(2), PowerState.AUTO_FIRST_SEGMENT,
-                trenchBumpShotFinishSeconds(0, deep)));
+                trenchBumpShotFinishSeconds(0, deep), false));
         // The short second pass crosses the same guarded bump in either localization case.
         List<RoutineStep> second = new ArrayList<>();
         // In for the trench: the path does not go under it until the intake is fully in.
@@ -613,7 +615,7 @@ public final class AutoRoutines {
                                 INTAKE_OUT_AT_SWEEP_2, RobotRequest.START_INTAKE),
                         new RoutineStep.DrivePath("Sweep 2 out over the bump", p.get(6), PATH_TIMEOUT_S,
                                 INTAKE_OUT_AT_SWEEP_2_OVER_BUMP, RobotRequest.START_INTAKE)),
-                p.get(4), p.get(5), PowerState.AUTO_FIRST_SEGMENT, BLIND_SHOT_LONGEST_S));
+                p.get(4), p.get(5), PowerState.AUTO_FIRST_SEGMENT, BLIND_SHOT_LONGEST_S, true));
         steps.add(new RoutineStep.OnlyIfBefore(SWEEP_2_LATEST_START_S, List.copyOf(second)));
         return List.copyOf(steps);
     }
@@ -689,7 +691,7 @@ public final class AutoRoutines {
 
     private static List<RoutineStep> sweepCycle(
             String label, RoutineStep out, List<PathPoint> back, List<PathPoint> shooting, PowerState intakePower,
-            double volleyMaxSeconds) {
+            double volleyMaxSeconds, boolean finalVolley) {
         // The actual return drives its last fully clear 1.25 metres under SOTF. Keep the authored
         // travel caps: a low waypoint cap before clearance would plan braking on the ramp.
         List<PathPoint> backAndShooting = back;
@@ -714,10 +716,10 @@ public final class AutoRoutines {
                 // Both moving and stopped phases preserve every normal readiness gate.
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
                 new RoutineStep.AimedShotEither(
-                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds),
+                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds, finalVolley),
                         // No camera: nothing was shot on the way here (the fallback shot is made
                         // standing still), so this is all of it - the hood has to come up first.
-                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds)),
+                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds, finalVolley)),
                 new RoutineStep.Request(RobotRequest.IDLE));
     }
 
@@ -939,10 +941,10 @@ public final class AutoRoutines {
                         case RoutineStep.Request r -> Commands.runOnce(requestAction(r.request(), ctx.robotManager()))
                                 .withName(r.request().name());
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
-                        case RoutineStep.AimedShot a -> aimedShotCommand(a, ctx);
+                        case RoutineStep.AimedShot a -> aimedShotCommand(a, ctx, startedAt);
                         case RoutineStep.AimedShotEither e -> Commands.either(
-                                        aimedShotCommand(e.whenPoseIsFresh(), ctx),
-                                        aimedShotCommand(e.otherwise(), ctx),
+                                        aimedShotCommand(e.whenPoseIsFresh(), ctx, startedAt),
+                                        aimedShotCommand(e.otherwise(), ctx, startedAt),
                                         () -> ctx.poseIsFresh() == null || ctx.poseIsFresh().getAsBoolean())
                                 .withName("Aimed shot, by the pose");
                         case RoutineStep.Power p -> Commands.runOnce(() -> {
@@ -956,10 +958,26 @@ public final class AutoRoutines {
         return commands;
     }
 
-    private static Command aimedShotCommand(RoutineStep.AimedShot a, AutoContext ctx) {
+    private static Command aimedShotCommand(RoutineStep.AimedShot a, AutoContext ctx, double[] startedAt) {
+        if (a.useRemainingAutoTime()) {
+            // Evaluate at the final volley's actual start, after both paths. No later collection
+            // remains: keep feeding until clear, leaving scheduler cleanup headroom before the
+            // independent absolute timeout. Nested deferred/race completion needs several ticks.
+            return Commands.defer(() -> {
+                double remaining = remainingAutoSeconds(startedAt[0], org.wpilib.system.Timer.getTimestamp());
+                if (remaining <= 0) return Commands.none();
+                return aimedShotCommand(new RoutineStep.AimedShot(Math.min(a.minSeconds(), remaining), remaining),
+                        ctx, startedAt);
+            }, ctx.drive()).withName("Final volley until clear or auto deadline");
+        }
         return ctx.aimedShot() != null
                 ? ctx.aimedShot().shoot(a.minSeconds(), a.maxSeconds())
                 : Commands.waitSeconds(a.maxSeconds());
+    }
+
+    static double remainingAutoSeconds(double startedAt, double now) {
+        return Double.isFinite(startedAt) && Double.isFinite(now) && now >= startedAt
+                ? Math.max(0, AUTO_DEADLINE_S - FINAL_VOLLEY_CLEANUP_S - (now - startedAt)) : 0;
     }
 
     private static CatalystCommand driveCommand(RoutineStep.DriveTo step, SwerveSubsystem drive, BooleanSupplier red) {
@@ -1112,6 +1130,7 @@ public final class AutoRoutines {
                     // is not up (RobotManager has not begun the shot, or will not) the path's own
                     // heading stands, which on these legs is the back roughly at the hub anyway.
                     boolean aimed = shooting && ctx.movingAim() != null && ctx.movingAim().drive(v[0], v[1]);
+                    if (!aimed && shooting && ctx.movingAim() != null) turn = 0;
                     if (!shooting && ctx.movingAim() != null && step.shootFromPoint() >= 0) {
                         // Shoved back before the shooting part: the aim is not led by a velocity
                         // the robot no longer has.
@@ -1133,6 +1152,9 @@ public final class AutoRoutines {
                     if (!aimed) {
                         if (shooting && ctx.movingAim() != null) {
                             v = ctx.movingAim().limitTranslation(v[0], v[1]);
+                            // Pose loss paused aiming. Do not chase the path's rough 150-degree
+                            // heading and then hand yaw back to a different led target next loop.
+                            // Normal feeding guards remain closed; translation retains its shot cap.
                         }
                         drive.driveFieldAbsolute(v[0], v[1], turn);
                     }

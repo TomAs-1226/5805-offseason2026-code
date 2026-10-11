@@ -125,8 +125,8 @@ class TravelSimTest {
     // ---- With a zero it does what the hopper asks, inside the range.
     settle(deploy);
     assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "a fresh zero ends at full extension");
-    assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.getMechanism().clamp(99), 1e-9,
-        "the operational clamp admits the tiny offset without changing measured travel scaling");
+    assertEquals(Deploy.MAX_OPERATIONAL_LENGTH_INCHES, deploy.getMechanism().clamp(99), 1e-9,
+        "the operational clamp admits optional reach without changing measured travel scaling");
     assertTrue(deploy.isFullyExtended());
     deploy.setLengthInches(0.0);
     settle(deploy);
@@ -137,7 +137,8 @@ class TravelSimTest {
     assertEquals(Deploy.STOW_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "profiled moves use the same clearance floor");
     deploy.setLengthInches(99.0);
     settle(deploy);
-    assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "never further out than extended");
+    assertEquals(Deploy.MAX_OPERATIONAL_LENGTH_INCHES, deploy.getLengthInches(), 0.05,
+        "an unlimited request stops at optional reach, never past the operational range");
 
     // ---- A hand travel that is not one changes nothing: the zero and the scale it had stand.
     deploy.beginHandTravel(false);

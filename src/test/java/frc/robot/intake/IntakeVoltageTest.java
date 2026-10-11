@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ctre.phoenix6.controls.VoltageOut;
+import com.ctre.phoenix6.controls.Follower;
+import com.ctre.phoenix6.signals.MotorAlignmentValue;
+import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.configs.MotorOutputConfigs;
 import com.ctre.phoenix6.configs.CurrentLimitsConfigs;
@@ -49,7 +52,7 @@ class IntakeVoltageTest {
       now += .02;
       intake.intake();
     }
-    assertEquals(8.1, requestedVolts(), 1e-9);
+    assertEquals(8.1 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
   }
 
   private void requestConfirmedJam() {
@@ -68,19 +71,19 @@ class IntakeVoltageTest {
   }
 
   @Test
-  void automaticClearingUsesRealNeutralAndReverseRequestsAndNeverPowersDamagedLeft() {
+  void automaticClearingUsesRealNeutralAndReverseRequestsOnThePairedLeader() {
     requestConfirmedJam();
     now = .67;
     intake.intake();
     assertEquals(-4, requestedVolts(), 1e-9);
-    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    assertPairedFollower();
     now = .88;
     intake.intake();
     assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
     now = .98;
     intake.intake();
-    assertEquals(7.2, requestedVolts(), 1e-9, "clearing restarts forward at baseline, not the boost");
-    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9, "clearing restarts forward at baseline, not the boost");
+    assertPairedFollower();
     assertEquals(60, intake.getMechanism().getMotor().getStatorCurrentLimit());
   }
 
@@ -96,12 +99,12 @@ class IntakeVoltageTest {
     now = .88;
     intake.periodic();
     assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
-    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    assertPairedFollower();
     intake.intake();
     assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
     now = .98;
     intake.intake();
-    assertEquals(7.2, requestedVolts(), 1e-9);
+    assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
   }
 
   @Test
@@ -120,11 +123,11 @@ class IntakeVoltageTest {
     enabled = false;
     intake.periodic(); // Managers may be paused, so no idle() call can be assumed.
     assertInstanceOf(NeutralOut.class, intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
-    assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+    assertPairedFollower();
     enabled = true;
     now = .69;
     intake.intake();
-    assertEquals(7.2, requestedVolts(), 1e-9);
+    assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
   }
 
   @Test
@@ -135,11 +138,11 @@ class IntakeVoltageTest {
     assertEquals(-4, requestedVolts(), 1e-9);
     now = .69;
     intake.intakeWithoutJamRecovery();
-    assertEquals(7.2, requestedVolts(), 1e-9);
+    assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
     for (int i = 35; i <= 70; i++) {
       now = i * .02;
       intake.intakeWithoutJamRecovery();
-      assertEquals(7.2, requestedVolts(), 1e-9, "a loaded stalled motor cannot reverse while feeding");
+      assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9, "a loaded stalled motor cannot reverse while feeding");
     }
     intake.shoot();
     assertEquals(3.25, requestedVolts(), 1e-9);
@@ -147,37 +150,49 @@ class IntakeVoltageTest {
     assertEquals(2.75, requestedVolts(), 1e-9);
   }
 
+  private static void assertPairedFollower() {
+    var follower = assertInstanceOf(Follower.class,
+        intake.getMechanism().getMotor().getFollowerTalonFX().getAppliedControl());
+    assertEquals(50, follower.LeaderID);
+    assertEquals(MotorAlignmentValue.Opposed, follower.MotorAlignment);
+  }
+
   @Test
-  void damagedLeftDriveOnlyReceivesNeutralAndRightKeepsItsDirection() {
-    assertTrue(Intake.RIGHT_ONLY);
+  void repairedPairUsesOriginalLeaderAndOpposedFollowerWithNativeCurrentLimits() {
+    assertTrue(!Intake.RIGHT_ONLY);
     var motor = intake.getMechanism().getMotor();
-    assertEquals(Constants.Mechanisms.INTAKE_RIGHT, motor.getTalonFX().getDeviceID());
-    assertEquals(31, motor.getTalonFX().getDeviceID());
-    assertEquals(0, motor.getFollowerCount(), "damaged CAN 50 never follows a powered command");
-    var isolated = intake.isolatedLeftMotor();
-    assertEquals(50, isolated.getDeviceID());
-    assertInstanceOf(NeutralOut.class, isolated.getAppliedControl());
+    assertEquals(Constants.Mechanisms.INTAKE_LEFT, motor.getTalonFX().getDeviceID());
+    assertEquals(50, motor.getTalonFX().getDeviceID());
+    assertEquals(1, motor.getFollowerCount());
+    assertEquals(null, intake.isolatedLeftMotor());
+    var right = motor.getFollowerTalonFX();
+    assertEquals(31, right.getDeviceID());
+    assertPairedFollower();
     var output = new MotorOutputConfigs();
     assertTrue(motor.getTalonFX().getConfigurator().refresh(output).isOK());
-    assertEquals(InvertedValue.Clockwise_Positive, output.Inverted,
-        "positive collection retains CAN 31's former opposed physical direction");
-    var limits = new CurrentLimitsConfigs();
-    assertTrue(motor.getTalonFX().getConfigurator().refresh(limits).isOK());
-    assertTrue(limits.StatorCurrentLimitEnable);
-    assertEquals(60, limits.StatorCurrentLimit, 1e-9,
-        "the usable motor's native loaded torque limit must actually be reduced");
+    assertEquals(InvertedValue.CounterClockwise_Positive, output.Inverted);
+    assertEquals(NeutralModeValue.Coast, output.NeutralMode);
+    assertTrue(right.getConfigurator().refresh(output).isOK());
+    assertEquals(NeutralModeValue.Coast, output.NeutralMode);
+    for (var talon : new com.ctre.phoenix6.hardware.TalonFX[] {motor.getTalonFX(), right}) {
+      var limits = new CurrentLimitsConfigs();
+      assertTrue(talon.getConfigurator().refresh(limits).isOK());
+      assertTrue(limits.StatorCurrentLimitEnable);
+      assertEquals(60, limits.StatorCurrentLimit, 1e-9);
+    }
     motor.setSupplyCurrentLimit(50);
     assertEquals(50, motor.getSupplyCurrentLimit());
-    assertEquals(60, motor.getStatorCurrentLimit(), "one motor does not receive extra current");
+    assertEquals(60, motor.getStatorCurrentLimit());
     intake.intake();
-    assertEquals(7.2, requestedVolts(), 1e-9);
-    assertInstanceOf(NeutralOut.class, isolated.getAppliedControl());
+    assertEquals(6.912, requestedVolts(), 1e-9, "saved 7.2 V request gets exactly one 4% reduction");
+    assertPairedFollower();
     intake.eject();
     assertEquals(-6, requestedVolts(), 1e-9);
-    assertInstanceOf(NeutralOut.class, isolated.getAppliedControl());
-    isolated.setControl(new VoltageOut(4)); // Simulate a retained request from the previous program.
+    assertPairedFollower();
+    enabled = false;
     intake.periodic();
-    assertInstanceOf(NeutralOut.class, isolated.getAppliedControl(), "parked loops clear retained power");
+    assertInstanceOf(NeutralOut.class, motor.getTalonFX().getAppliedControl());
+    assertPairedFollower(); // Follower follows the neutral leader; it does not become a VoltageOut.
   }
 
   @Test
@@ -188,7 +203,7 @@ class IntakeVoltageTest {
       interruption.run();
       now += .02;
       intake.intake();
-      assertEquals(7.2, requestedVolts(), 1e-9, "the next collection starts from its baseline");
+      assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9, "the next collection starts from its baseline");
     }
     sustainCollection();
     enabled = false;
@@ -199,7 +214,7 @@ class IntakeVoltageTest {
     load = new Intake.MotorLoad(70, 12, true);
     now += .02;
     intake.intake();
-    assertEquals(7.2, requestedVolts(), 1e-9, "disabled time cannot prime collection boost");
+    assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9, "disabled time cannot prime collection boost");
   }
 
   @Test
@@ -211,7 +226,7 @@ class IntakeVoltageTest {
         {Double.NaN, 7.2}, {Double.POSITIVE_INFINITY, 7.2}}) {
       setting.setDouble(sample[0]);
       intake.intake();
-      assertEquals(sample[1], requestedVolts(), 1e-9);
+      assertEquals(sample[1] * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
     }
     setting.setDouble(10.0);
     intake.shoot();

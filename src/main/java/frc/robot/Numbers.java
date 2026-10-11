@@ -480,6 +480,7 @@ public final class Numbers {
     aiming.setTimeOfFlightTables(
         ShooterConfig.DISTANCE_TO_SCORE_TOF::get, ShooterConfig.DISTANCE_TO_FEED_TOF::get);
     robotManager.setAimingStatus(aiming);
+    aiming.trackDriveOwnership();
     overdrive = new Overdrive(drive.getMaxSpeedMPS());
 
     RobotModel model = RobotModel.builder()
@@ -606,7 +607,7 @@ public final class Numbers {
   /** Every loop, enabled or not, from Robot.robotPeriodic(). */
   void periodic() {
     tuning.periodic(!RobotState.isEnabled(), Timer.getTimestamp());
-    intake.periodic(); // Keep the damaged left roller neutral, even while managers are paused.
+    intake.periodic(); // Keep both roller loads fresh and enforce jam recovery while managers are paused.
     shooter.updateTuning();
     CatalystLog.log("Numbers/Tuning/SavePending", tuning.pending());
     CatalystLog.log("Numbers/Tuning/SavedFile", tuning.hasSavedFile());
@@ -638,7 +639,12 @@ public final class Numbers {
     // driver's top speed 181 times in a session ("shifting gears"), and a driver steers by eye. Pose
     // confidence decides what the robot may do by itself (LocalizationStatus), not how fast the
     // driver goes.
-    physics.update();
+    // Phoenix updates asynchronously: module/chassis samples must come from the same native frame,
+    // otherwise a turn between separate getState calls can manufacture per-wheel slip.
+    var physicsFrame = drivetrain.getState();
+    physics.update(new frc.lib.catalyst.physics.PhysicsSample(Timer.getTimestamp(), physicsFrame.Pose,
+        physicsFrame.Velocity, physicsFrame.ModuleVelocities, freshPhysicsAcceleration(),
+        RobotBase.isSimulation() ? physicsFrame.Velocity.omega : drive.getYawRateRadPerSec()));
     brownout.update();
     // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
     boolean overdriving = overdrive.update(overdriveHeld, RobotState.isTeleop() && RobotState.isEnabled(),

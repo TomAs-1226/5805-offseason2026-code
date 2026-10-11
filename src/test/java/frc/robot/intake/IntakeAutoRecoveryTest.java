@@ -58,7 +58,10 @@ class IntakeAutoRecoveryTest {
                 String phase = nt.getEntry("/Catalyst/Numbers/Intake/JamRecoveryPhase").getString("");
                 sawStopping |= phase.equals("STOPPING");
                 sawSettling |= phase.equals("SETTLING");
-                assertInstanceOf(NeutralOut.class, intake.isolatedLeftMotor().getAppliedControl());
+                var follower = assertInstanceOf(com.ctre.phoenix6.controls.Follower.class,
+                        intake.getMechanism().getMotor().getFollowerTalonFX().getAppliedControl());
+                assertEquals(50, follower.LeaderID);
+                assertEquals(com.ctre.phoenix6.signals.MotorAlignmentValue.Opposed, follower.MotorAlignment);
             }
             assertTrue(sawStopping && sawSettling, "auto retains neutral stop and settle phases");
             assertEquals(3, reversePulses, "per-loop idle coordination must not reset the retry budget");
@@ -76,7 +79,7 @@ class IntakeAutoRecoveryTest {
             hopper.periodic();
             var forward = assertInstanceOf(VoltageOut.class,
                     intake.getMechanism().getMotor().getTalonFX().getAppliedControl());
-            assertEquals(Intake.DEFAULT_COLLECTION_VOLTS, forward.Output, 1e-9);
+            assertEquals(Intake.DEFAULT_COLLECTION_VOLTS * Intake.COLLECTION_OUTPUT_SCALE, forward.Output, 1e-9);
         } finally {
             hopper.setAutonomousCollectionRequested(false);
             intake.idle();

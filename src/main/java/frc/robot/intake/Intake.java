@@ -4,6 +4,7 @@ import frc.lib.catalyst.mechanisms.RollerMechanism;
 import frc.lib.catalyst.logging.CatalystLog;
 import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.BaseStatusSignal;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.system.Timer;
 import java.util.function.BooleanSupplier;
@@ -21,21 +22,22 @@ import org.wpilib.networktables.NetworkTableInstance;
  * a bounded stop/reverse/retry sequence for a fresh measured motor stall. Direction and neutral
  * behavior come from the established motor configuration.
  *
- * <p>With the damaged left drive isolated, only CAN 31 receives powered commands. Its standalone
- * Clockwise_Positive output preserves its previous opposed-follower direction. Repaired mode uses
+ * <p>After the pulley repair, paired mode uses
  * CAN 50 as the CounterClockwise_Positive leader and CAN 31 as its opposed follower. Both modes use
  * the mechanism bus ({@link Constants#INTAKE_BUS}) and coast on neutral.
  */
 public class Intake {
 
-  /** Left CAN 50 is mechanically damaged; command only neutral until repaired. */
-  public static final boolean RIGHT_ONLY = true;
+  /** Both roller drives are repaired; retain the emergency one-motor branch for an explicit future change. */
+  public static final boolean RIGHT_ONLY = false;
 
-  /** Actual collection volts, reduced 10% after loaded roller/pulley damage; still needs loaded testing. */
+  /** Saved/live collection request volts; the repaired pair applies its final 4% derate once. */
   public static final String COLLECTION_VOLTS_KEY = "/Catalyst/Numbers/Intake/CollectionVolts";
   public static final double DEFAULT_COLLECTION_VOLTS = 7.2;
   public static final double MIN_COLLECTION_VOLTS = 3.6;
   public static final double MAX_COLLECTION_VOLTS = 9.0;
+  /** Apply once to the final forward collection output, including saved/live voltage and its boost. */
+  public static final double COLLECTION_OUTPUT_SCALE = .96;
   public static final double COLLECTION_BOOST_DELAY_SECONDS = 2.0;
   public static final double COLLECTION_BOOST_VOLTS = 0.9;
   private static final double EJECT_VOLTAGE = -6.0; // EJECT: spit fuel out
@@ -94,15 +96,25 @@ public class Intake {
                 .statorCurrentLimit(STATOR_CURRENT_LIMIT_AMPS);
     if (!RIGHT_ONLY) config.follower(Constants.Mechanisms.INTAKE_RIGHT, true);
     mechanism = new RollerMechanism(config.build());
+    if (!RIGHT_ONLY) {
+      var follower = mechanism.getMotor().getFollowerTalonFX();
+      follower.getVelocity().setUpdateFrequency(50);
+      follower.getStatorCurrent().setUpdateFrequency(50);
+    }
     isolatedLeft = RIGHT_ONLY
         ? new TalonFX(Constants.Mechanisms.INTAKE_LEFT, Constants.phoenixBus(Constants.INTAKE_BUS))
         : null;
     periodic();
   }
 
-  /** Reassert left isolation every robot loop, including disabled and parked states. */
+  /** Refresh paired stall observations and enforce neutral/reverse deadlines even when managers pause. */
   public void periodic() {
     if (isolatedLeft != null) isolatedLeft.setControl(isolatedNeutral);
+    if (!RIGHT_ONLY && motorLoad == null) {
+      var follower = mechanism.getMotor().getFollowerTalonFX();
+      // Refresh already subscribed native signals without a waitForUpdate or CAN config write.
+      BaseStatusSignal.refreshAll(follower.getVelocity(false), follower.getStatorCurrent(false));
+    }
     if (!enabled.getAsBoolean()) {
       collectionBoost.reset();
       jamRecovery.reset();
@@ -144,6 +156,7 @@ public class Intake {
       collectionBoost.reset();
       volts = 0.0;
     }
+    if (volts > 0.0) volts *= COLLECTION_OUTPUT_SCALE;
     if (isEnabled && volts != 0.0) mechanism.getMotor().setVoltage(volts);
     else mechanism.getMotor().stop();
     publishOutput(volts);
@@ -154,7 +167,12 @@ public class Intake {
   }
 
   private MotorLoad cachedMotorLoad() {
-    var motor = mechanism.getMotor().getTalonFX();
+    var motor = mechanism.getMotor();
+    MotorLoad leader = cachedMotorLoad(motor.getTalonFX());
+    return RIGHT_ONLY ? leader : combinedMotorLoad(leader, cachedMotorLoad(motor.getFollowerTalonFX()));
+  }
+
+  private static MotorLoad cachedMotorLoad(TalonFX motor) {
     // Read cached Phoenix signals only. The ordinary motor periodic owns signal updates.
     var velocity = motor.getVelocity(false);
     var stator = motor.getStatorCurrent(false);
@@ -162,6 +180,26 @@ public class Intake {
         && freshJamSignalAge(velocity.getTimestamp().getLatency())
         && freshJamSignalAge(stator.getTimestamp().getLatency());
     return new MotorLoad(velocity.getValueAsDouble(), stator.getValueAsDouble(), fresh);
+  }
+
+  /** A stall must be measured on one actual motor; never combine one motor's speed with another's current. */
+  static MotorLoad combinedMotorLoad(MotorLoad left, MotorLoad right) {
+    boolean leftUsable = usableMotorLoad(left);
+    boolean rightUsable = usableMotorLoad(right);
+    if (leftUsable && stalledMotorLoad(left)) return left;
+    if (rightUsable && stalledMotorLoad(right)) return right;
+    if (leftUsable && rightUsable) return left.statorAmps() >= right.statorAmps() ? left : right;
+    // An unknown partner must neither invent a stall nor erase a valid partner's measured stall.
+    return new MotorLoad(Double.NaN, Double.NaN, false);
+  }
+
+  private static boolean usableMotorLoad(MotorLoad load) {
+    return load != null && load.fresh() && Double.isFinite(load.velocityRps())
+        && Double.isFinite(load.statorAmps());
+  }
+
+  private static boolean stalledMotorLoad(MotorLoad load) {
+    return Math.abs(load.velocityRps()) <= 5.0 && load.statorAmps() >= 45.0;
   }
 
   /**

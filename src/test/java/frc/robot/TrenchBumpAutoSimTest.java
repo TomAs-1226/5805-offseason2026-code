@@ -19,15 +19,22 @@ class TrenchBumpAutoSimTest {
 
   @Test
   void theLeftDeepRoutineDrivesBothSweepsAndComesBackToTheShot() throws Exception {
+    runRoutine(false, false);
+  }
+
+  static void runRoutine(boolean right, boolean red) throws Exception {
     assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
-    DriverStationSim.setAllianceStationId(org.wpilib.hardware.hal.AllianceStationID.BLUE_1);
+    DriverStationSim.setAllianceStationId(red ? org.wpilib.hardware.hal.AllianceStationID.RED_1
+        : org.wpilib.hardware.hal.AllianceStationID.BLUE_1);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.AUTONOMOUS);
     DriverStationSim.notifyNewData();
     Thread.sleep(100);
 
+    try {
     Numbers robot = new Numbers();
+    var routine = right ? AutoRoutines.Routine.RIGHT_DEEP : AutoRoutines.Routine.LEFT_DEEP;
     for (int i = 0; i < 10; i++) {
       robot.periodic();
       Thread.sleep(20);
@@ -35,21 +42,21 @@ class TrenchBumpAutoSimTest {
 
     // Set down on its mark. In simulation the pose is the truth and counts as a camera seeing a tag,
     // so the routine keeps the pose it finds: it starts from where the robot is, as it would with one.
-    robot.drive.resetPose(AutoRoutines.Routine.LEFT_DEEP.startBlue);
+    robot.drive.resetPose(red ? frc.lib.catalyst.util.AllianceFlipUtil.flip(routine.startBlue) : routine.startBlue);
     for (int i = 0; i < 5; i++) {
       robot.periodic();
       Thread.sleep(20);
     }
-    Command auto = robot.autonomous("Left deep 2-sweep", true,
-        () -> robot.autos.routine(AutoRoutines.Routine.LEFT_DEEP));
+    Command auto = robot.autonomous(routine.label, true, () -> robot.autos.routine(routine));
     System.out.println("[auto sim] pose from: " + org.wpilib.networktables.NetworkTableInstance.getDefault()
-        .getEntry("/Catalyst/Numbers/Auto/PoseFrom").getString("?") + ", start " + robot.autos.startPoseFor("Left deep 2-sweep")
+        .getEntry("/Catalyst/Numbers/Auto/PoseFrom").getString("?") + ", start " + robot.autos.startPoseFor(routine.label)
         + ", pose now " + robot.drive.getPose());
     Scheduler.getDefault().schedule(auto);
 
     // Full stationary volley after the entire bumper footprint clears the bump.
-    double shotX = 2.10;
-    double shotY = 5.464;
+    double shotX = red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - 2.10 : 2.10;
+    double blueShotY = right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464;
+    double shotY = red ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - blueShotY : blueShotY;
     double furthestX = 0;
     int visitsToShot = 0;
     boolean away = true;
@@ -65,6 +72,7 @@ class TrenchBumpAutoSimTest {
     java.util.Set<String> statesAtShot = new java.util.TreeSet<>();
     var autoTopics = org.wpilib.networktables.NetworkTableInstance.getDefault().getTable("Catalyst/Numbers/Auto");
     String lastPath = "";
+    String lastBlocker = "";
     // 26 s: long enough to see how late it is, if it is.
     for (; loops < 900 && Scheduler.getDefault().isScheduledOrRunning(auto); loops++) {
       robot.periodic();
@@ -76,7 +84,7 @@ class TrenchBumpAutoSimTest {
         System.out.printf("[auto sim] path at %.2f s: %s%n", t, path);
         lastPath = path;
       }
-      furthestX = Math.max(furthestX, pose.getX());
+      furthestX = Math.max(furthestX, red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - pose.getX() : pose.getX());
       double toShot = Math.hypot(pose.getX() - shotX, pose.getY() - shotY);
       if (away && toShot < 0.25) {
         away = false;
@@ -93,6 +101,20 @@ class TrenchBumpAutoSimTest {
         statesAtShot.add(robot.robotManager.getState().toString());
       }
       String state = robot.robotManager.getState().toString();
+      String blocker = robot.robotManager.blockedBy();
+      if (!blocker.equals(lastBlocker) && state.contains("SCORE")) {
+        var physics = robot.physics.analyze();
+        var tracker = robot.aiming.shotAim().tracker();
+        var nt = org.wpilib.networktables.NetworkTableInstance.getDefault();
+        System.out.printf("[shot gate] t=%.3f block=%s why=%s disturbed=%s slip=%.3f traction=%.3f residual=%.3f "
+                + "gyro=%.3f target=%.1f ff=%.3f reference=%.3f speed=%.3f%n",
+            t, blocker, nt.getEntry("/Catalyst/Numbers/Localization/Why").getString("?"),
+            physics.isDisturbed(), physics.peakSlip(), physics.tractionUsage(), physics.disturbanceFraction(),
+            robot.drive.getYawRateRadPerSec(), Math.toDegrees(robot.aiming.shotAim().robotDirectionRad()),
+            tracker.feedforwardRadps(), tracker.referenceRateRadps(),
+            Math.hypot(robot.drive.getChassisSpeeds().vx, robot.drive.getChassisSpeeds().vy));
+      }
+      lastBlocker = blocker;
       // In seconds, not loops: a simulated loop is as long as the machine is busy.
       shotSeconds += state.equals("SCORE") ? t - lastT : 0;
       lastT = t;
@@ -133,7 +155,9 @@ class TrenchBumpAutoSimTest {
     assertTrue(shotSeconds > 1.5, "it scored for " + shotSeconds + " s over the two sweeps");
     assertTrue(firstShotAt < 10.5, "the first sweep reached its clear shot point in " + firstShotAt + " s");
 
-    Scheduler.getDefault().cancelAll();
-    HAL.shutdown();
+    } finally {
+      Scheduler.getDefault().cancelAll();
+      HAL.shutdown();
+    }
   }
 }

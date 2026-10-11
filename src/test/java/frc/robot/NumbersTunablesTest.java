@@ -109,10 +109,13 @@ class NumbersTunablesTest {
   void theControlsAreOnePadListedOnce() {
     List<Control> bindings = NumbersControls.bindings();
     Set<String> seen = new HashSet<>();
+    Set<String> chords = new HashSet<>();
     for (Control c : bindings) {
       assertTrue(seen.add(c.controller() + "/" + c.control()), "listed twice: " + c.control());
-      assertFalse(c.combo(), "no chords");
+      if (c.combo()) chords.add(c.control());
     }
+    assertEquals(Set.of("LT + right-stick click", "LT + left-stick click"), chords,
+        "only the two deliberate held-intake reach adjustments are chords");
     // The driver's own sheet, 2026-10-07: one driver, an Xbox-style pad, no operator.
     for (Control c : bindings) {
       assertEquals("Driver", c.controller(), "there is no operator: " + c.control());
@@ -129,7 +132,7 @@ class NumbersTunablesTest {
     assertTrue(seen.contains("Driver/D-pad left"), "eject");
     assertTrue(seen.contains("Driver/D-pad up"), "retract the intake");
     assertTrue(seen.contains("Driver/Y"), "explicit held shuttle independent of RT's zone choice");
-    assertEquals(14, bindings.size(), "two sticks and the twelve the driver mapped");
+    assertEquals(16, bindings.size(), "two sticks, twelve driver buttons, and two intake reach chords");
     for (Control c : bindings) {
       String action = c.action().toLowerCase();
       // Not buttons any more: letting go is the stop, and the limit and the help level are set in code.

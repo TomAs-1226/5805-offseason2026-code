@@ -120,9 +120,9 @@ class ShuffleTest {
         .setDouble(1.2);
     deploy.measured = Deploy.DEPLOYED_LENGTH_INCHES;
     scoreAt(0);
-    assertEquals(12.35, deploy.goal, 1e-9, "the sweep starts at the actual deployed position");
+    assertEquals(12.55, deploy.goal, 1e-9, "the sweep starts at the actual deployed position");
     scoreAt(.6);
-    assertEquals(9.675, deploy.goal, 1e-9);
+    assertEquals(9.775, deploy.goal, 1e-9, "halfway from the current opening to the unchanged 7-inch floor");
     scoreAt(1.2);
     assertEquals(7.0, deploy.goal, 1e-9, "fully-out offset never changes inward compression");
     scoreAt(30);

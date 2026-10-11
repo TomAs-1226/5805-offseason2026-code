@@ -68,7 +68,11 @@ public sealed interface RoutineStep {
      * a leg arrives with is the path's, not the shot's (581's LEFT_SHOOT arrives about 40 degrees off the hub):
      * without the aim the heading gate never opens.
      */
-    record AimedShot(double minSeconds, double maxSeconds) implements RoutineStep {}
+    record AimedShot(double minSeconds, double maxSeconds, boolean useRemainingAutoTime) implements RoutineStep {
+        public AimedShot(double minSeconds, double maxSeconds) {
+            this(minSeconds, maxSeconds, false);
+        }
+    }
 
     /**
      * One of two aimed shots, chosen as the step starts: {@code whenPoseIsFresh} if a camera has placed

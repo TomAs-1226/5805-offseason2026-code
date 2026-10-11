@@ -48,6 +48,13 @@ public final class NumbersAiming implements AimingStatus {
     private double headingRad = Double.NaN;
     private double speedMps;
     private boolean red;
+    private boolean trackDriveOwnership;
+    private boolean driveApplied;
+
+    /** Production uses actual yaw ownership; isolated arithmetic models assume their requests are applied. */
+    public void trackDriveOwnership() {
+        trackDriveOwnership = true;
+    }
 
     public NumbersAiming(ShotAim aim, AimedDrive aimedDrive) {
         this.aim = aim;
@@ -168,6 +175,10 @@ public final class NumbersAiming implements AimingStatus {
         this.headingRad = headingRad;
         this.speedMps = speedMps;
         this.red = red;
+        if (trackDriveOwnership) {
+            aim.tracker().setControlApplied(driveApplied);
+            driveApplied = false;
+        }
         ShotAim.Mode mode = poseUsable.getAsBoolean() ? modeFor(state) : null;
         double[] target = mode == null ? null
                 : mode == ShotAim.Mode.SCORE ? (red ? RED_HUB : BLUE_HUB)
@@ -195,7 +206,9 @@ public final class NumbersAiming implements AimingStatus {
 
     /** Drive the swerve at the aim this loop; false when there is no aim and the caller should drive as usual. */
     public boolean drive(SwerveDrivetrain<?, ?, ?> drivetrain) {
-        return aim.active() && aimedDrive.apply(drivetrain, aim);
+        boolean applied = aim.active() && aimedDrive.apply(drivetrain, aim);
+        driveApplied |= applied;
+        return applied;
     }
 
     /** The distance for the shooter's speed and hood, m, while aiming; NaN otherwise. */

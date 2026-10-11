@@ -36,6 +36,12 @@ class ShotTuningSimTest {
       nt.getEntry(ShooterGainTuning.KP_KEY).setDouble(ShooterConfig.KP);
       nt.getEntry(ShooterGainTuning.KS_KEY).setDouble(ShooterConfig.KS);
       nt.getEntry(ShooterGainTuning.KV_KEY).setDouble(ShooterConfig.KV);
+      assertEquals(1555.0 / 1560.0, ShooterConfig.DEFAULT_SCORE_RPM_TRIM, 1e-12,
+          "the independent scoring trim lowers the 1560 RPM reference by five RPM");
+      nt.getEntry(ShooterConfig.SCORE_RPM_TRIM_KEY).setDouble(1555.0 / 1560.0);
+      nt.getEntry(ShooterConfig.NEAR_RPM_TRIM_KEY).setDouble(1.0);
+      nt.getEntry(ShooterConfig.FAR_RPM_TRIM_KEY).setDouble(1.0);
+      nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(0.0);
       var shooter = new Shooter();
       shooter.getMechanism().getPrimaryMotor().getTalonFX().getSimState().setSupplyVoltage(12.0);
       shooter.getMechanism().simulationPeriodic();
@@ -70,7 +76,9 @@ class ShotTuningSimTest {
       manager.holdScore(true); // Normal range tuning; force now deliberately uses the fixed close preset.
       manager.periodic();
       assertEquals(22.5, nt.getEntry("/Catalyst/Hood/GoalAngle").getDouble(0), 1e-6);
-      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(2.38)*1.2,
+      double expectedTrimmedRpm = ShooterConfig.DISTANCE_TO_SCORE_RPM.get(2.38)
+          * 1.2 * (1555.0 / 1560.0);
+      assertEquals(expectedTrimmedRpm,
           nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0), 1e-6);
       nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(1425.0);
       manager.periodic();
@@ -86,7 +94,7 @@ class ShotTuningSimTest {
       nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(0.0);
       manager.holdScore(true);
       manager.periodic();
-      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(2.38)*1.2,
+      assertEquals(expectedTrimmedRpm,
           nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0), 1e-6,
           "zero immediately restores the original table plus saved trims");
       nt.getEntry(ShooterConfig.HOOD_OFFSET_KEY).setDouble(-5.0);

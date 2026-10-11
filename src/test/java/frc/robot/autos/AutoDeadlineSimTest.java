@@ -138,6 +138,54 @@ class AutoDeadlineSimTest {
     }
 
     @Test
+    void finalVolleyReceivesActualRemainingTimeAndStopsAtAbsoluteAutoDeadline() {
+        double[] supplied = {Double.NaN, Double.NaN};
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                (min, max) -> {
+                    supplied[0] = min;
+                    supplied[1] = max;
+                    return frc.lib.catalyst.command.Commands.waitSeconds(30);
+                }, () -> true, () -> true, context().movingAim());
+        Command command = AutoRoutines.toCommand(List.of(new RoutineStep.WaitSeconds(17),
+                new RoutineStep.AimedShot(.6, .9, true)), ctx);
+        double elapsed = run(command, 21);
+        assertEquals(.6, supplied[0], 1e-9);
+        assertTrue(supplied[1] > 2.30 && supplied[1] < 2.46,
+                "remaining time is evaluated after travel, rather than the old .9 cap: " + supplied[1]);
+        assertTrue(elapsed >= 19.8 && elapsed < 20, "absolute deadline still applies: " + elapsed);
+        assertStopped(command);
+        assertEquals(0, AutoRoutines.remainingAutoSeconds(10, Double.NaN));
+        assertEquals(0, AutoRoutines.remainingAutoSeconds(10, 9));
+        assertEquals(0, AutoRoutines.remainingAutoSeconds(10, 30));
+        assertEquals(19.45, AutoRoutines.remainingAutoSeconds(10, 10), 1e-9);
+        assertEquals(.25, AutoRoutines.remainingAutoSeconds(10, 29.2), 1e-9);
+        assertEquals(0, AutoRoutines.remainingAutoSeconds(10, 29.46));
+    }
+
+    @Test
+    void normalFinalVolleyLeavesTimeForCooperativeCleanup() {
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(max),
+                () -> true, () -> true, context().movingAim());
+        Command command = AutoRoutines.toCommand(List.of(new RoutineStep.WaitSeconds(17),
+                new RoutineStep.AimedShot(.6, .9, true)), ctx);
+        double elapsed = run(command, 21);
+        assertTrue(elapsed >= 19.45 && elapsed < 19.8, "normal completion has cleanup headroom: " + elapsed);
+        assertStopped(command);
+    }
+
+    @Test
+    void finalVolleyCanEndWhenItsNormalShotReportsClear() {
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(min),
+                () -> true, () -> true, context().movingAim());
+        Command command = AutoRoutines.toCommand(List.of(new RoutineStep.AimedShot(.6, .9, true)), ctx);
+        double elapsed = run(command, 21);
+        assertTrue(elapsed >= .6 && elapsed < .8, "cleared volley need not consume auto clock: " + elapsed);
+        assertStopped(command);
+    }
+
+    @Test
     void centerAutoWarmsWithoutFeedThenZerosBeforeNormalShotAndCleansUpAtDeadline() {
         robot.drive.resetPose(AutoRoutines.centerStart(false));
         robot.robotManager.setAutoWarmup(() -> true);
