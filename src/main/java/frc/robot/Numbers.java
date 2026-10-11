@@ -58,6 +58,7 @@ import frc.robot.deploy.Deploy;
 import frc.robot.drive.AssistLevel;
 import frc.robot.drive.DriveOwner;
 import frc.robot.drive.DriverPreset;
+import frc.robot.drive.FieldAbsoluteDrive;
 import frc.robot.drive.FieldAssist;
 import frc.robot.drive.Overdrive;
 import frc.robot.drive.PivotTurn;
@@ -257,6 +258,8 @@ public final class Numbers {
   public final AutoStartCheck startCheck;
   public final PhysicsCore physics;
   public final PhysicsConstraints constraints;
+  /** A little less launch margin for normal teleop; aimed driving retains the existing limits. */
+  private final PhysicsConstraints responsiveTeleopConstraints;
   /** The pre-drive system check (the System check mode; Console's pre-match card). */
   public final SystemCheck checks;
   /** Wheel zeroing, module checks, and braking except during an explicit calibration hold. */
@@ -303,6 +306,9 @@ public final class Numbers {
       .getDoubleTopic(NumbersTunables.DEADBAND).getEntry(Constants.Driving.DEADBAND);
   private final DoubleEntry speedCap = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.SPEED_CAP).getEntry(Constants.Driving.MAX_SPEED);
+  private final BooleanEntry closedLoopVelocity = NetworkTableInstance.getDefault()
+      .getBooleanTopic(NumbersTunables.CLOSED_LOOP_VELOCITY).getEntry(true);
+  private final FieldAbsoluteDrive teleopFieldDrive = new FieldAbsoluteDrive(this::teleopVelocityMode);
   private final DoubleEntry rumbleStrength = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.RUMBLE_STRENGTH).getEntry(1.0);
   private final DoubleEntry aimKp = NetworkTableInstance.getDefault()
@@ -359,6 +365,7 @@ public final class Numbers {
     curveEntry.set(Constants.Driving.DEFAULT_CURVE.name());
     stickDeadband.set(Constants.Driving.DEADBAND);
     speedCap.set(Constants.Driving.MAX_SPEED);
+    closedLoopVelocity.set(true);
     rumbleStrength.set(1.0);
     rumbleOn.values().forEach(on -> on.set(true));
     aimKp.set(NumbersTunables.AIM_KP_DEFAULT);
@@ -461,7 +468,7 @@ public final class Numbers {
     aiming = new NumbersAiming(
         new ShotAim(new AimDriveShaper(
             new AimDriveShaper.Config().maxModuleSpeed(drive.getMaxSpeedMPS()), wheelPositions())),
-        new AimedDrive());
+        new AimedDrive(this::teleopVelocityMode));
     aiming.setField(new RebuiltFieldAnswers(Numbers::red));
     aiming.setPosePlaced(() -> posePlaced);
     aiming.setTimeOfFlightTables(
@@ -493,6 +500,12 @@ public final class Numbers {
         .physics(physics)
         .stability(StabilityModel.ofChassisOnly(model))
         .maxSpeedMps(drive.getMaxSpeedMPS())
+        .build();
+    responsiveTeleopConstraints = PhysicsConstraints.builder()
+        .physics(physics)
+        .stability(StabilityModel.ofChassisOnly(model))
+        .maxSpeedMps(drive.getMaxSpeedMPS())
+        .usableFraction(.95)
         .build();
 
     vision = new VisionSubsystem(visionConfig());
@@ -820,8 +833,9 @@ public final class Numbers {
           SharedControl.Decision d = sharedDecision;
           // No decision, or one the loop has stopped renewing (the managers paused, a loop overrun):
           // stand still rather than keep sending what the sticks said a while ago.
-          if (d == null || !(Timer.getTimestamp() - sharedDecisionTime <= Constants.Driving.STALE_DECISION_S)) {
-            drive.driveFieldAbsolute(0.0, 0.0, 0.0);
+          if (d == null || !FieldAbsoluteDrive.freshDecision(Timer.getTimestamp(), sharedDecisionTime,
+              Constants.Driving.STALE_DECISION_S)) {
+            teleopFieldDrive.apply(drivetrain, 0.0, 0.0, 0.0);
             return;
           }
           // The aim owns the heading with its own controller and feedforward (aiming.drive). A loop
@@ -844,11 +858,11 @@ public final class Numbers {
           if (frc.robot.config.DSOptions.ASSIST_SHADOW.get()) {
             // Shadow mode: the decision is computed and logged; the sticks alone drive.
             double[] raw = rawVelocity;
-            drive.driveFieldAbsolute(raw[0], raw[1], rawOmega);
+            teleopFieldDrive.apply(drivetrain, raw[0], raw[1], rawOmega);
             return;
           }
           double[] v = aiming.shotAim().limitTranslation(sharedVelocity[0], sharedVelocity[1]);
-          drive.driveFieldAbsolute(v[0], v[1], d.omega());
+          teleopFieldDrive.apply(drivetrain, v[0], v[1], d.omega());
           if (aiming.shotAim().active()) {
             // A driver's turn override keeps the shot's cap. Remember the actual sent velocity so
             // releasing the shot resumes the acceleration limiter here, not at its uncapped request.
@@ -857,6 +871,11 @@ public final class Numbers {
         })
         .beforeStarting(this::resetSharedControl)
         .withName("Teleop drive");
+  }
+
+  /** Autonomous always retains its established native open-loop requests. */
+  private boolean teleopVelocityMode() {
+    return RobotState.isTeleop() && closedLoopVelocity.get(true);
   }
 
   /**
@@ -1044,9 +1063,11 @@ public final class Numbers {
     double[] sending = limiter.velocity();
     double changeX = wantX - sending[0];
     double changeY = wantY - sending[1];
+    PhysicsConstraints launchConstraints = !aiming.shotAim().active() && RobotState.isTeleopEnabled()
+        ? responsiveTeleopConstraints : constraints;
     double launchLimit = Math.hypot(changeX, changeY) > 1e-6
-        ? constraints.maxAccelerationMpsSq(new Translation2d(changeX, changeY))
-        : constraints.maxAccelerationMpsSq();
+        ? launchConstraints.maxAccelerationMpsSq(new Translation2d(changeX, changeY))
+        : launchConstraints.maxAccelerationMpsSq();
     double brakingLimit = physics.drivetrainModel().maxSafeAccelerationMpsSq();
     double accel = Double.POSITIVE_INFINITY;
     double decel = Double.POSITIVE_INFINITY;

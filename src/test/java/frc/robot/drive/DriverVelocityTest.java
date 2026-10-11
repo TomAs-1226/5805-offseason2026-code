@@ -2,9 +2,82 @@ package frc.robot.drive;
 
 import static org.junit.jupiter.api.Assertions.*;
 import frc.lib.catalyst.autonomy.VelocityLimiter;
+import frc.lib.catalyst.physics.PhysicsCore;
+import frc.lib.catalyst.physics.constraints.PhysicsConstraints;
+import frc.lib.catalyst.physics.model.RobotModel;
+import frc.lib.catalyst.physics.model.StabilityModel;
+import org.wpilib.math.geometry.Translation2d;
 import org.junit.jupiter.api.Test;
 
 class DriverVelocityTest {
+  @Test void invalidNativeInputsBecomeOneZeroRequestInEitherLiveMode() {
+    for (boolean closedLoop : new boolean[] {false, true}) {
+      var drive = new FieldAbsoluteDrive(() -> closedLoop);
+      for (double[] invalid : new double[][] {
+          {Double.NaN, 1, 2}, {1, Double.POSITIVE_INFINITY, 2}, {1, 2, Double.NEGATIVE_INFINITY}}) {
+        var request = drive.request(invalid[0], invalid[1], invalid[2]);
+        assertEquals(0, request.VelocityX, 0);
+        assertEquals(0, request.VelocityY, 0);
+        assertEquals(0, request.RotationalRate, 0);
+      }
+    }
+  }
+
+  @Test void staleInvalidAndFutureDriverDecisionsCannotRemainFresh() {
+    assertTrue(FieldAbsoluteDrive.freshDecision(10, 10, .1));
+    assertTrue(FieldAbsoluteDrive.freshDecision(10.09, 10, .1));
+    assertFalse(FieldAbsoluteDrive.freshDecision(10.11, 10, .1));
+    assertFalse(FieldAbsoluteDrive.freshDecision(9.99, 10, .1));
+    assertFalse(FieldAbsoluteDrive.freshDecision(Double.NaN, 10, .1));
+    assertFalse(FieldAbsoluteDrive.freshDecision(10, Double.POSITIVE_INFINITY, .1));
+  }
+
+  @Test void lessLaunchMarginRetainsThePhysicalLimitAndPresetCeiling() {
+    var model = RobotModel.builder().massKg(139.8 * .45359237)
+        .footprintMeters(23.5 * .0254, 22 * .0254).wheelRadiusMeters(.0508)
+        .centerOfMassHeightMeters(.25).coefficientOfFriction(1.1).build();
+    var physics = PhysicsCore.builder().robotModel(model).clock(() -> 0)
+        .withLogging(false).withAlerts(false).build();
+    var normal = PhysicsConstraints.builder().physics(physics)
+        .stability(StabilityModel.ofChassisOnly(model)).build();
+    var responsive = PhysicsConstraints.builder().physics(physics)
+        .stability(StabilityModel.ofChassisOnly(model)).usableFraction(.95).build();
+    var direction = new Translation2d(0, -1);
+    double physical = physics.drivetrainModel().maxSafeAccelerationMpsSq();
+    double oldLaunch = Math.min(DriverPreset.NEUTRAL.accelMpsSq, normal.maxAccelerationMpsSq(direction));
+    double newLaunch = Math.min(DriverPreset.NEUTRAL.accelMpsSq, responsive.maxAccelerationMpsSq(direction));
+    assertTrue(newLaunch > oldLaunch);
+    assertTrue(newLaunch <= physical && newLaunch <= DriverPreset.NEUTRAL.accelMpsSq);
+    assertEquals(normal.maxAccelerationMpsSq(direction) * .95 / .85,
+        responsive.maxAccelerationMpsSq(direction), 1e-9);
+  }
+
+  @Test void fullSpeedReversalBrakesBeforeLaunchingInTheOppositeDirection() {
+    var limiter = new VelocityLimiter();
+    limiter.reset(0, 4.020836);
+    boolean reversed = false;
+    for (int i = 0; i < 20; i++) {
+      double[] before = limiter.velocity();
+      double[] command = DriverVelocity.limit(limiter, .02, 0, -4.020836, 10, 12,
+          Double.POSITIVE_INFINITY);
+      assertEquals(0, command[0], 1e-12);
+      double change = Math.abs(command[1] - before[1]);
+      assertTrue(change <= (before[1] > 0 ? 12 : 10) * .02 + 1e-12);
+      if (command[1] < 0) reversed = true;
+    }
+    assertTrue(reversed, "opposed full-stick motion must cross zero within 400 ms at the preset's braking bound");
+  }
+
+  @Test void diagonalDirectionChangeUsesOneVectorAccelerationBudget() {
+    var limiter = new VelocityLimiter();
+    limiter.reset(0, 0);
+    double[] command = DriverVelocity.limit(limiter, .02, 4, 4, 10, 12,
+        Double.POSITIVE_INFINITY);
+    assertEquals(.2, Math.hypot(command[0], command[1]), 1e-12,
+        "two axes must not each spend the full acceleration budget");
+    assertEquals(command[0], command[1], 1e-12);
+  }
+
   @Test void fullStickBehindAScoringCapDoesNotDelayAStrafeReversal() {
     var limiter = new VelocityLimiter();
     for (int i = 0; i < 100; i++) DriverVelocity.limit(limiter, .02, 0, 5, 9, 10, .75);

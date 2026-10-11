@@ -37,6 +37,8 @@ final class NumbersTunables {
   /** The hardest launch and stop the shared control lets the sticks ask, m/s^2. */
   static final String ACCEL_LIMIT = DRIVER + "AccelLimitMps2";
   static final String DECEL_LIMIT = DRIVER + "DecelLimitMps2";
+  /** Teleop only: track wheel velocity, or fall back to the established open-loop voltage mode. */
+  static final String CLOSED_LOOP_VELOCITY = DRIVER + "ClosedLoopVelocity";
   /** The heading hold's gain, rad/s per radian. */
   static final String HOLD_KP = DRIVER + "HoldKp";
   /** Intake and face: how hard, and how fast at most, the robot swings to face the left stick. */
@@ -115,6 +117,7 @@ final class NumbersTunables {
     t.add(Tunable.number(TURN_DEADBAND, "Turn stick deadband", feel, 0.0, 0.4, 0.005, null));
     t.add(Tunable.number(ACCEL_LIMIT, "Launch limit", feel, 1.0, 30.0, 0.5, "m/s²"));
     t.add(Tunable.number(DECEL_LIMIT, "Stop limit", feel, 1.0, 30.0, 0.5, "m/s²"));
+    t.add(Tunable.toggle(CLOSED_LOOP_VELOCITY, "Teleop closed-loop drive velocity", feel));
     t.add(Tunable.number(HOLD_KP, "Heading hold gain", feel, 0.0, 15.0, 0.25, null));
     t.add(Tunable.number(FACE_TRAVEL_KP, "Intake and face: heading gain", feel, 0.0, 15.0, 0.25, null));
     t.add(Tunable.number(FACE_TRAVEL_MAX_RATE, "Intake and face: turn-rate limit", feel, 0.5, 10.0, 0.25, "rad/s"));

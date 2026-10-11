@@ -1,5 +1,15 @@
 # October 10 field follow-up
 
+## Teleop drive responsiveness
+
+Normal and aimed teleop now use native closed-loop wheel velocity by default, with the existing
+voltage-output drive gains. A live Driver feel switch restores the previous open-loop requests.
+Normal un-aimed teleop uses a 0.95 physical launch margin rather than 0.85, retaining preset limits,
+vector braking, current limits and top speed. Aiming keeps its established physical margin and
+0.75 m/s scoring cap. Autonomous request mode and path settings are unchanged. See
+[Drive response check](DRIVE_RESPONSE_CHECK.md) for the short hardware check and fallback.
+This offline change has not been physically validated or deployed while the robot is unavailable.
+
 ## Automatic collection-stall recovery
 
 Collection on the usable right CAN31 now watches cached, status-valid motor velocity and stator
