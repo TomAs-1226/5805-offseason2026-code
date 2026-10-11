@@ -647,8 +647,9 @@ public final class AutoRoutines {
                 new PathPoint(7.00, BUMP_Y, -90, 2.2).gated(BUMP_GATE_M),
                 new PathPoint(7.40, 6.00, -90, SHALLOW_ENTRY_SPEED),
                 new PathPoint(7.40, 5.50, -90, SHALLOW_ENTRY_SPEED),
-                new PathPoint(7.40, 3.10, -90, SWEEP_SPEED),
-                new PathPoint(6.65, 2.45, 180, SHALLOW_ENTRY_SPEED));
+                // Finish on the straight bumper sweep. The old short diagonal tail overshot
+                // its end projection and left lateral error with the follower already braking to zero.
+                new PathPoint(7.40, 3.10, -90, SWEEP_SPEED));
     }
 
     private static void retainDisruptorStow(RobotManager manager) {

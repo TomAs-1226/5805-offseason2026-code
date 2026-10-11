@@ -24,7 +24,7 @@ This is 0.30 m farther toward our wall than Center back-and-shoot; do not use th
 It first tucks the intake (maximum 3 seconds; already tucked can proceed immediately), moves
 sideways toward the upper Blue bump lane, and crosses backward with the chassis square at the
 current 3.0 m/s bump cap. After clearing the ramp it curves into the neutral-zone Fuel strip,
-sweeps across its width, and curls inward, stopping in the neutral zone. Red mirrors the route
+sweeps across its width, and stops straight in the neutral zone at Blue (7.40 m, 3.10 m). Red mirrors the route
 by a 180-degree field rotation. Open sweep segments use the current 3.2 m/s cap; tight turns
 retain the current 2.2/2.6 m/s limits and normal acceleration. The follower rounds the waypoints;
 it is not a time-based spline or a promise to hit the speed cap everywhere.
@@ -34,7 +34,9 @@ reasserts stow through the wait, driving and cleanup. It cannot leave until actu
 and holds drive output at zero if tuck is lost. Existing bounded retract-assist may run while
 tucking; rollers stay neutral after stow. The route's full bumper footprint stays on our half
 of the neutral zone. Curve traversal is bounded at 12 seconds, with the usual global timeout
-and cancellation neutralization. It ends in the middle; coordinate this route with partners.
+and cancellation neutralization. Existing 70 A auto travel supply is reasserted while driving;
+cleanup explicitly restores idle power (40 A drive supply). It ends in the middle; coordinate
+this route with partners.
 
 Select a named auto directly in Driver Station, or select Selected on dashboard there and choose
 the name in Console. Existing physical placement and wheel/calibration checks still apply.
