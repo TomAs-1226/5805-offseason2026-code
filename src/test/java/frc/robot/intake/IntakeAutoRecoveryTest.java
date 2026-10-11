@@ -34,7 +34,7 @@ class IntakeAutoRecoveryTest {
         Intake.MotorLoad[] load = {new Intake.MotorLoad(70, 12, true)};
         Intake intake = new Intake(() -> now[0], () -> true, () -> load[0]);
         var hopper = new HopperManager(new HomedDeploy(), intake, new Conveyor(), new Feeder(),
-                () -> true, () -> true, () -> now[0]);
+                () -> true, () -> true);
         var nt = NetworkTableInstance.getDefault();
         nt.getEntry(Intake.COLLECTION_VOLTS_KEY).setDouble(Intake.DEFAULT_COLLECTION_VOLTS);
         hopper.setOperatorWantsStow(false);
