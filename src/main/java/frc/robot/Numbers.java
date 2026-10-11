@@ -497,7 +497,8 @@ public final class Numbers {
         .poseSource(drive::getPose)
         .chassisSpeedsSource(drive::getChassisSpeeds)
         .moduleStatesSource(drive::getModuleVelocities)
-        .dualIMU(imu)
+        // Beta16 onboard acceleration reports HAL Error3 each loop. Use the fresh Pigeon
+        // acceleration below; Physics Core derives yaw acceleration without the optional pair.
         .accelerationSource(this::freshPhysicsAcceleration)
         .build();
     // Physics Core computes limits; applying them is this class's decision, in periodic(). The
@@ -1101,7 +1102,8 @@ public final class Numbers {
     boolean reanchored = reversalAnchor.update(limiter,
         RobotState.isTeleopEnabled() && !aiming.shotAim().active() && level.smooths(),
         wantX, wantY, measuredX, measuredY, nativeAge,
-        drivetrain.isOdometryValid() && !physics.analyze().isDisturbed(), drive.getMaxSpeedMPS());
+        drivetrain.isOdometryValid() && !physics.analyze().isDisturbed(), drive.getMaxSpeedMPS(),
+        measuredState.Timestamp);
     double[] sending = limiter.velocity();
     double changeX = wantX - sending[0];
     double changeY = wantY - sending[1];
