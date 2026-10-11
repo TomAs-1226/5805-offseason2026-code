@@ -61,3 +61,6 @@ cleanup, tuck gating, intake recovery, drive reversal, multi-tag selection and p
 They cannot establish physical bump traction, ball capture, shot accuracy or pulley condition.
 Confirm the disabled deploy's verified commit and physically check those items before relying on
 a new route. Pre-match diagnostics remain advisory and do not gate loading or enable.
+
+Offline camera UI/preflight defaults use the confirmed rear camera at 10.58.5.13.
+Its NetworkTables name, mount calibration and on-device exposure are unchanged.

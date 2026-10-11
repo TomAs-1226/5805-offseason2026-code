@@ -411,7 +411,7 @@ public final class Constants {
     // Thomas confirmed matching rear-camera geometry with 581 on 2026-10-08. Use this transform
     // as the initial configuration; the placeholder records that its pose has not been checked here.
     public static final Camera SHOOTER = placeholder("Vision.SHOOTER",
-        new Camera("limelight-shooter", "10.58.5.11", from581(-12.6378, -0.0002, 16.156, 20.0, 180.0, 0.0)));
+        new Camera("limelight-shooter", "10.58.5.13", from581(-12.6378, -0.0002, 16.156, 20.0, 180.0, 0.0)));
     public static final Camera LEFT = placeholder("Vision.LEFT",
         new Camera("limelight-left", "10.58.5.12", from581(-7.5115, -13.9087, 16.5995, 15.0, 90.0, 0.0)));
     public static final Camera RIGHT = placeholder("Vision.RIGHT",

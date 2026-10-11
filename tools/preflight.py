@@ -2,7 +2,7 @@
 """Advisory systems check for Numbers. Read-only: it never publishes a value.
 
     python tools/preflight.py
-    python tools/preflight.py --robot 10.58.5.2 --camera 10.58.5.11 --listen 3
+    python tools/preflight.py --robot 10.58.5.2 --camera 10.58.5.13 --listen 3
 
 It joins the robot's NetworkTables as the client "numbers-preflight", listens for a few seconds, asks
 each Limelight's own HTTP API what it sees, and prints one line per check:
@@ -36,8 +36,8 @@ HUB = {"Blue": (4.6255, 4.0346), "Red": (11.9155, 4.0346)}
 FIELD_CENTRE = (8.2705, 4.0345)
 RED_HUB_TAGS = {2, 3, 4, 5, 8, 9, 10, 11}
 BLUE_HUB_TAGS = {18, 19, 20, 21, 24, 25, 26, 27}
-# Constants.Vision: the fitted rear shooter camera.
-CAMERAS = {"limelight-shooter": "10.58.5.11"}  # the one camera fitted (2026-10-07); Constants.Vision.ALL
+# Last confirmed shop address for the fitted rear shooter camera.
+CAMERAS = {"limelight-shooter": "10.58.5.13"}  # confirmed by Thomas in the current shop session
 NUMBERS = "/Catalyst/Numbers/"
 
 results = []

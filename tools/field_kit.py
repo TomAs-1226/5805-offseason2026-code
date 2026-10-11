@@ -69,14 +69,14 @@ def main():
             if choice == '1':
                 run([sys.executable, calib, 'doctor'])
             elif choice == '2':
-                run([sys.executable, ROOT/'tools/preflight.py', '--camera', '10.58.5.11'])
+                run([sys.executable, ROOT/'tools/preflight.py', '--camera', '10.58.5.13'])
             elif choice == '3':
                 link = Path.home()/'Desktop/Catalyst Console.lnk'
                 if not link.exists():
                     raise ValueError('Use the installed Catalyst Console Start Menu shortcut.')
                 os.startfile(link)
             elif choice == '4':
-                webbrowser.open('http://10.58.5.11:5801')
+                webbrowser.open('http://10.58.5.13:5801')
             elif choice == '5':
                 tag = int(input('Tag ID: '))
                 normal = number('Distance outward from tag FRONT plane to ROBOT CENTER (not bumper)', distance=True)
