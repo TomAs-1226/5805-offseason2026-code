@@ -108,7 +108,8 @@ final class NumbersTuning {
           // Revision 2 lets a later deliberate 1.8 s choice survive a reboot.
           if ("1".equals(loaded.getProperty(REVISION))
               && setting.key().equals(NumbersTunables.SWEEP_SECONDS) && raw == 1.8) {
-            value = HopperManager.DEFAULT_SCORE_SWEEP_SECONDS;
+            // Preserve the historical revision-1 migration; new defaults do not rewrite saved tuning.
+            value = 1.2;
             migrated = true;
           }
         } catch (RuntimeException e) {

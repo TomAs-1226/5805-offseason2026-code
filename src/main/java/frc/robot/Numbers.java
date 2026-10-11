@@ -552,7 +552,7 @@ public final class Numbers {
               public void end() {
                 autoShotVelocity = null;
               }
-            }), () -> {
+            }, deploy::isBumpReady), () -> {
               double age = localization.secondsSinceFix(Timer.getTimestamp());
               return localization.healthy() && localization.trustworthy()
                   && Double.isFinite(age) && age >= 0 && age < .25;

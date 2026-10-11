@@ -1014,6 +1014,27 @@ public final class AutoRoutines {
         return false;
     }
 
+    /** Only the nearest authored entry gate of the physical square crossing accepts partial tuck. */
+    static int bumpEntryGate(List<PathPoint> points) {
+        var crossing = BumpTraversal.find(points);
+        if (crossing == null) return -1;
+        for (int i = 1; i < points.size(); i++) {
+            PathPoint a = points.get(i - 1), b = points.get(i);
+            if (Math.abs(a.y() - crossing.laneY()) > 1e-6
+                    || Math.abs(b.y() - crossing.laneY()) > 1e-6
+                    || (a.x() - crossing.centerX()) * (b.x() - crossing.centerX()) >= 0) continue;
+            for (int j = i - 1; j >= 0; j--) {
+                PathPoint p = points.get(j);
+                if (Math.abs(p.y() - crossing.laneY()) > 1e-6
+                        || Math.abs(Math.IEEEremainder(p.headingDeg() - crossing.headingDeg(), 360)) > 1e-6)
+                    return -1;
+                if (p.gateM() > 0) return p.gateM() <= .15 ? j : -1;
+            }
+            return -1;
+        }
+        return -1;
+    }
+
     /** Keep wheel-speed headroom for translation while a fresh IMU says the bump is loaded. */
     static double pathTurnRate(double requestedRadps, boolean bumpPath, boolean holdingAtGate,
             double vxMps, double vyMps, double freshInclinationDeg) {
@@ -1059,6 +1080,7 @@ public final class AutoRoutines {
         PathArrival arrival = new PathArrival();
         boolean[] asked = new boolean[1];
         boolean bumpPath = containsBumpCrossing(step.bluePoints());
+        int bumpEntry = bumpEntryGate(step.bluePoints());
         Unstick unstick = new Unstick();
         return drive.run(() -> {
                     if (retainTuck) {
@@ -1085,12 +1107,17 @@ public final class AutoRoutines {
                     // Into a trench only with the intake tucked in: out, it reaches past the bumper,
                     // and after a shot it is still on its way back.
                     boolean tucked = ctx.intakeStowed() == null || ctx.intakeStowed().getAsBoolean();
+                    boolean bumpReady = ctx.intakeBumpReady() == null ? tucked
+                            : ctx.intakeBumpReady().getAsBoolean();
                     PathFollower.Output out = follower[0].update(
-                            pose.getX(), pose.getY(), pose.getRotation().getDegrees(), dt, tucked);
+                            pose.getX(), pose.getY(), pose.getRotation().getDegrees(), dt,
+                            gate -> !retainTuck && gate == bumpEntry ? bumpReady : tucked);
                     CatalystLog.log("Numbers/Auto/IntakeTucked", tucked);
+                    CatalystLog.log("Numbers/Auto/IntakeBumpReady", bumpReady);
                     double inclination = ctx.robotManager().chassisInclinationDeg();
                     BumpTraversal.Result crossing = traversal[0].update(out, pose.getX(), pose.getY(),
-                            pose.getRotation().getDegrees(), inclination, tucked, now);
+                            pose.getRotation().getDegrees(), inclination,
+                            !retainTuck && bumpEntry >= 0 ? bumpReady : tucked, now);
                     double error = Math.toRadians(
                             Math.IEEEremainder(crossing.headingDeg() - pose.getRotation().getDegrees(), 360.0));
                     // Q24 showed saturated yaw correction while tilted, with near-total slip.
@@ -1351,7 +1378,16 @@ public final class AutoRoutines {
             AimedShot aimedShot,
             BooleanSupplier poseIsFresh,
             BooleanSupplier intakeStowed,
-            MovingAim movingAim) {
+            MovingAim movingAim,
+            BooleanSupplier intakeBumpReady) {
+
+        /** Compatibility: callers without a separate bump clearance retain exact stow everywhere. */
+        public AutoContext(SwerveSubsystem drive, RobotManager robotManager, PowerManager power,
+                BooleanSupplier red, AimedShot aimedShot, BooleanSupplier poseIsFresh,
+                BooleanSupplier intakeStowed, MovingAim movingAim) {
+            this(drive, robotManager, power, red, aimedShot, poseIsFresh, intakeStowed,
+                    movingAim, intakeStowed);
+        }
 
         /** A context with no word on the pose or the intake, and no aim on the move. */
         public AutoContext(SwerveSubsystem drive, RobotManager robotManager, PowerManager power,

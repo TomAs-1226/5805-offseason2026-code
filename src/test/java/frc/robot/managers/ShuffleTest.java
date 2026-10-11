@@ -49,8 +49,10 @@ class ShuffleTest {
 
   private static class RecordingIntake extends Intake {
     boolean assisting;
-    @Override public void retractAssist() { assisting = true; }
-    @Override public void idle() { assisting = false; }
+    boolean shooting;
+    @Override public void retractAssist() { assisting = true; shooting = false; }
+    @Override public void shoot() { assisting = false; shooting = true; }
+    @Override public void idle() { assisting = false; shooting = false; }
   }
 
   @BeforeAll
@@ -88,15 +90,15 @@ class ShuffleTest {
 
   @Test
   void fasterNominalSweepRemainsOneInwardStrokeAndFreezesAcrossReadinessPauses() {
-    assertEquals(1.2, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 1e-9);
+    assertEquals(0.8, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 1e-9);
     var duration = NetworkTableInstance.getDefault()
         .getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke");
     duration.setDouble(HopperManager.DEFAULT_SCORE_SWEEP_SECONDS);
     deploy.measured = Deploy.MAX_LENGTH_INCHES;
     scoreAt(0.0);
     assertEquals(11.8, deploy.goal, 1e-9);
-    scoreAt(.6);
-    assertEquals(9.4, deploy.goal, 1e-9, "4.8in stroke advances at 4in/s without changing the endpoint");
+    scoreAt(.4);
+    assertEquals(9.4, deploy.goal, 1e-9, "4.8in stroke advances at 6in/s without changing the endpoint");
     assertTrue(intake.assisting);
     duration.setDouble(3.0); // A live edit must not alter the stroke already sampled.
     clock = 8.0;
@@ -104,14 +106,25 @@ class ShuffleTest {
     hopper.periodic();
     assertEquals(9.4, deploy.goal, 1e-9, "once feeding starts a readiness pause holds progress");
     assertFalse(intake.assisting);
+    assertFalse(intake.shooting, "a readiness pause stops the endpoint feed assist too");
     assertFalse(feeder.shooting);
     scoreAt(8.0);
     assertEquals(9.4, deploy.goal, 1e-9, "resuming neither jumps forward nor re-extends");
-    scoreAt(8.6);
-    assertEquals(7.0, deploy.goal, 1e-9, "finishes after 1.2s of active sweep time");
+    scoreAt(8.4);
+    assertEquals(7.0, deploy.goal, 1e-9, "finishes after .8s of active sweep time");
     scoreAt(30.0);
     assertEquals(7.0, deploy.goal, 1e-9, "one completed stroke stays at the bumper-clearance boundary");
     assertFalse(intake.assisting);
+    assertTrue(intake.shooting, "normal SCORE keeps pushing Fuel inward after the single stroke");
+    clock = 31.0;
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    assertEquals(7.0, deploy.goal, 1e-9);
+    assertFalse(intake.shooting);
+    assertFalse(feeder.shooting);
+    scoreAt(32.0);
+    assertEquals(7.0, deploy.goal, 1e-9, "resuming a completed shot never re-extends the rack");
+    assertTrue(intake.shooting);
   }
 
   @Test
@@ -209,6 +222,7 @@ class ShuffleTest {
     }
     assertEquals(7.0, deploy.goal, 1e-9);
     assertFalse(intake.assisting, "the inward assist stops when the one sweep is complete");
+    assertTrue(intake.shooting, "the separate existing shooting assist keeps Fuel flowing inward");
   }
 
   @Test
@@ -245,6 +259,7 @@ class ShuffleTest {
     robot.periodic();
     hopper.periodic();
     assertNotEquals(HopperManagerState.SCORE, hopper.getState(), "release stops the shooting pipeline");
+    assertFalse(intake.shooting, "release stops the sustained endpoint shooting assist");
     assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.goal, 1e-9, "ordinary idle intent resumes after release");
     robot.holdScore(true);
     scoreAt(4.0);

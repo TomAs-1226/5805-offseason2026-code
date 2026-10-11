@@ -55,7 +55,7 @@ public class HopperManager {
   // Keep the existing dashboard keys: the interval now means the duration of that single sweep.
   // These are plain NT entries, not TunableNumbers (disabled on Numbers). Values are sampled at
   // the start so a live edit cannot reverse a sweep that is already pushing Fuel inward.
-  public static final double DEFAULT_SCORE_SWEEP_SECONDS = 1.2;
+  public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.8;
   private final LiveNumber compactionSweepSeconds =
       new LiveNumber("ShuffleSecondsPerStroke", DEFAULT_SCORE_SWEEP_SECONDS, 0.0, 3.0);
 
@@ -797,7 +797,9 @@ public class HopperManager {
     deployPose = DeployPose.SCORE_COMPACTION;
     deploy.setLengthInches(scoreSweepLengthInches(timestamp.getAsDouble(), measured));
     if (scoreSweepGoalInches > scoreSweepEndInches) intake.retractAssist();
-    else if (state == HopperManagerState.SCORE && shouldBeastMode) intake.shoot();
+    // Keep feeding Fuel inward after the one stroke finishes; readiness pauses still idle
+    // these rollers in PREPARE_SCORE, and the rack remains at its existing safe endpoint.
+    else if (state == HopperManagerState.SCORE) intake.shoot();
     else intake.idle();
   }
 

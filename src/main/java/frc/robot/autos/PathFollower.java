@@ -1,6 +1,7 @@
 package frc.robot.autos;
 
 import java.util.List;
+import java.util.function.IntPredicate;
 
 /**
  * Follows a path of {@link PathPoint}s without stopping at each one: where the robot should be
@@ -180,6 +181,11 @@ public final class PathFollower {
      *     A loose gate, a bump, does not ask.
      */
     public Output update(double x, double y, double headingDeg, double dtSeconds, boolean tightGatesOpen) {
+        return update(x, y, headingDeg, dtSeconds, index -> tightGatesOpen);
+    }
+
+    /** Per-authored-gate prerequisites: a bump clearance cannot open a different trench gate. */
+    public Output update(double x, double y, double headingDeg, double dtSeconds, IntPredicate tightGateOpen) {
         double offPath = locate(x, y);
         int leg = legAt(progress);
         PathPoint end = points.get(points.size() - 1);
@@ -208,7 +214,8 @@ public final class PathFollower {
             double headingOff = Math.abs(Math.IEEEremainder(g.headingDeg() - headingDeg, 360.0));
             double headingTol = GATE_HEADING_DEG;
             boolean tight = g.gateM() <= TIGHT_GATE_M;
-            boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol && (tightGatesOpen || !tight);
+            boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol
+                    && (!tight || tightGateOpen.test(gate));
             if (linedUp && at[gate] - progress < GATE_REACHED_M) {
                 gateCleared = gate;
             }

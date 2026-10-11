@@ -23,6 +23,54 @@ class AutoRoutinesTest {
     private static final double EPS = 1e-6;
 
     @Test
+    void partialTuckOpensOnlyTheAuthoredBumpEntryForBothSidesAndAlliances() {
+        AllianceFlipUtil.configure(frc.robot.field.RebuiltField.FIELD_LENGTH_X,
+                frc.robot.field.RebuiltField.FIELD_WIDTH_Y, AllianceFlipUtil.Symmetry.ROTATIONAL);
+        for (boolean right : new boolean[] {false, true}) {
+            var paths = AutoRoutines.trenchBumpPaths(right, true);
+            for (boolean red : new boolean[] {false, true}) {
+                for (int pathIndex : new int[] {0, 1, 3, 4}) {
+                    var authored = paths.get(pathIndex);
+                    var points = red ? authored.stream().map(AutoRoutines::flipped).toList() : authored;
+                    int gate = AutoRoutines.bumpEntryGate(points);
+                    if (pathIndex == 0) {
+                        assertEquals(-1, gate, "the first departure's trench cannot accept partial tuck");
+                        continue;
+                    }
+                    assertEquals(1, gate, "only the pre-bump entry is relaxed");
+                    var f = new PathFollower(points, PathFollower.Limits.DEFAULT);
+                    PathPoint at = points.get(gate);
+                    // Let projection advance locally from the actual start to the gate.
+                    PathPoint start = points.get(0);
+                    for (int i = 0; i <= 40; i++) {
+                        double fraction = i / 40.0;
+                        f.update(start.x() + (at.x() - start.x()) * fraction,
+                                start.y() + (at.y() - start.y()) * fraction,
+                                at.headingDeg(), .02, ignored -> false);
+                    }
+                    assertTrue(f.update(at.x(), at.y(), at.headingDeg(), .02, ignored -> false).holdingAtGate());
+                    assertFalse(f.update(at.x(), at.y(), at.headingDeg(), .02,
+                            index -> index == gate).holdingAtGate());
+                }
+            }
+        }
+    }
+
+    @Test
+    void aMixedPathStillRequiresFullTuckAtItsOtherTightGate() {
+        var points = List.of(new PathPoint(0, 5.464, 180, 3),
+                new PathPoint(1, 5.464, 180, 3).gated(.15),
+                new PathPoint(2.90, 5.464, 180, 3).gated(.15),
+                new PathPoint(6.15, 5.464, 180, 3));
+        int bumpGate = AutoRoutines.bumpEntryGate(points);
+        assertEquals(2, bumpGate);
+        var f = new PathFollower(points, PathFollower.Limits.DEFAULT);
+        for (int i = 0; i <= 50; i++) f.update(i * .02, 5.464, 180, .02, gate -> gate == bumpGate);
+        assertTrue(f.update(1, 5.464, 180, .02, gate -> gate == bumpGate).holdingAtGate(),
+                "bump-ready cannot open the earlier non-bump tight gate");
+    }
+
+    @Test
     void theClearMovingShotHasAnExplicitCapEvenWhenAimingCannotActivate() {
         double[] diagonal = AutoRoutines.scoringTranslation(-3, 4);
         assertEquals(.75, Math.hypot(diagonal[0], diagonal[1]), EPS);

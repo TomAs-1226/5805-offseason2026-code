@@ -23,6 +23,7 @@ import frc.robot.config.RobotKind;
 import frc.robot.lib.mechanisms.DifferentialLinearMechanism;
 import frc.robot.lib.mechanisms.TravelGuard;
 import org.wpilib.system.Timer;
+import org.wpilib.driverstation.RobotState;
 
 /**
  * The deploy: a two-motor linear extension that pushes the intake/hopper structure out in front of
@@ -74,6 +75,8 @@ public class Deploy {
 
   /** October 9: 0.5 inch farther inward than the previous bumper-flush stop, still 2 inches out. */
   public static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES + 2.0;
+  /** User-approved bump-only partial retraction; trenches still require exact full stow. */
+  public static final double BUMP_READY_LENGTH_INCHES = 10.5;
 
   /** Original calibration endpoint margin, retained independently of the operational target. */
   static final double END_MARGIN_INCHES = 0.15;
@@ -252,6 +255,7 @@ public class Deploy {
   private double lastLengthInches = Double.NaN;
   private double lastLengthTime = Double.NaN;
   private boolean saidUncalibrated = false;
+  private final RetractionAdvisory retractionAdvisory = new RetractionAdvisory();
 
   /** The encoders have been given their count for this run of the robot code ({@link #startUp()}). */
   private boolean started = false;
@@ -610,6 +614,14 @@ public class Deploy {
     return mechanism.isHomed() && mechanism.atLength(STOW_LENGTH_INCHES);
   }
 
+  /** Fresh calibrated carriage clearance for the wider bump lane, never for trench clearance. */
+  public boolean isBumpReady() {
+    var motors = mechanism.getDifferentialMechanism();
+    return hand == null && RetractionAdvisory.bumpReady(
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds(), calibrated, mechanism.isHomed(),
+        cachedRetractionSide(motors.getLeader()), cachedRetractionSide(motors.getFollower()));
+  }
+
   /** Whether it stalled extending and is being held there before it tries again. */
   public boolean stalledExtending() {
     return stallLimitInches < MAX_OPERATIONAL_LENGTH_INCHES;
@@ -636,6 +648,7 @@ public class Deploy {
     mechanism.periodic();
 
     if (hand != null) {
+      retractionAdvisory.reset();
       hand.add(motorRotations());
       handLeader.add(mechanism.getLeaderPosition() * rotationsPerInch);
       handFollower.add(mechanism.getFollowerPosition() * rotationsPerInch);
@@ -660,6 +673,7 @@ public class Deploy {
     wasHomed = mechanism.isHomed();
 
     watchForStall();
+    updateRetractionAdvisory();
     actuate();
     publish();
   }
@@ -674,7 +688,8 @@ public class Deploy {
    * re-zero there: a jam half-way would then move every limit by half the travel.
    *
    * <p>Only extending. Retracting presses on the fuel on purpose (the compaction squeeze); there
-   * 581's 35 A cap and the motor controllers' lower limit are the guard.
+   * the native 50 A stator limit remains the guard. Retraction diagnostics below are advisory only;
+   * they never change the requested squeeze, encoder trust, or motor output.
    */
   private void watchForStall() {
     double now = Timer.getTimestamp();
@@ -731,9 +746,44 @@ public class Deploy {
     CatalystLog.log("Deploy/ZeroFrom", zeroFrom);
     CatalystLog.log("Deploy/StalledExtending", stalledExtending());
     CatalystLog.log("Deploy/StallsInARow", (double) retry.stalls());
+    var retraction = retractionAdvisory.result();
+    CatalystLog.log("Deploy/StalledRetracting", retraction.stalled());
+    CatalystLog.log("Deploy/LeaderStalledRetracting", retraction.leaderStalled());
+    CatalystLog.log("Deploy/FollowerStalledRetracting", retraction.followerStalled());
+    CatalystLog.log("Deploy/RetractionSideMismatch", retraction.sideMismatch());
+    CatalystLog.log("Deploy/RetractionSamplesFresh", retraction.samplesFresh());
+    CatalystLog.log("Deploy/RetractionBlocker", retraction.blocker());
     CatalystLog.log("Deploy/TravelMotorRotations",
         rotationsPerInch * ((calibrated ? STOP_INCHES : FAR_INCHES) - REST_INCHES));
     CatalystLog.log("Deploy/MotorRotations", motorRotations());
+  }
+
+  private void updateRetractionAdvisory() {
+    double now = com.ctre.phoenix6.Utils.getCurrentTimeSeconds();
+    var motors = mechanism.getDifferentialMechanism();
+    retractionAdvisory.update(now,
+        RobotState.isEnabled() && calibrated && mechanism.isHomed() && !idling
+            && !holdingBelowStow(),
+        goalInches, cachedRetractionSide(motors.getLeader()),
+        cachedRetractionSide(motors.getFollower()));
+  }
+
+  private static RetractionAdvisory.Side cachedRetractionSide(TalonFX motor) {
+    // mechanism.periodic() has already refreshed these exact Phoenix position/current inputs.
+    // Derive velocity per side from successive capture times; the average can hide a bound side.
+    var position = motor.getPosition(false);
+    var current = motor.getStatorCurrent(false);
+    double positionAge = position.getTimestamp().getLatency();
+    double currentAge = current.getTimestamp().getLatency();
+    boolean fresh = position.getStatus().isOK() && current.getStatus().isOK()
+        && position.getTimestamp().isValid() && current.getTimestamp().isValid()
+        && Double.isFinite(positionAge) && positionAge >= 0
+        && positionAge <= RetractionAdvisory.MAX_SAMPLE_AGE_SECONDS
+        && Double.isFinite(currentAge) && currentAge >= 0
+        && currentAge <= RetractionAdvisory.MAX_SAMPLE_AGE_SECONDS
+        && Math.abs(positionAge - currentAge) <= RetractionAdvisory.MAX_SAMPLE_SKEW_SECONDS;
+    return new RetractionAdvisory.Side(position.getValueAsDouble(), current.getValueAsDouble(),
+        position.getTimestamp().getTime(), fresh);
   }
 
   /**
