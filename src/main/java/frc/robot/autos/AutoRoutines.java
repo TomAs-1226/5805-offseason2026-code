@@ -554,8 +554,9 @@ public final class AutoRoutines {
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
         // A full deep sweep twice plus two bounded volleys exceeds the 19.8 s deadline. The second
-        // pass collects a separate, shorter strip on our side; the first deep pass keeps its reach.
-        Sweep secondSweep = new Sweep(Sweep.SHALLOW.farX(), Sweep.SHALLOW.intakeDeg(), 1.20);
+        // pass retains its validated shorter collection line. The first pass gets the deeper mouth;
+        // giving the second the square/deeper line overshot the centre exclusion and its time reserve.
+        Sweep secondSweep = new Sweep(7.52, -105, 1.20);
         List<List<PathPoint>> left = List.of(
                 trenchBumpLeftSweep1(sweep), trenchBumpLeftReturn(sweep, SWEEP_1_START_Y), trenchBumpLeftShootingLeg(),
                 trenchBumpLeftSweep2(secondSweep), trenchBumpLeftReturn(secondSweep, SWEEP_2_START_Y), trenchBumpLeftShootingLeg(),

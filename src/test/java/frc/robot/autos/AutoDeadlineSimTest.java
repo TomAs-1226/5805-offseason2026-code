@@ -166,18 +166,35 @@ class AutoDeadlineSimTest {
     }
 
     @Test
-    void centerAutoInterruptionEndsAimIntakeAndDrivetrain() {
-        robot.drive.resetPose(AutoRoutines.centerStart(false));
-        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
-                null, () -> true, () -> true, context().movingAim());
-        Command command = AutoRoutines.centerBackAndShoot(ctx, () -> false);
-        run(command, .2);
-        Scheduler.getDefault().cancel(command);
-        Scheduler.getDefault().run();
-        robot.robotManager.periodic();
-        robot.hopperManager.periodic();
-        assertStopped(command);
-        assertNativeDriveStopped();
+    void centerAutoInterruptionEndsAimIntakeAndDrivetrain() throws InterruptedException {
+        Command previousDefault = robot.drive.getDefaultCommand();
+        // Native Idle can replace the cleanup's zero before the worker publishes ModuleTargets.
+        // An ownership-only default issues no control request, so missing cleanup still fails.
+        robot.drive.setDefaultCommand(robot.drive.idleCommand());
+        try {
+            robot.drive.resetPose(AutoRoutines.centerStart(false));
+            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                    null, () -> true, () -> true, context().movingAim());
+            Command command = AutoRoutines.centerBackAndShoot(ctx, () -> false);
+            run(command, .2);
+            for (int attempt = 0; attempt < 20 && java.util.Arrays.stream(
+                    robot.drivetrain.getState().ModuleTargets)
+                    .noneMatch(module -> Math.abs(module.velocity) > .05); attempt++) {
+                SimHooks.stepTimingAsync(.005);
+                Thread.sleep(5);
+            }
+            assertTrue(java.util.Arrays.stream(robot.drivetrain.getState().ModuleTargets)
+                    .anyMatch(module -> Math.abs(module.velocity) > .05),
+                    "retreat must have nonzero native targets before interruption");
+            Scheduler.getDefault().cancel(command);
+            Scheduler.getDefault().run();
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+            assertStopped(command);
+            assertNativeDriveStopped();
+        } finally {
+            robot.drive.setDefaultCommand(previousDefault);
+        }
     }
 
     @Test

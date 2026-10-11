@@ -477,7 +477,7 @@ class SweepPathsTest {
     }
 
     @Test
-    void collectionMouthGoesDeeperAndBothShallowStripsKeepTheirDepth() {
+    void firstCollectionMouthGoesDeeperAndSecondRetainsItsValidatedStrip() {
         double front = LENGTH / 2 + INTAKE_REACH;
         double oldShallowMouthX = 7.52 + front * Math.cos(Math.toRadians(-105));
         for (boolean right : new boolean[] {false, true}) {
@@ -488,7 +488,15 @@ class SweepPathsTest {
                     // The last three points are the far mouth, the straight entry and strip end.
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
-                    if (leg == 0 && deep) {
+                    if (leg == 3) {
+                        // The deeper second-pass candidate failed footprint and reserve checks.
+                        // Retain the original short strip rather than weakening those protections.
+                        assertEquals(7.52, far.x(), 1e-9);
+                        assertEquals(right ? 105 : -105, far.headingDeg(), 1e-9);
+                        var end = points.get(points.size() - 1);
+                        assertEquals(1.20, Math.hypot(end.x() - far.x(), end.y() - far.y()), 1e-9);
+                        assertEquals(oldShallowMouthX, mouthX, 1e-9);
+                    } else if (deep) {
                         double oldDeepMouthX = 8.50 + front * Math.cos(Math.toRadians(-130));
                         assertEquals(.15, mouthX - oldDeepMouthX, 1e-9);
                     } else {

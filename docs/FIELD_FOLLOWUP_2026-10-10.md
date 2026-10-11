@@ -4,8 +4,9 @@
 
 The shallow sweep now reaches x 7.58 m instead of 7.52 m and collects square across the field
 at -90 degrees in the Blue left route, mirrored for the other side/alliance. The intake mouth
-starts about 22 cm deeper in the ball strip and keeps that depth through the first 1.8 m strip
-and the second 1.2 m strip. The deep first sweep reaches x 8.65 m instead of 8.50 m, adding
+starts about 22 cm deeper in the ball strip and keeps that depth through the first 1.8 m strip.
+The shorter second strip retains its original x 7.52 m / -105 degree / 1.2 m geometry to keep
+its clearance and time reserve. The deep first sweep reaches x 8.65 m instead of 8.50 m, adding
 15 cm of depth. Existing shallow/deep center-line policies, drive speeds, bump gates, retraction,
 second-pass time admission and 19.8-second cleanup remain. Center back-and-shoot keeps its route.
 
