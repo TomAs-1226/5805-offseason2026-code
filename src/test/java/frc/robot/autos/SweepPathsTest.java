@@ -679,6 +679,25 @@ class SweepPathsTest {
     }
 
     @Test
+    void disruptorFirstGateIsEnteredInTheSameDirectionAsItsCrossing() {
+        var points = AutoRoutines.disruptorPath();
+        int gateIndex = 0;
+        while (points.get(gateIndex).gateM() == 0) gateIndex++;
+        var before = points.get(gateIndex - 1);
+        var gate = points.get(gateIndex);
+        assertEquals(before.y(), gate.y(), 1e-9);
+        assertTrue(before.x() < gate.x(), "the approach must enter in the same +X direction as the crossing");
+        double dx = gate.x() - before.x();
+        double dy = gate.y() - before.y();
+        for (int i = gateIndex + 1; i < points.size(); i++) {
+            var after = points.get(i);
+            double beyond = ((after.x() - gate.x()) * dx + (after.y() - gate.y()) * dy)
+                    / Math.hypot(dx, dy);
+            assertTrue(beyond > .15, "the authored crossing must not rearm its own entry gate");
+        }
+    }
+
+    @Test
     void observedFirstTuckWaitStillReservesACompleteSecondPass() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {

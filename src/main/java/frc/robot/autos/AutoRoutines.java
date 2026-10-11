@@ -638,6 +638,9 @@ public final class AutoRoutines {
     static List<PathPoint> disruptorPath() {
         return List.of(
                 new PathPoint(DISRUPTOR_START.getX(), DISRUPTOR_START.getY(), 180, BUMP_SPEED),
+                // Approach from behind the gate in its crossing direction. A diagonal with
+                // decreasing X into this gate rearmed it as soon as the crossing moved toward +X.
+                new PathPoint(2.50, BUMP_Y, 180, BUMP_SPEED),
                 new PathPoint(2.90, BUMP_Y, 180, BUMP_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(6.15, BUMP_Y, 180, BUMP_SPEED),
                 // Incoming and outgoing points remain forward of this gate's X entry plane.
@@ -675,6 +678,7 @@ public final class AutoRoutines {
                 .finallyDo(() -> {
                     if (ctx.movingAim() != null) ctx.movingAim().end();
                     retainDisruptorStow(ctx.robotManager());
+                    if (ctx.power() != null) ctx.power().request(PowerState.IDLE);
                     ctx.drive().driveFieldAbsolute(0, 0, 0);
                 }).withName("Middle disruptor");
     }
@@ -1035,6 +1039,9 @@ public final class AutoRoutines {
         return drive.run(() -> {
                     if (retainTuck) {
                         retainDisruptorStow(ctx.robotManager());
+                        // IDLE can overwrite startup travel power on its first transition.
+                        // This routine keeps its existing travel allowance until cleanup.
+                        if (ctx.power() != null) ctx.power().request(PowerState.AUTO_FIRST_SEGMENT);
                         if (ctx.intakeStowed() == null || !ctx.intakeStowed().getAsBoolean()) {
                             drive.driveFieldAbsolute(0, 0, 0);
                             return;

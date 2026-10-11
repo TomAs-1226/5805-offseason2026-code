@@ -240,6 +240,7 @@ class AutoDeadlineSimTest {
                     .getEntry("/Catalyst/Numbers/Auto/Path").getString(""));
             assertDisruptorTuckedWithoutCollectionOrShot();
             assertStopped(command);
+            assertEquals(PowerState.IDLE, power.target(), "unfinished tuck must release travel power");
             assertNativeDriveStopped();
         } finally {
             robot.drive.setDefaultCommand(previousDefault);
@@ -261,12 +262,15 @@ class AutoDeadlineSimTest {
                     .getEntry("/Catalyst/Numbers/Auto/Path").getString(""));
             assertTrue(Scheduler.getDefault().isScheduledOrRunning(command));
             assertDisruptorTuckedWithoutCollectionOrShot();
+            assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.target());
             for (int i = 0; i < 5; i++) {
                 robot.robotManager.startIntake();
                 robot.robotManager.requestEject();
                 robot.robotManager.prepareScoreRequest();
                 run(command, .02);
                 assertDisruptorTuckedWithoutCollectionOrShot();
+                assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.target(),
+                        "re-entering manager IDLE must not remove active traversal power");
             }
             tucked[0] = false;
             run(command, .04);
@@ -279,6 +283,7 @@ class AutoDeadlineSimTest {
             robot.hopperManager.periodic();
             assertStopped(command);
             assertDisruptorTuckedWithoutCollectionOrShot();
+            assertEquals(PowerState.IDLE, power.target(), "cancellation must release travel power");
             assertNativeDriveStopped();
         } finally {
             robot.drive.setDefaultCommand(previousDefault);

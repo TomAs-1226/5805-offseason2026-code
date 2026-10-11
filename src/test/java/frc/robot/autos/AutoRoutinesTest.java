@@ -215,9 +215,9 @@ class AutoRoutinesTest {
         assertEquals(180, path.get(0).headingDeg(), EPS);
         assertTrue(start.getX() + .432 < 156.61 * .0254);
         assertTrue(AutoRoutines.containsBumpCrossing(path));
-        assertTrue(path.get(1).gateM() > 0, "square/tuck gate precedes the bump");
-        assertEquals(180, path.get(1).headingDeg(), EPS);
+        assertTrue(path.get(2).gateM() > 0, "square/tuck gate precedes the bump");
         assertEquals(180, path.get(2).headingDeg(), EPS);
+        assertEquals(180, path.get(3).headingDeg(), EPS);
         for (PathPoint point : path) {
             assertTrue(point.maxSpeedMps() <= 3.2, "no new global or path-speed escalation");
         }
