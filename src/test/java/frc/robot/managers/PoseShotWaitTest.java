@@ -23,6 +23,76 @@ import org.wpilib.simulation.SimHooks;
 
 /** Real manager transitions with ready mechanisms: pose loss and tilt must stop normal transport. */
 class PoseShotWaitTest {
+
+  @Test
+  void heldRtManualYawKeepsWheelGoalPausesFeedAndNeedsNewFixEvenWithCancellationOff() {
+    var steering = new frc.robot.aiming.ManualShotReacquisition();
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
+    var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
+    cancel.setBoolean(false);
+    robot.holdShoot(false);
+    robot.holdScore(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    robot.holdManualShuttle(false);
+    robot.setNormalScoreSteeringGuards(steering::turning, steering::needsFix);
+    shooter.measuredRpm = Double.NaN;
+    healthy = headingReady = true;
+    hood.ready = true;
+    pitchDeg = rollDeg = 0;
+    robot.setScoringDistanceMeters(2.79);
+    try {
+      robot.holdShoot(true); // the normal RT binding, not the force/score-only helpers
+      tick();
+      tick();
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      assertTrue(feeder.shooting);
+      double shotRps = shooter.target;
+      assertTrue(shotRps * 60 > ShooterConfig.IDLE_RPM);
+
+      steering.update(1, true, robot.normalScoreHeld(), true, .9, true);
+      tick();
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertEquals("MANUAL TURN", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      assertEquals(shotRps, shooter.target, 1e-12, "manual yaw pauses transport, not the flywheel");
+      tick();
+      assertEquals(shotRps, shooter.target, 1e-12, "held RT keeps requesting the same shot each loop");
+
+      steering.update(1.01, true, robot.normalScoreHeld(), false, .9, true);
+      tick();
+      assertEquals("NEW TAG FIX", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      assertEquals(shotRps, shooter.target, 1e-12);
+      steering.update(1.02, true, robot.normalScoreHeld(), false, 1.015, false);
+      tick();
+      assertFalse(feeder.shooting, "a disagreeing fix cannot restart the volley");
+      steering.update(1.04, true, robot.normalScoreHeld(), false, 1.03, true);
+      headingReady = false;
+      tick();
+      assertEquals("HEADING", robot.blockedBy());
+      assertFalse(feeder.shooting, "new vision does not bypass the existing raw heading gate");
+      headingReady = true;
+      hood.ready = false;
+      tick();
+      assertEquals("HOOD", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      hood.ready = true;
+      tick();
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      assertTrue(feeder.shooting, "release plus post-turn vision resumes the same held request");
+      robot.holdShoot(false);
+      tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      robot.holdShoot(false);
+      robot.setNormalScoreSteeringGuards(() -> false, () -> false);
+      cancel.setBoolean(true);
+      hood.ready = healthy = headingReady = true;
+      tick();
+    }
+  }
   private static boolean healthy;
   private static boolean headingReady;
   private static double pitchDeg;

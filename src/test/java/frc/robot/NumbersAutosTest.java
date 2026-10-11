@@ -11,9 +11,11 @@ class NumbersAutosTest {
         var routines = java.util.List.of(
                 AutoRoutines.Routine.LEFT_DEEP_ONE_PASS,
                 AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS,
-                AutoRoutines.Routine.DISRUPTOR);
+                AutoRoutines.Routine.LEFT_DISRUPTOR,
+                AutoRoutines.Routine.RIGHT_DISRUPTOR);
         var modes = java.util.List.of(Robot.LeftDeepOnePass.class,
-                Robot.RightDeepOnePass.class, Robot.MiddleDisruptor.class);
+                Robot.RightDeepOnePass.class, Robot.LeftTrenchDisruptor.class,
+                Robot.RightTrenchDisruptor.class);
         var names = new java.util.HashSet<String>();
         for (int i = 0; i < routines.size(); i++) {
             var routine = routines.get(i);
@@ -51,9 +53,10 @@ class NumbersAutosTest {
             try (var bridge = new AutoChooserBridge(nt, "Auto Selector", autos.selector())) {
                 org.wpilib.tunable.TunableRegistry.update();
                 bridge.update();
-                var expected = java.util.Set.of("Do Nothing", "Do nothing", "Leave", "Shoot and leave",
+                var expected = java.util.Set.of("Do Nothing", "Do nothing",
                         "Center back-and-shoot", "Left deep 2-sweep", "Right deep 2-sweep",
-                        "Left deep 1-pass", "Right deep 1-pass", "Middle disruptor");
+                        "Left deep 1-pass", "Right deep 1-pass",
+                        "Left trench disruptor", "Right trench disruptor");
                 assertEquals(expected, java.util.Set.of(nt.getTable("Auto Selector").getEntry("options")
                         .getStringArray(new String[0])), "Console must advertise only current selectable routes");
                 var ds = new java.util.HashSet<String>();
@@ -86,6 +89,8 @@ class NumbersAutosTest {
                     "placed start must replace a leftover pose when there is no new camera fix");
             assertTrue(autos.startPoseFor("Leave").isEmpty());
             assertFalse(autos.startsBlind("Leave"));
+            assertTrue(autos.startPoseFor("Shoot and leave").isEmpty());
+            assertFalse(autos.startsBlind("Shoot and leave"));
             assertEquals("Do nothing", autos.selector().getSelectedName());
         }
     }

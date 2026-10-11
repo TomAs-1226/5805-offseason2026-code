@@ -98,15 +98,18 @@ final class SharedControlScenario {
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(target.getTranslation()), 0.15,
         "driveToPose arrived at its target");
 
-    // ---- Leave: 1.5 m out the way the robot faces
+    // ---- guarded robot-relative leg: still verify the Red drive frame after retiring Leave
     robot.drive.resetPose(start);
     run(robot, 5);
-    Command leave = robot.autonomous("Leave", true, robot.autos::leave);
+    Pose2d relativeTarget = start.plus(new org.wpilib.math.geometry.Transform2d(
+        1.5, 0.0, Rotation2d.ZERO));
+    Command leave = robot.autonomous("Relative drive regression", true,
+        () -> robot.drive.driveToPose(() -> relativeTarget, 3.0, 0.05).withTimeout(5.0));
     Scheduler.getDefault().schedule(leave);
     for (int i = 0; i < 350 && Scheduler.getDefault().isScheduledOrRunning(leave); i++) {
       run(robot, 1);
     }
-    assertEquals(start.getX() + (red ? -1.5 : 1.5), robot.drive.getPose().getX(), 0.15, "Leave went out, not back");
+    assertEquals(start.getX() + (red ? -1.5 : 1.5), robot.drive.getPose().getX(), 0.15, "the relative drive leg went out, not back");
     Scheduler.getDefault().cancelAll();
 
     // ---- teleop: stick forward is away from our own wall

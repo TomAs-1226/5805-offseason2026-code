@@ -14,15 +14,13 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.function.BooleanSupplier;
 import org.wpilib.math.geometry.Pose2d;
-import org.wpilib.math.geometry.Rotation2d;
-import org.wpilib.math.geometry.Transform2d;
 
 /**
  * Numbers' autonomous routines, each on the dashboard chooser and as its own Driver Station op mode.
  *
  * <p><b>Do nothing</b> (the chooser's default - AutoSelector makes the first routine added the
- * default, so it is added first) and <b>Leave</b> are safe on any field. The offered placed-start autos are our
- * left/right deep sweeps, their one-pass fallbacks, center back-and-shoot and middle disruptor.
+ * default, so it is added first) keeps the drivetrain still. The offered placed-start autos are our
+ * left/right deep sweeps, their one-pass fallbacks, center back-and-shoot and left/right trench disruptors.
  * They use our Java path follower; saved PathPlanner files are route previews. Each start pose
  * is watched by the auto start check.
  * A routine is added in three places - a method or {@link AutoRoutines.Routine} here, one line in the
@@ -44,7 +42,8 @@ public final class NumbersAutos {
       AutoRoutines.Routine.RIGHT_DEEP,
       AutoRoutines.Routine.LEFT_DEEP_ONE_PASS,
       AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS,
-      AutoRoutines.Routine.DISRUPTOR);
+      AutoRoutines.Routine.LEFT_DISRUPTOR,
+      AutoRoutines.Routine.RIGHT_DISRUPTOR);
 
   /** Placed-start routines that must replace a leftover pose before moving. */
   private static final java.util.Set<String> SWEEPS = java.util.Set.of(
@@ -52,7 +51,8 @@ public final class NumbersAutos {
       AutoRoutines.Routine.RIGHT_DEEP.label,
       AutoRoutines.Routine.LEFT_DEEP_ONE_PASS.label,
       AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS.label,
-      AutoRoutines.Routine.DISRUPTOR.label);
+      AutoRoutines.Routine.LEFT_DISRUPTOR.label,
+      AutoRoutines.Routine.RIGHT_DISRUPTOR.label);
 
   private final SwerveSubsystem drive;
   private final AutoRoutines.AutoContext context;
@@ -72,8 +72,6 @@ public final class NumbersAutos {
     this.context = context;
     this.freshCenterFix = freshCenterFix;
     selector.addCustom("Do nothing", this::doNothing);
-    selector.addCustom("Leave", this::leave);
-    selector.addCustom("Shoot and leave", this::shootAndLeave);
     selector.addCustom(CENTER_AUTO_NAME, this::centerBackAndShoot);
     starts.put(CENTER_AUTO_NAME, AutoRoutines.centerStart(false));
     for (AutoRoutines.Routine r : PLACED_ROUTINES) {
@@ -119,7 +117,7 @@ public final class NumbersAutos {
 
   /**
    * Whether a placed-start routine must replace a pose left over from before the robot was set down.
-   * Trench sweeps and the center disruptor need the selected starting mark. With the trench's tag in view the camera's pose is used; without
+   * Trench sweeps and disruptors need the selected starting mark. With the trench's tag in view the camera's pose is used; without
    * it, the routine's mark, and never a stale HEALTHY.
    */
   boolean startsBlind(String opModeName) {
@@ -132,8 +130,7 @@ public final class NumbersAutos {
 
   /**
    * The routine an op mode runs: itself, or the chooser's for the one op mode that is the chooser.
-   * Leave and Shoot and leave have no start of their own, and must not borrow the chooser's: left on a
-   * sweep, it reset their pose to a trench mouth the robot was not in.
+   * An unknown or retired op mode never borrows the chooser's starting mark.
    */
   private String nameFor(String opModeName) {
     return CHOOSER_OP_MODE.equals(opModeName) ? selector.getSelectedName() : opModeName;
@@ -162,32 +159,4 @@ public final class NumbersAutos {
     return AutoRoutines.centerBackAndShoot(context, freshCenterFix);
   }
 
-  /**
-   * Straight out 1.5 m along the way the robot faces, then X-brake. Relative to wherever it is set
-   * down, so it needs no field position.
-   */
-  /**
-   * The auto to run when anything is in doubt: shoot the preload from where the robot is set down,
-   * aimed, for 581's shot window (2 s, then until the hopper stops shooting, 3.25 s at most), then
-   * Leave. Nothing but the aim and one straight leg.
-   */
-  CatalystCommand shootAndLeave() {
-    return Commands.sequence(
-            Commands.runOnce(context.robotManager()::prepareScoreRequest),
-            context.aimedShot() != null
-                ? context.aimedShot().shoot(2.0, 3.25)
-                : Commands.waitSeconds(3.25),
-            Commands.runOnce(context.robotManager()::idleRequest),
-            leave())
-        .withName("Shoot and leave");
-  }
-
-  CatalystCommand leave() {
-    Pose2d[] target = new Pose2d[1];
-    return Commands.sequence(
-            Commands.runOnce(() -> target[0] = drive.getPose().plus(new Transform2d(1.5, 0.0, Rotation2d.ZERO))),
-            drive.driveToPose(() -> target[0], 3.0, 0.05).withTimeout(5.0),
-            drive.xBrake().withTimeout(0.5))
-        .withName("Leave");
-  }
 }

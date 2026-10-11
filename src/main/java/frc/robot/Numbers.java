@@ -51,6 +51,7 @@ import frc.robot.NumbersTunables.Rumble;
 import frc.robot.aiming.AimDriveShaper;
 import frc.robot.aiming.AimedDrive;
 import frc.robot.aiming.NumbersAiming;
+import frc.robot.aiming.ManualShotReacquisition;
 import frc.robot.aiming.ShotAim;
 import frc.robot.autos.AutoRoutines;
 import frc.robot.conveyor.Conveyor;
@@ -348,6 +349,10 @@ public final class Numbers {
    * and 12 m on Red, from a robot that on Red is "outside its zone" and feeds instead of scoring.
    */
   private boolean posePlaced = false;
+  private final ManualShotReacquisition manualShotSteering = new ManualShotReacquisition();
+  // Only the real accepted vision sink writes these; odometry/Physics/heartbeat never do.
+  private double acceptedShotFixCaptureSeconds = Double.NaN;
+  private boolean acceptedShotFixAgrees;
 
   /** Defend mode is on: mechanisms stopped and deaf, the drive on overdrive. The driver's A. */
   private boolean defend = false;
@@ -514,6 +519,7 @@ public final class Numbers {
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
     robotManager.setLocalization(localization::healthy, localization::trustworthy);
+    robotManager.setNormalScoreSteeringGuards(manualShotSteering::turning, manualShotSteering::needsFix);
     aiming.setPoseUsable(localization::healthy);
     // The warm-up 581's robot does by itself - a full hopper in our zone spins the shooter up, and the
     // aim then turns the robot and caps its speed with no button held - only at assist level FULL.
@@ -733,6 +739,7 @@ public final class Numbers {
 
   /** The Drive op mode has ended: nobody holds the sticks any more. */
   void endTeleop() {
+    manualShotSteering.reset();
     drive.setDefaultCommand(drive.idle());
     // The bindings go with the mode; a button still held as it ended must not stay pressed.
     overdriveHeld = false;
@@ -950,6 +957,7 @@ public final class Numbers {
    */
   private void updateSharedControl() {
     if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
+      manualShotSteering.reset();
       reversalAnchor.reset();
       sharedDecision = null;
       sharedVelocity = new double[] {0.0, 0.0};
@@ -980,6 +988,11 @@ public final class Numbers {
       asked[1] *= cap / askedSpeed;
     }
     double turn = turnStick(pad);
+    manualShotSteering.update(now, true, robotManager.normalScoreHeld(), turn != 0.0,
+        acceptedShotFixCaptureSeconds,
+        acceptedShotFixAgrees && localization.healthy() && localization.trustworthy());
+    CatalystLog.log("Numbers/Shot/ManualTurn", manualShotSteering.turning());
+    CatalystLog.log("Numbers/Shot/NeedsPostTurnTagFix", manualShotSteering.needsFix());
     double omega = turn * drive.getMaxAngularRate() * drive.getSpeedMultiplier();
     rawVelocity = asked;
     rawOmega = omega;
@@ -1284,7 +1297,10 @@ public final class Numbers {
     // From a pose nothing has placed, no distance: RobotManager keeps its own (2.79 m to the hub),
     // which is the shot to make from a known spot when the robot does not know where it is.
     double scoring = aiming.scoringDistanceM();
-    if (posePlaced && Double.isFinite(scoring)) {
+    // Teleop prespin keeps the last usable calculated shot (or the existing boot default) while
+    // tags/odometry are untrusted. Feeding and autonomous solutions retain their own behavior.
+    if (posePlaced && Double.isFinite(scoring)
+        && (!RobotState.isTeleop() || localization.healthy())) {
       robotManager.setScoringDistanceMeters(scoring);
     }
     double feeding = aiming.feedingDistanceM();
@@ -1985,6 +2001,9 @@ public final class Numbers {
             physics.observe(PoseObservation.of(pose, timestamp, "vision"));
             // Freshness follows frame capture time, not the arrival of a delayed queue.
             localization.recordFix(timestamp, disagreement);
+            acceptedShotFixCaptureSeconds = timestamp;
+            acceptedShotFixAgrees = Double.isFinite(disagreement)
+                && disagreement <= localization.config().trustedAgreementM;
           }
 
           // Seeding and re-anchoring replace the pose outright - heading included only while
@@ -2002,6 +2021,8 @@ public final class Numbers {
             drive.resetPose(next);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
             localization.recordFix(timestamp, 0.0);
+            acceptedShotFixCaptureSeconds = timestamp;
+            acceptedShotFixAgrees = true;
           }
         })
         .fieldDimensions(Constants.FIELD_LENGTH_M, Constants.FIELD_WIDTH_M)

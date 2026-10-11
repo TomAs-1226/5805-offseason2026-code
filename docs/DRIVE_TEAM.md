@@ -1,5 +1,26 @@
 # Numbers: the drive-team card
 
+## Current October 11 controls
+
+Hold RT: normal hub aim and shooting. While RT remains held, the right stick temporarily owns
+turning, feeding pauses, and the shooter stays spun up. Release the right stick: auto aim returns;
+feeding requires a new usable agreeing tag fix after the manual turn, then the existing brief
+odometry carry continues. Let go of RT to stop. Force-shoot keeps its fixed 1.42 m close-shot
+settings and manual aiming; it still checks hood/wheel readiness. Scoring translation cap is
+0.75 m/s. Saved shot tuning is unchanged.
+
+LT + right-stick click adds 0.10 inch of temporary reach; LT + left-stick click adds 0.20 inch.
+Release the clicks and keep LT held: reach stays. Releasing LT stops rollers. Retract, defend,
+safe stow, homing, auto or restart restores default reach. Right CAN31 is the usable roller.
+
+Autos: Left/Right deep 1-pass, Left/Right deep 2-sweep, Left/Right trench disruptor,
+Center back-and-shoot and Do nothing. See AUTO_ROUTES.md for the matching placed starts.
+Leave, Shoot and leave and all shallow choices are removed. Choose a named DS auto or
+Selected on dashboard to use the Console chooser.
+
+The original dated card below is retained as history; the controls above supersede its older
+speed/force-shoot/intake and hardware-status notes.
+
 One page, for printing. Written 2026-09-29 and brought up to date on 2026-10-04 for the single driver
 and the driver's own button map, from the code on the `systemcore` branch, and corrected on 2026-10-06
 after the first hardware day (the intake rests in; D-pad up and down are shoot and intake; the flywheel
@@ -19,8 +40,7 @@ Numbers has **one driver, one pad, and no operator.**
    exception is the unjam: a tap of B runs it for about a second and it stops by itself.
 2. **Nobody types on the Driver Station laptop while the robot is enabled.** The 2027 Driver Station
    e-stops on the space bar even when its window is not focused.
-3. **When anything is in doubt, run "Shoot and leave".** It shoots the preload and drives out. It uses
-   only the aim and one drive leg.
+3. **Use a route with a verified starting mark.** See AUTO_ROUTES.md. Do nothing keeps drive still.
 4. **Check the triggers before the robot drives. Shoot (RT) and intake (LT) are on them.** On this
    Driver Station (2027 alpha-6) a PS5 DualSense's triggers never reached the robot when measured on
    another robot (Catalyst X1, 2026-09-14), but on 2026-10-06 they did reach this one

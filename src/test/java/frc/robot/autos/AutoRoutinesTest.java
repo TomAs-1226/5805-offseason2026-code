@@ -97,10 +97,10 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
-    void tenRoutineFactoriesRemainWithoutShallowChoices() {
-        // Five retained historical factories, four deep one/two-pass choices, and Middle disruptor.
+    void elevenRoutineFactoriesRemainWithoutShallowChoices() {
+        // Five retained historical factories, four deep one/two-pass choices, and two trench disruptors.
         // The chooser separately omits historical normal/special factories.
-        assertEquals(10, AutoRoutines.Routine.values().length);
+        assertEquals(11, AutoRoutines.Routine.values().length);
         assertTrue(java.util.Arrays.stream(AutoRoutines.Routine.values())
                 .noneMatch(routine -> routine.label.toLowerCase().contains("shallow")));
     }
@@ -208,21 +208,26 @@ class AutoRoutinesTest {
     }
 
     @Test
-    void disruptorStartsBehindOurLineAndUsesCurrentSquareCrossingCaps() {
-        var start = AutoRoutines.Routine.DISRUPTOR.startBlue;
-        var path = AutoRoutines.disruptorPath();
-        assertEquals(3.25, start.getX(), EPS);
-        assertEquals(frc.robot.field.RebuiltField.BLUE_HUB_CENTER.getY(), start.getY(), EPS);
-        assertEquals(start.getX(), path.get(0).x(), EPS);
-        assertEquals(start.getY(), path.get(0).y(), EPS);
-        assertEquals(180, path.get(0).headingDeg(), EPS);
-        assertTrue(start.getX() + .432 < 156.61 * .0254);
-        assertTrue(AutoRoutines.containsBumpCrossing(path));
-        assertTrue(path.get(2).gateM() > 0, "square/tuck gate precedes the bump");
-        assertEquals(180, path.get(2).headingDeg(), EPS);
-        assertEquals(180, path.get(3).headingDeg(), EPS);
-        for (PathPoint point : path) {
-            assertTrue(point.maxSpeedMps() <= 3.2, "no new global or path-speed escalation");
+    void disruptorsShareTheOnePassTrenchStartsAndExistingCaps() {
+        for (boolean right : new boolean[] {false, true}) {
+            var routine = right ? AutoRoutines.Routine.RIGHT_DISRUPTOR : AutoRoutines.Routine.LEFT_DISRUPTOR;
+            var onePass = right ? AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS : AutoRoutines.Routine.LEFT_DEEP_ONE_PASS;
+            var path = AutoRoutines.disruptorPath(right);
+            assertEquals(onePass.startBlue, routine.startBlue);
+            assertEquals(routine.startBlue.getX(), path.get(0).x(), EPS);
+            assertEquals(routine.startBlue.getY(), path.get(0).y(), EPS);
+            assertEquals(routine.startBlue.getRotation().getDegrees(), path.get(0).headingDeg(), EPS);
+            var out = AutoRoutines.trenchBumpPaths(right, true).get(0);
+            assertEquals(out.get(0), path.get(0));
+            assertEquals(out.get(1), path.get(1));
+            assertTrue(!AutoRoutines.containsBumpCrossing(path), "trench departure avoids an unnecessary ramp crossing");
+            assertTrue(path.get(3).gateM() > 0, "alignment precedes the bumper sweep");
+            assertEquals(7.60, path.get(4).x(), EPS);
+            for (int i = 0; i < path.size(); i++) {
+                assertEquals(right ? 90 : -90, path.get(i).headingDeg(), EPS);
+                assertTrue(path.get(i).maxSpeedMps() <= (i < 2 ? 3.4 : 3.2),
+                        "same trench/sweep caps as current collection autos");
+            }
         }
     }
 

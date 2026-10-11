@@ -31,7 +31,7 @@ svg{display:block;background:#1b2431;border:1px solid #64748b;border-radius:8px;
 <details class="panel"><summary>Command phases and route conditions</summary><pre id="phases" class="details"></pre></details>
 <footer>Coordinates are meters, robot FRONT heading in degrees. Gates require actual tuck/heading.
 Shot markers mean the command may request a shot; normal readiness still controls feeding.
-Relative Leave routes have no fixed field placement. The second sweep may be skipped after delays.
+Trench disruptors use the matching one-pass starting mark. The second sweep may be skipped after delays.
 Physical ball capture, jam clearance, bump traction and shot accuracy require a robot check.
 <div id="version"></div></footer></main>
 <script id="catalog" type="application/json">__CATALOG__</script>
@@ -102,7 +102,10 @@ def overview(catalog, red, target):
     except ImportError:
         return False
     autos = catalog['autos']
-    fig, axes = plt.subplots(3, 3, figsize=(18, 11), facecolor='#10141b')
+    rows = (len(autos) + 2) // 3
+    fig, axes = plt.subplots(rows, 3, squeeze=False, figsize=(18, rows * 3.7), facecolor='#10141b')
+    for ax in list(axes.flat)[len(autos):]:
+        ax.set_visible(False)
     colors = ['#5dbbff', '#ffba62', '#a1e5a1', '#d9a1ff', '#ffc2cd', '#77e7db']
     length, width = catalog['field']['lengthM'], catalog['field']['widthM']
     for ax, auto in zip(axes.flat, autos):
@@ -179,7 +182,10 @@ def main():
     catalog = json.loads(args.catalog.read_text(encoding='utf-8'))
     if args.commit:
         catalog['commit'] = args.commit
-    assert len(catalog['autos']) == 9, 'Render only the current nine distinct routes.'
+    expected = {'Do nothing', 'Center back-and-shoot', 'Left deep 1-pass', 'Right deep 1-pass',
+                'Left deep 2-sweep', 'Right deep 2-sweep', 'Left trench disruptor', 'Right trench disruptor'}
+    assert {a['name'] for a in catalog['autos']} == expected
+    assert len(catalog['autos']) == len(expected), 'Each current route must appear once.'
     assert all('shallow' not in a['name'].lower() for a in catalog['autos'])
     args.output.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(catalog, ensure_ascii=False).replace('<', '\\u003c')

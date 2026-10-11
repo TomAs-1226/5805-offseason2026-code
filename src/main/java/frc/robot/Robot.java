@@ -91,22 +91,6 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  @Autonomous(name = "Leave", group = "Numbers",
-              description = "Straight out 1.5 m the way it faces, then X-brake")
-  public static class Leave extends CommandOpMode {
-    public Leave() {
-      super(() -> ROBOT.autonomous("Leave", true, ROBOT.autos::leave));
-    }
-  }
-
-  @Autonomous(name = "Shoot and leave", group = "Numbers",
-              description = "Shoots the preload, aimed, where it is set down, then leaves")
-  public static class ShootAndLeave extends CommandOpMode {
-    public ShootAndLeave() {
-      super(() -> ROBOT.autonomous("Shoot and leave", true, ROBOT.autos::shootAndLeave));
-    }
-  }
-
   @Autonomous(name = "Center back-and-shoot", group = "Numbers",
               description = "Center start: retreat up to 77 inches, then aimed preload")
   public static class CenterBackAndShoot extends CommandOpMode {
@@ -157,12 +141,21 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  @Autonomous(name = "Middle disruptor", group = "Numbers",
-              description = "Center start: tucked bump crossing and neutral-zone curve")
-  public static class MiddleDisruptor extends CommandOpMode {
-    public MiddleDisruptor() {
-      super(() -> ROBOT.autonomous("Middle disruptor", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.DISRUPTOR)));
+  @Autonomous(name = "Left trench disruptor", group = "Numbers",
+              description = "Depot trench start: tucked bumper curve toward midfield")
+  public static class LeftTrenchDisruptor extends CommandOpMode {
+    public LeftTrenchDisruptor() {
+      super(() -> ROBOT.autonomous("Left trench disruptor", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DISRUPTOR)));
+    }
+  }
+
+  @Autonomous(name = "Right trench disruptor", group = "Numbers",
+              description = "Outpost trench start: tucked bumper curve toward midfield")
+  public static class RightTrenchDisruptor extends CommandOpMode {
+    public RightTrenchDisruptor() {
+      super(() -> ROBOT.autonomous("Right trench disruptor", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DISRUPTOR)));
     }
   }
 

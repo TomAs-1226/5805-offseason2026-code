@@ -656,15 +656,20 @@ class SweepPathsTest {
 
     @Test
     void disruptorArcStaysTuckedClearSquareAndOnOurHalfForBothAlliances() {
+        for (boolean right : new boolean[] {false, true}) {
         for (boolean red : new boolean[] {false, true}) {
-            var authored = AutoRoutines.disruptorPath();
+        for (boolean shoved : new boolean[] {false, true}) {
+            var authored = AutoRoutines.disruptorPath(right);
             var points = red ? authored.stream().map(AutoRoutines::flipped).toList() : authored;
-            Run world = drive("Disruptor bumper curve", points, -1);
+            Run world = drive("Disruptor bumper curve right=" + right + " red=" + red + " shoved=" + shoved,
+                    points, -1, shoved ? new Shove(3.0, red ? -.10 : .10, 0, 0) : null);
             Run checked = red ? new Run(world.label(), authored, world.samples().stream()
                     .map(s -> new Sample(s.t(), L - s.x(), W - s.y(),
                             Math.IEEEremainder(s.headingDeg() - 180, 360), s.speed())).toList(),
                     Integer.MAX_VALUE) : world;
             assertArrivesAndTouchesNothing(checked, 12.0, false);
+            assertTrue(checked.samples().stream().mapToDouble(Sample::x).max().orElseThrow() >= 7.55,
+                    "the bumper sweep must actually travel farther toward midfield than the old x7.40 strip");
             assertTrue(!checked.sweeps(), "intake is tucked for the whole bumper-only arc");
             double bodyContactDistance = 0;
             for (Sample sample : checked.samples()) {
@@ -679,6 +684,8 @@ class SweepPathsTest {
             assertTrue(bodyContactDistance > 2.0,
                     "a useful length of the bumper arc actually intersects loose Fuel: " + bodyContactDistance);
         }
+        }
+        }
     }
 
     @Test
@@ -688,8 +695,7 @@ class SweepPathsTest {
         while (points.get(gateIndex).gateM() == 0) gateIndex++;
         var before = points.get(gateIndex - 1);
         var gate = points.get(gateIndex);
-        assertEquals(before.y(), gate.y(), 1e-9);
-        assertTrue(before.x() < gate.x(), "the approach must enter in the same +X direction as the crossing");
+        assertTrue(before.x() < gate.x(), "the curve approaches the alignment gate toward midfield");
         double dx = gate.x() - before.x();
         double dy = gate.y() - before.y();
         for (int i = gateIndex + 1; i < points.size(); i++) {
@@ -789,7 +795,7 @@ class SweepPathsTest {
 
     /** Export source-authored plans, not simulated tracking traces or invented fixed fallback starts. */
     @Test
-    void exportTheNineOfferedRoutesFromCurrentJavaData() throws IOException {
+    void exportTheEightOfferedRoutesFromCurrentJavaData() throws IOException {
         AutoRoutines.centerStart(false); // Configure the real welded field before any Red flip.
         List<Map<String, Object>> autos = new ArrayList<>();
         for (var routine : List.of(AutoRoutines.Routine.LEFT_DEEP, AutoRoutines.Routine.RIGHT_DEEP,
@@ -811,19 +817,21 @@ class SweepPathsTest {
             autos.add(entry);
         }
 
-        Map<String, Object> disruptor = catalogEntry(AutoRoutines.Routine.DISRUPTOR.label,
-                AutoRoutines.Routine.DISRUPTOR.startBlue,
-                "Bumper-only route. Intake stays tucked; collection/eject/shot requests are cleared. "
-                + "Motion waits for actual tuck and stops if tuck is lost. No shooting. "
-                + "Old 2359b92 swoop informs the curve concept; its old side-trench gates/start are not copied.");
-        Map<String, Object> curve = catalogPath(new RoutineStep.DrivePath("Disruptor bumper curve",
-                AutoRoutines.disruptorPath(), 12.0), "tucked throughout", "actual tuck confirmed");
-        disruptor.put("paths", List.of(curve));
-        disruptor.put("phases", List.of(Map.of("type", "retain_stow", "clears", "intake/eject/shoot requests"),
-                Map.of("type", "wait_for_actual_tuck", "timeoutSeconds", 3.0), curve,
-                Map.of("type", "cleanup", "drive", "zero", "power", "IDLE", "intake", "tucked")));
-        disruptor.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
-        autos.add(disruptor);
+        for (boolean right : new boolean[] {false, true}) {
+            var routine = right ? AutoRoutines.Routine.RIGHT_DISRUPTOR : AutoRoutines.Routine.LEFT_DISRUPTOR;
+            Map<String, Object> disruptor = catalogEntry(routine.label, routine.startBlue,
+                    "Same placed trench start as one-pass. Bumper-only route; intake stays tucked and "
+                    + "collection/eject/shot requests are cleared. Motion waits for actual tuck and stops "
+                    + "if tuck is lost. No shooting. The curved approach sweeps at x7.60 on our half.");
+            Map<String, Object> curve = catalogPath(new RoutineStep.DrivePath("Disruptor bumper curve",
+                    AutoRoutines.disruptorPath(right), 12.0), "tucked throughout", "actual tuck confirmed");
+            disruptor.put("paths", List.of(curve));
+            disruptor.put("phases", List.of(Map.of("type", "retain_stow", "clears", "intake/eject/shoot requests"),
+                    Map.of("type", "wait_for_actual_tuck", "timeoutSeconds", 3.0), curve,
+                    Map.of("type", "cleanup", "drive", "zero", "power", "IDLE", "intake", "tucked")));
+            disruptor.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
+            autos.add(disruptor);
+        }
 
         var centerStart = AutoRoutines.centerStart(false);
         Map<String, Object> center = catalogEntry("Center back-and-shoot", centerStart,
@@ -843,32 +851,6 @@ class SweepPathsTest {
         center.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
         autos.add(center);
 
-        for (boolean shoot : new boolean[] {false, true}) {
-            Map<String, Object> relative = catalogEntry(shoot ? "Shoot and leave" : "Leave", null,
-                    "No fixed field start. Leave moves 1.5 m along the robot's current heading from its live pose. "
-                    + "Relative points are NOT Blue/Red absolute coordinates; require a clear forward corridor."
-                    + (shoot ? " Preload shot first uses normal aiming/readiness, 2.0–3.25 s." : ""));
-            Map<String, Object> leave = new LinkedHashMap<>();
-            leave.put("type", "relative_path");
-            leave.put("label", "Leave forward from live pose");
-            leave.put("relativePoints", List.of(Map.of("x", 0, "y", 0, "headingDeg", 0),
-                    Map.of("x", 1.5, "y", 0, "headingDeg", 0)));
-            leave.put("bluePoints", List.of());
-            leave.put("redPoints", List.of());
-            leave.put("timeoutSeconds", 5.0);
-            leave.put("speedPolicy", "existing driveToPose and drivetrain limits; no authored segment cap");
-            List<Map<String, Object>> phases = new ArrayList<>();
-            if (shoot) {
-                phases.add(Map.of("type", "request", "request", "PREPARE_SCORE"));
-                phases.add(Map.of("type", "normal_aimed_shot", "minSeconds", 2.0, "maxSeconds", 3.25));
-                phases.add(Map.of("type", "request", "request", "IDLE"));
-            }
-            phases.add(leave);
-            phases.add(Map.of("type", "x_brake", "maxSeconds", .5));
-            relative.put("phases", phases);
-            relative.put("paths", List.of(leave));
-            autos.add(relative);
-        }
         Map<String, Object> nothing = catalogEntry("Do nothing", null,
                 "Chooser's Commands.none(); no route or fixed start. Built-in Do Nothing is a separate label for no motion.");
         nothing.put("aliases", List.of("Do Nothing"));
@@ -876,8 +858,8 @@ class SweepPathsTest {
         nothing.put("phases", List.of());
         autos.add(nothing);
 
-        assertEquals(9, autos.size());
-        assertEquals(9, autos.stream().map(a -> a.get("name")).distinct().count());
+        assertEquals(8, autos.size());
+        assertEquals(8, autos.stream().map(a -> a.get("name")).distinct().count());
         assertTrue(autos.stream().noneMatch(a -> a.get("name").toString().toLowerCase().contains("shallow")));
         Map<String, Object> catalog = new LinkedHashMap<>();
         catalog.put("schemaVersion", 1);
@@ -892,7 +874,7 @@ class SweepPathsTest {
         catalog.put("gateCaveat", "gateM and tuckGateRadiusM describe the same heading/alignment gate; actual tuck is also checked at authored crossings.");
         catalog.put("autos", autos);
         String json = MiniJson.pretty(catalog);
-        assertEquals(9, ((List<?>) MiniJson.readObject(json).get("autos")).size());
+        assertEquals(8, ((List<?>) MiniJson.readObject(json).get("autos")).size());
         Path destination = Path.of("build", "autos", "catalog.json");
         Files.createDirectories(destination.getParent());
         Files.writeString(destination, json, StandardCharsets.UTF_8);

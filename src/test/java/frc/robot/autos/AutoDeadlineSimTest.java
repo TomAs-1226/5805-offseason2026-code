@@ -226,7 +226,7 @@ class AutoDeadlineSimTest {
         Command previousDefault = robot.drive.getDefaultCommand();
         robot.drive.setDefaultCommand(robot.drive.idleCommand());
         try {
-            robot.drive.resetPose(AutoRoutines.Routine.DISRUPTOR.startBlue);
+            robot.drive.resetPose(AutoRoutines.Routine.LEFT_DISRUPTOR.startBlue);
             robot.robotManager.startIntake();
             robot.robotManager.requestEject();
             robot.robotManager.prepareScoreRequest();
@@ -252,7 +252,7 @@ class AutoDeadlineSimTest {
         Command previousDefault = robot.drive.getDefaultCommand();
         robot.drive.setDefaultCommand(robot.drive.idleCommand());
         try {
-            robot.drive.resetPose(AutoRoutines.Routine.DISRUPTOR.startBlue);
+            robot.drive.resetPose(AutoRoutines.Routine.LEFT_DISRUPTOR.startBlue);
             boolean[] tucked = {true};
             var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
                     null, () -> true, () -> tucked[0], context().movingAim());

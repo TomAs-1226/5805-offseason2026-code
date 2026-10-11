@@ -297,6 +297,9 @@ public class RobotManager {
 
       case SCORE -> {
         logScoringTransition();
+        // Driver yaw ownership and post-turn vision reacquisition are mandatory, even when the
+        // optional in-progress heading cancellation is off. PREPARE keeps the same wheel goal.
+        if (normalScoreSteeringBlocker() != null) yield RobotManagerState.PREPARE_SCORE;
         // Losing the pose or tilting always stops transport, including with cancellation disabled.
         if (!localizationHealthy() || !localizationTrustworthy() || !chassisLevelForShot()) {
           yield RobotManagerState.PREPARE_SCORE;
@@ -536,6 +539,8 @@ public class RobotManager {
    * would have stopped on.
    */
   private String scoreBlocker() {
+    String steering = normalScoreSteeringBlocker();
+    if (steering != null) return steering;
     if (!localizationHealthy()) return "POSE LOST";
     if (!Double.isFinite(chassisInclinationDeg)) return "IMU NOT READY";
     if (!chassisLevelForShot()) return "ROBOT TILTED";
@@ -586,7 +591,8 @@ public class RobotManager {
     String blocker = switch (state) {
       case PREPARE_FORCE_SCORE -> !shooterAtSpeedNow || !shooterAtSpeedDebounced
           ? "SPIN-UP" : hood.atGoal() ? null : "HOOD";
-      case PREPARE_SCORE -> !localizationHealthy() ? "POSE LOST"
+      case PREPARE_SCORE -> normalScoreSteeringBlocker() != null ? normalScoreSteeringBlocker()
+          : !localizationHealthy() ? "POSE LOST"
           : isInAllianceZone() ? scoreBlocker() : "OUT OF ZONE";
       case PREPARE_FEED -> feedBlocker();
       case PREPARE_FALLBACK_SCORE -> {
@@ -931,6 +937,26 @@ public class RobotManager {
 
   private BooleanSupplier localizationHealthy = () -> true;
   private BooleanSupplier localizationTrustworthy = () -> true;
+  private BooleanSupplier manualScoreTurning = () -> false;
+  private BooleanSupplier manualScoreNeedsFix = () -> false;
+
+  /** Team-local teleop yaw/reacquisition guards; autonomous and explicit manual shots are unchanged. */
+  public void setNormalScoreSteeringGuards(BooleanSupplier turning, BooleanSupplier needsFix) {
+    manualScoreTurning = Objects.requireNonNull(turning);
+    manualScoreNeedsFix = Objects.requireNonNull(needsFix);
+  }
+
+  /** Only the normal held hub pipeline participates in manual-yaw reacquisition. */
+  public boolean normalScoreHeld() {
+    return (shootHeld || scoreHeld)
+        && (state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE);
+  }
+
+  private String normalScoreSteeringBlocker() {
+    if (!RobotState.isTeleop() || !normalScoreHeld()) return null;
+    if (manualScoreTurning.getAsBoolean()) return "MANUAL TURN";
+    return manualScoreNeedsFix.getAsBoolean() ? "NEW TAG FIX" : null;
+  }
 
   /**
    * Where the two localization questions are answered.

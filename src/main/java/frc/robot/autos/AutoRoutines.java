@@ -631,25 +631,24 @@ public final class AutoRoutines {
         return List.copyOf(steps);
     }
 
-    private static final Pose2d DISRUPTOR_START = new Pose2d(3.25,
-            RebuiltField.BLUE_HUB_CENTER.getY(), Rotation2d.fromDegrees(180));
-
-    /** Bumper-only arc on our neutral-zone half; no collection or shooting requests. */
+    /** Bumper-only arc from the same placed trench start as the sweep; intake remains tucked. */
     static List<PathPoint> disruptorPath() {
         return List.of(
-                new PathPoint(DISRUPTOR_START.getX(), DISRUPTOR_START.getY(), 180, BUMP_SPEED),
-                // Approach from behind the gate in its crossing direction. A diagonal with
-                // decreasing X into this gate rearmed it as soon as the crossing moved toward +X.
-                new PathPoint(2.50, BUMP_Y, 180, BUMP_SPEED),
-                new PathPoint(2.90, BUMP_Y, 180, BUMP_SPEED).gated(TRENCH_GATE_M),
-                new PathPoint(6.15, BUMP_Y, 180, BUMP_SPEED),
-                // Incoming and outgoing points remain forward of this gate's X entry plane.
-                new PathPoint(7.00, BUMP_Y, -90, 2.2).gated(BUMP_GATE_M),
-                new PathPoint(7.40, 6.00, -90, SHALLOW_ENTRY_SPEED),
-                new PathPoint(7.40, 5.50, -90, SHALLOW_ENTRY_SPEED),
-                // Finish on the straight bumper sweep. The old short diagonal tail overshot
-                // its end projection and left lateral error with the follower already braking to zero.
-                new PathPoint(7.40, 3.10, -90, SWEEP_SPEED));
+                new PathPoint(START_X, TRENCH_Y, -90, TRENCH_SPEED),
+                new PathPoint(TRENCH_EXIT_X, TRENCH_Y, -90, TRENCH_SPEED),
+                // Curve only after the whole tucked bumper is past the trench/barrier.
+                new PathPoint(6.50, 7.05, -90, SHALLOW_ENTRY_SPEED),
+                new PathPoint(7.00, 6.35, -90, 2.2).gated(BUMP_GATE_M),
+                // At this fixed heading the tucked half-width is .451 m: x7.60 leaves
+                // .1695 m inside the existing centre-line exclusion before tracking error.
+                new PathPoint(7.60, 5.85, -90, SHALLOW_ENTRY_SPEED),
+                new PathPoint(7.60, 5.35, -90, SHALLOW_ENTRY_SPEED),
+                // Straight finish avoids a projected-end stop with residual lateral error.
+                new PathPoint(7.60, 3.00, -90, SWEEP_SPEED));
+    }
+
+    static List<PathPoint> disruptorPath(boolean right) {
+        return right ? mirrored(disruptorPath()) : disruptorPath();
     }
 
     private static void retainDisruptorStow(RobotManager manager) {
@@ -661,6 +660,10 @@ public final class AutoRoutines {
 
     /** Tuck before departure, retain that request throughout, and finish with neutral drivetrain. */
     public static CatalystCommand disruptor(AutoContext ctx) {
+        return disruptor(ctx, false);
+    }
+
+    public static CatalystCommand disruptor(AutoContext ctx, boolean right) {
         configureField();
         BooleanSupplier tucked = () -> ctx.intakeStowed() != null && ctx.intakeStowed().getAsBoolean();
         CatalystCommand waitForTuck = ctx.drive().run(() -> {
@@ -668,7 +671,7 @@ public final class AutoRoutines {
             ctx.drive().driveFieldAbsolute(0, 0, 0);
         }).untilTrue(tucked).withTimeout(CENTER_STOW_TIMEOUT_S);
         CatalystCommand curve = pathCommand(new RoutineStep.DrivePath("Disruptor bumper curve",
-                disruptorPath(), 12.0), ctx, new boolean[] {false}, true);
+                disruptorPath(right), 12.0), ctx, new boolean[] {false}, true);
         return Commands.sequence(waitForTuck, Commands.either(curve, Commands.none(), tucked))
                 .beforeStarting(() -> {
                     retainDisruptorStow(ctx.robotManager());
@@ -681,7 +684,7 @@ public final class AutoRoutines {
                     retainDisruptorStow(ctx.robotManager());
                     if (ctx.power() != null) ctx.power().request(PowerState.IDLE);
                     ctx.drive().driveFieldAbsolute(0, 0, 0);
-                }).withName("Middle disruptor");
+                }).withName(right ? "Right trench disruptor" : "Left trench disruptor");
     }
 
     private static List<RoutineStep> sweepCycle(
@@ -1386,7 +1389,8 @@ public final class AutoRoutines {
                 ctx -> onePass(ctx, false, true, "Left deep 1-pass")),
         RIGHT_DEEP_ONE_PASS("Right deep 1-pass", SWEEP_RIGHT_START,
                 ctx -> onePass(ctx, true, true, "Right deep 1-pass")),
-        DISRUPTOR("Middle disruptor", DISRUPTOR_START, AutoRoutines::disruptor);
+        LEFT_DISRUPTOR("Left trench disruptor", SWEEP_LEFT_START, ctx -> disruptor(ctx, false)),
+        RIGHT_DISRUPTOR("Right trench disruptor", SWEEP_RIGHT_START, ctx -> disruptor(ctx, true));
 
         /** Dashboard/DS-facing name. */
         public final String label;

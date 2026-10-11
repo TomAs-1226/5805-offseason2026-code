@@ -68,8 +68,8 @@ class NumbersSimTest {
     robot.endTeleop();
 
     // An autonomous routine, through the guard.
-    Command leave = robot.autonomous("Leave", true, robot.autos::leave);
-    runUntilDone(robot, leave, 60);
+    Command auto = robot.autonomous("Do nothing", false, robot.autos::doNothing);
+    runUntilDone(robot, auto, 60);
     Scheduler.getDefault().cancelAll();
 
     // Find motor, as its mode runs it: managers paused, the drivetrain held.

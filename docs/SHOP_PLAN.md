@@ -201,10 +201,8 @@ Whatever is left. The pad map is `docs/controller-map.png`.
 ## At the event
 
 - Before power or motion, verify the hood physical position/reference; Thomas reports it is back, but sensor/home state has not been verified. The expected intake zero is in. Start the robot where it will begin.
-- **Only the four sweep autos, Leave, Shoot and leave, and Do nothing are offered.** The other team's four
-  routines are gone from the list: as ported they drove into the trench wall.
-- **Leave drives 1.5 m the way the intake points.** Never from the sweep placement (sideways in a
-  trench): it goes into the wall. Shoot and leave is for a robot set down with its back to the hub.
+- **Use the current catalog in AUTO_ROUTES.md.** Only deep one/two-pass sweeps, both trench disruptors,
+  Center back-and-shoot and Do nothing are offered; Leave/Shoot and leave and shallows are removed.
 - An auto that is held up (a path takes over 7 s) stops where it is and waits for teleop.
 - Before each match, use `python tools/preflight.py` and Driver Station Bring-up > System check (once the advisory utility build is deployed) as read-only diagnostics. Findings are advisory: they do not gate field loading, robot startup, or DS enable. Review and address them when practical without treating the report as a readiness interlock. Bring-up > Wheel directions (on blocks) is a separate actual motor test. E-stop, calibration/travel/current protections and the disabled-only deployment guard remain in force.
 
