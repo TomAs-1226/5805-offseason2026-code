@@ -10,6 +10,18 @@ import org.junit.jupiter.api.Test;
 class HubTagModeAndSteadinessTest {
 
   @Test
+  void bothVisibleHubIdsRemainEligibleRegardlessOfPrimaryOrderAndDuplicates() {
+    double[] first = {20, 0, 0, 1, 3, 3, 0, 21, 0, 0, 1, 3, 3, 0};
+    double[] swapped = {21, 0, 0, 1, 3, 3, 0, 20, 0, 0, 1, 3, 3, 0,
+        21, 0, 0, 1, 3, 3, 0, Double.NaN, 0, 0, 1, 3, 3, 0, 25, 0};
+    assertArrayEquals(new double[] {20, 21}, HubTagMode.visibleHubIds(first, HubTagMode.BLUE_HUB_TAGS));
+    assertArrayEquals(new double[] {20, 21}, HubTagMode.visibleHubIds(swapped, HubTagMode.BLUE_HUB_TAGS));
+    assertArrayEquals(new double[0], HubTagMode.visibleHubIds(first, HubTagMode.RED_HUB_TAGS));
+    assertEquals(8, HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS).length);
+    assertEquals(8, HubTagMode.toArray(HubTagMode.RED_HUB_TAGS).length);
+  }
+
+  @Test
   void hubTagsOnlyOnceAHubTagIsInView() {
     assertEquals(HubTagMode.Mode.ALL_TAGS, HubTagMode.next(false, true));
     assertEquals(HubTagMode.Mode.WAITING_FOR_HUB_TAGS, HubTagMode.next(true, false));

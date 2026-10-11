@@ -25,6 +25,8 @@ final class NumbersControls {
     c.add(Control.driver("RT", "Shoot while held: scores in our zone, feeds toward it from anywhere else. Let go and it stops"));
     c.add(Control.driver("Y", "Shuttle toward our zone while held; never switches to hub scoring. Needs a usable pose"));
     c.add(Control.driver("LT", "Intake while held. The intake stays out when let go"));
+    c.add(new Control("LT + right-stick click", "Extra reach +0.10 inch for this deployment; release the click and keep intaking", "Driver", true));
+    c.add(new Control("LT + both stick clicks", "Extra reach +0.20 inch for this deployment; D-pad up/retract resets it", "Driver", true));
     c.add(Control.driver("LB", "Intake and face while held: intake, and the intake end turns to wherever "
         + "the left stick points, the robot turning about the intake"));
     c.add(Control.driver("RB", "Overdrive while held: more drive current, same top speed. With an intake "

@@ -204,6 +204,7 @@ public final class Numbers {
   private final SharedControl shared = new SharedControl(new SharedControl.Config());
   /** The acceleration limit on the blended velocity. */
   private final VelocityLimiter limiter = new VelocityLimiter();
+  private final frc.robot.drive.ReversalAnchor reversalAnchor = new frc.robot.drive.ReversalAnchor();
   /** This loop's decision and the velocity to send; null outside teleop. */
   private volatile SharedControl.Decision sharedDecision;
   private volatile double[] sharedVelocity = {0.0, 0.0};
@@ -895,6 +896,7 @@ public final class Numbers {
   /** The shared control forgets what it held: when teleop's command starts, and when the heading is reset. */
   void resetSharedControl() {
     shared.reset();
+    reversalAnchor.reset();
     var speeds = drive.getChassisSpeeds();
     double heading = drive.getPose().getRotation().getRadians();
     // The limiter starts from the robot's own field velocity, so taking over a moving robot is not a step.
@@ -948,6 +950,7 @@ public final class Numbers {
    */
   private void updateSharedControl() {
     if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
+      reversalAnchor.reset();
       sharedDecision = null;
       sharedVelocity = new double[] {0.0, 0.0};
       rawVelocity = new double[] {0.0, 0.0};
@@ -1064,6 +1067,21 @@ public final class Numbers {
     // The aim may allocate less translation than the shared control asked. Follow its actual last
     // command, rather than accumulating a hidden full-speed command behind the scoring cap.
     if (aimActive && aimSent != null) limiter.reset(aimSent[0], aimSent[1]);
+    // A target can run ahead of the actual wheels. On a new un-aimed reversal, brake from fresh
+    // measured motion rather than first spending time braking that unattained target. Phoenix's
+    // capture timestamp uses its own monotonic epoch, not WPILib Timer's epoch.
+    var measuredState = drivetrain.getState();
+    double nativeAge = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - measuredState.Timestamp;
+    double measuredHeading = measuredState.Pose.getRotation().getRadians();
+    double measuredX = measuredState.Velocity.vx * Math.cos(measuredHeading)
+        - measuredState.Velocity.vy * Math.sin(measuredHeading);
+    double measuredY = measuredState.Velocity.vx * Math.sin(measuredHeading)
+        + measuredState.Velocity.vy * Math.cos(measuredHeading);
+    double retainedSpeed = Math.hypot(limiter.velocity()[0], limiter.velocity()[1]);
+    boolean reanchored = reversalAnchor.update(limiter,
+        RobotState.isTeleopEnabled() && !aiming.shotAim().active() && level.smooths(),
+        wantX, wantY, measuredX, measuredY, nativeAge,
+        drivetrain.isOdometryValid() && !physics.analyze().isDisturbed(), drive.getMaxSpeedMPS());
     double[] sending = limiter.velocity();
     double changeX = wantX - sending[0];
     double changeY = wantY - sending[1];
@@ -1097,6 +1115,10 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/TranslationOwner", d.translationOwner());
     CatalystLog.log("Numbers/Shared/AccelLimitMps2", Double.isFinite(accel) ? accel : -1.0);
     CatalystLog.log("Numbers/Shared/DecelLimitMps2", Double.isFinite(decel) ? decel : -1.0);
+    CatalystLog.log("Numbers/Shared/ReversalReanchored", reanchored);
+    CatalystLog.log("Numbers/Shared/RetainedSpeedBeforeAnchorMps", retainedSpeed);
+    CatalystLog.log("Numbers/Shared/MeasuredSpeedMps", Math.hypot(measuredX, measuredY));
+    CatalystLog.log("Numbers/Shared/NativeVelocityAgeSeconds", nativeAge);
     CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", launchLimit);
     CatalystLog.log("Numbers/Shared/AskedSpeedMps", Math.hypot(asked[0], asked[1]));
     CatalystLog.log("Numbers/Shared/FaceTravel", faceTravelHeld);
@@ -1291,7 +1313,16 @@ public final class Numbers {
   /** The plain intake button, held: the intake comes out and runs. Let go, it stops and stays out. */
   void holdIntake(boolean held) {
     intakeHeld = held && !defend;
+    updateIntakeReachCombo();
     intakeChanged();
+  }
+
+  /** Either press order works; only the LT collection button selects a temporary reach. */
+  private void updateIntakeReachCombo() {
+    if (RobotState.isTeleop() && !defend) {
+      hopperManager.requestIntakeReach(intakeHeld,
+          driver.leftStick().getAsBoolean(), driver.rightStick().getAsBoolean());
+    }
   }
 
   /** An intake button went down or up: the intake is out from the first press until it is retracted. */
@@ -1535,6 +1566,9 @@ public final class Numbers {
     driver.leftTrigger(Constants.Driving.TRIGGER_PRESSED)
         .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
+    // Stick clicks select extra reach while LT is held; release keeps it for this deployment.
+    driver.rightStick().onTrue(runOnceIgnoringDisable(this::updateIntakeReachCombo));
+    driver.leftStick().onTrue(runOnceIgnoringDisable(this::updateIntakeReachCombo));
     // LB: intake and face while held - the intake runs and the intake end follows the left stick.
     driver.leftBumper()
         .onTrue(runOnceIgnoringDisable(() -> holdIntakeFacing(true)))
@@ -1911,7 +1945,7 @@ public final class Numbers {
   private VisionConfig visionConfig() {
     VisionConfig.Builder config = VisionConfig.builder();
     for (Constants.Vision.Camera camera : Constants.Vision.ALL) {
-      config.addLimelight(camera.name(), camera.mount());
+      config.addCamera(newTagCamera(camera));
     }
     return config
         .poseSink(new VisionPoseSink() {
@@ -1981,6 +2015,12 @@ public final class Numbers {
         .rejectDuringSpin(Math.toRadians(100.0))
         .cameraHotCelsius(Constants.Vision.CAMERA_HOT_CELSIUS)
         .build();
+  }
+
+  /** Explicit fused MegaTag2 policy; a primary 2D tag/tx never supplies the robot's shot bearing. */
+  static frc.lib.catalyst.subsystems.vision.LimelightSource newTagCamera(Constants.Vision.Camera camera) {
+    CatalystLog.log("Numbers/Vision/" + camera.name() + "/RequestedPoseMode", "MegaTag2");
+    return new frc.lib.catalyst.subsystems.vision.LimelightSource(camera.name(), camera.mount(), true);
   }
 
   /**

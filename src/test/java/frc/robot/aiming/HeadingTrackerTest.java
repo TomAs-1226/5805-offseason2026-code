@@ -173,6 +173,45 @@ class HeadingTrackerTest {
     }
 
     @Test
+    void alternatingStationaryBearingsDoNotRechaseButPersistentInnovationDoes() {
+        HeadingTracker t = standing(7, 4, 0, 50);
+        double yNoise = 3 * Math.tan(Math.toRadians(1.5));
+        for (int i = 50; i < 90; i++) {
+            t.updateMeasuredMotion(i * .02, 7, 4 + (i % 2 == 0 ? yNoise : -yNoise),
+                    0, 0, 0, 0, HUB[0], HUB[1]);
+            assertEquals(0, t.referenceRateRadps(), 1e-12);
+            assertFalse(t.onTargetIn(.15, Math.toRadians(1)),
+                    "holding the reference must not turn noisy raw aim into fake shot readiness");
+        }
+        t.updateMeasuredMotion(1.8, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+        t.updateMeasuredMotion(1.82, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertEquals(0, t.referenceRateRadps(), 1e-12, "not persistent for40 ms yet");
+        t.updateMeasuredMotion(1.84, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertTrue(Math.abs(t.referenceRateRadps()) > .001, "persistent bearing starts a normal correction");
+    }
+
+    @Test
+    void acquisitionMotionAndLargeCorrectionsBypassStationaryConfirmation() {
+        HeadingTracker initial = new HeadingTracker();
+        initial.updateMeasuredMotion(0, 7, 4.1, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertTrue(Math.abs(initial.referenceRateRadps()) > .001, "first acquisition is immediate");
+
+        double yNoise = 3 * Math.tan(Math.toRadians(1.5));
+        for (boolean translating : new boolean[] {true, false}) {
+            HeadingTracker t = standing(7, 4, 0, 50);
+            t.updateMeasuredMotion(1, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+            assertEquals(0, t.referenceRateRadps(), 1e-12);
+            t.updateMeasuredMotion(1.02, 7, 4 + yNoise, 0, translating ? 0 : .2,
+                    translating ? .2 : 0, 0, HUB[0], HUB[1]);
+            assertTrue(Math.abs(t.referenceRateRadps()) > .001,
+                    "actual translation or gyro motion releases confirmation immediately");
+        }
+        HeadingTracker large = standing(7, 4, 0, 50);
+        large.updateMeasuredMotion(1, 7, 4.4, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertTrue(Math.abs(large.referenceRateRadps()) > .001, "larger than5 degrees never waits");
+    }
+
+    @Test
     void itIsOnTargetOnlyWhenTheReferenceWillBeOnTheAim() {
         HeadingTracker t = standing(7.0, 4.0, 0.0, 100);
         assertTrue(t.onTargetIn(0.25, Math.toRadians(2)));

@@ -106,6 +106,40 @@ class HopperIntakeTest {
   }
 
   @Test
+  void comboReachAppliesWhileHeldAndIdleUntilRetractThenNextIntakeUsesDefault() {
+    hopper.setDriverWantsIntake(true);
+    hopper.requestIntakeReach(true, false, true);
+    hopper.periodic();
+    assertEquals(12.65, deploy.lastLengthInches, 1e-9);
+    hopper.requestIntakeReach(true, true, true);
+    hopper.periodic();
+    assertEquals(12.75, deploy.lastLengthInches, 1e-9);
+    hopper.setDriverWantsIntake(false);
+    hopper.requestIntakeReach(false, false, false);
+    hopper.periodic();
+    assertEquals(12.75, deploy.lastLengthInches, 1e-9, "idle stays at this deployment's reach");
+    hopper.setOperatorWantsStow(true);
+    hopper.periodic();
+    assertEquals(7, deploy.lastLengthInches, 1e-9);
+    hopper.setOperatorWantsStow(false);
+    hopper.setDriverWantsIntake(true);
+    hopper.periodic();
+    assertEquals(12.55, deploy.lastLengthInches, 1e-9);
+  }
+
+  @Test
+  void autonomousCollectionAndSafeStowClearTemporaryTeleopReach() {
+    hopper.requestIntakeReach(true, true, true);
+    hopper.setAutonomousCollectionRequested(true);
+    hopper.periodic();
+    assertEquals(12.55, deploy.lastLengthInches, 1e-9);
+    assertEquals(0, hopper.intakeReachExtraInches());
+    hopper.requestIntakeReach(true, true, true);
+    hopper.setWantsSafeStow(true);
+    assertEquals(0, hopper.intakeReachExtraInches());
+  }
+
+  @Test
   void collectionRecoveryIsExcludedDuringHomingAndCombinedScoreOrFeed() {
     hopper.setDriverWantsIntake(true);
     deploy.homed = false;

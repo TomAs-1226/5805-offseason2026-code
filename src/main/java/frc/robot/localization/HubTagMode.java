@@ -69,8 +69,14 @@ public final class HubTagMode {
   public void update(boolean wanted, boolean enabled, boolean red) {
     Set<Integer> hub = red ? RED_HUB_TAGS : BLUE_HUB_TAGS;
     boolean seeing = false;
+    Set<Integer> visible = new java.util.TreeSet<>();
     for (DoubleArraySubscriber s : raw) {
-      seeing |= seesAny(s.get(), hub);
+      var frame = s.getAtomic();
+      seeing |= seesAny(frame.value, hub);
+      double age = (org.wpilib.networktables.NetworkTablesJNI.now() - frame.timestamp) / 1e9;
+      if (frame.timestamp > 0 && age >= 0 && age <= .25) {
+        for (double id : visibleHubIds(frame.value, hub)) visible.add((int) id);
+      }
     }
     boolean seen = seeingHubTag.calculate(seeing);
 
@@ -78,6 +84,10 @@ public final class HubTagMode {
     write(mode == Mode.HUB_TAGS ? toArray(hub) : ALL_TAGS);
     CatalystLog.log("Numbers/Vision/TagMode", mode.name());
     CatalystLog.log("Numbers/Vision/SeeingHubTag", seen);
+    CatalystLog.log("Numbers/Vision/AllowedTagIds", written);
+    // Raw detector visibility is distinct from the fused pose's Vision/<camera>/TagCount.
+    CatalystLog.log("Numbers/Vision/VisibleRawHubTagIds", toArray(visible));
+    CatalystLog.log("Numbers/Vision/VisibleRawHubTagCount", (double) visible.size());
   }
 
   public Mode mode() {
@@ -100,6 +110,18 @@ public final class HubTagMode {
       }
     }
     return false;
+  }
+
+  /** Unique valid hub IDs across all complete raw records, independent of primary-tag ordering. */
+  static double[] visibleHubIds(double[] rawFiducials, Set<Integer> tags) {
+    Set<Integer> visible = new java.util.TreeSet<>();
+    for (int i = 0; i + RAW_FIDUCIAL_STRIDE <= rawFiducials.length; i += RAW_FIDUCIAL_STRIDE) {
+      double id = rawFiducials[i];
+      if (Double.isFinite(id) && id == Math.rint(id) && tags.contains((int) id)) {
+        visible.add((int) id);
+      }
+    }
+    return toArray(visible);
   }
 
   private void write(double[] ids) {

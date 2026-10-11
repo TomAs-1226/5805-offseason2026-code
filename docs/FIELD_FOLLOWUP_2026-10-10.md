@@ -1,5 +1,42 @@
 # October 10 field follow-up
 
+## Temporary intake reach, stationary aim and drive reversal update
+
+LT still runs collection only while held. With LT held, click the right stick for +0.10 inch
+(12.65-inch target), or click both sticks for +0.20 inch (12.75-inch target). Either press order
+works. Release the stick clicks and keep LT held: the selected reach stays. Releasing LT stops the
+rollers and keeps the carriage at that reach. Repeated clicks never add more travel; releasing one
+click from the two-click combo never shortens the reach. D-pad up/retract, defend, safe stow, homing,
+autonomous collection or a program restart restores the ordinary 12.55-inch target. These levels
+are temporary and are not saved in tuning/calibration files. Existing stall cutouts still clamp
+the actual goal; the optional 12.75-inch maximum has a 12.80-inch native soft limit, about 0.40
+nominal inch short of the recorded outer-stop geometry.
+
+The camera source explicitly requests MegaTag2, as it already did by default. Its fused XY aims at
+the fixed hub center; the selected primary tag and its tx do not supply the shot heading. Hub mode
+continues to allow all eight alliance hub IDs. Regression publishes different MT1 and two-tag MT2
+poses, then switches the primary tag; the MT2 pose and two-tag count stay unchanged. New diagnostics
+show allowed IDs and fresh raw visible hub IDs; raw detections are distinct from the camera solver's
+fielded/fused tag count. Camera networking and actual multi-tag frames still need live observation.
+
+After aim has settled, only when translation is at most 0.10 m/s and yaw/reference rates at most
+0.15 rad/s, a small outside-band correction must stay on the same side for 40 ms before restarting
+the turn. Alternating frame bearings no longer immediately restart it. Initial acquisition,
+moving shots and corrections over 5 degrees remain immediate. Raw current shot-readiness and all
+localization/hood/RPM checks remain; this does not declare a noisy shot ready.
+
+Normal un-aimed teleop can now re-anchor a retained velocity that ran ahead of the actual wheels
+once on a new opposed stick reversal. It requires a fresh, agreeing native measurement and trusted
+motion, then applies the same physical vector acceleration/braking limits. Aimed drive and auto
+retain their existing limits. New telemetry under Numbers/Shared records ReversalReanchored,
+RetainedSpeedBeforeAnchorMps, MeasuredSpeedMps and NativeVelocityAgeSeconds. Software tests do not
+prove a shorter physical stopping distance or a particular reversal time.
+
+Quick hardware check after disabled deployment: check each reach combo, release the clicks while
+continuing LT, then D-pad up and redeploy normally. Test a small strafe reversal in a clear area.
+For stationary RT, compare camera fused tag count, visible raw IDs, target heading and actual gyro
+heading to separate pose noise from a heading-control oscillation. Preserve the successful shot tune.
+
 ## Simple center preload auto
 
 Select **Center back-and-shoot** in Driver Station, or select **Selected on dashboard** in Driver

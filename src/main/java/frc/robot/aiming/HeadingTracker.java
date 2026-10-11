@@ -273,6 +273,9 @@ public final class HeadingTracker {
     private double refRate;
     private double refAccel;
     private boolean chasing;
+    private double stationaryOutsideSince = Double.NaN;
+    private double stationaryOutsideSign;
+    private static final double STATIONARY_RECHASE_CONFIRM_S = .04;
     /** The velocity the aim swings with, smoothed. */
     private double aimVx;
     private double aimVy;
@@ -329,6 +332,8 @@ public final class HeadingTracker {
     public void reset() {
         started = false;
         chasing = false;
+        stationaryOutsideSince = Double.NaN;
+        stationaryOutsideSign = 0;
         lastGoalRate = Double.NaN;
         goalAccel = 0;
         requestCount = 0;
@@ -443,8 +448,25 @@ public final class HeadingTracker {
                 * Math.max(0.0, 1.0 - speed / config.bandFadeMps);
         if (chasing) {
             chasing = Math.abs(error) > band * config.bandInnerShare;
+            stationaryOutsideSince = Double.NaN;
         } else {
-            chasing = Math.abs(error) > band;
+            boolean outside = Math.abs(error) > band;
+            boolean stationary = Math.hypot(vx, vy) <= .10 && Double.isFinite(gyroRateRadps)
+                    && Math.abs(gyroRateRadps) <= .15 && Math.abs(refRate) <= .15;
+            if (!outside || !stationary || Math.abs(error) > Math.toRadians(5)) {
+                chasing = outside;
+                stationaryOutsideSince = Double.NaN;
+            } else {
+                // Once settled, alternating frame bearings should not restart a whole turn.
+                // Raw aim/readiness remains current; motion and initial acquisition never wait.
+                double sign = Math.signum(error);
+                if (!Double.isFinite(stationaryOutsideSince) || sign != stationaryOutsideSign) {
+                    stationaryOutsideSince = now;
+                    stationaryOutsideSign = sign;
+                }
+                chasing = now - stationaryOutsideSince >= STATIONARY_RECHASE_CONFIRM_S - 1e-9;
+                if (chasing) stationaryOutsideSince = Double.NaN;
+            }
         }
         double wn = config.bandwidthRadps;
         double pull = chasing ? wn * wn * error : 0.0;

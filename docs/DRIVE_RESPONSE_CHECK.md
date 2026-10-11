@@ -43,3 +43,15 @@ Existing shot tuning, travel measurements, 12.55-inch full extension and 7-inch 
 
 Collection is now 7.2 V by default, boosted to 8.1 V after two seconds, with a 60 A stator limit.
 Old saved collection voltages migrate once to 90%; shot settings remain unchanged.
+
+## New reversal and reach check
+
+A new normal-drive reversal may discard an unattained high retained command only when fresh,
+trusted native motion proves the robot is moving slower in the same old direction. Physical
+acceleration/braking limits remain. Compare Numbers/Shared/ReversalReanchored with measured speed;
+desktop regression timing describes requests, not physical stopping.
+
+LT + right-stick click selects 12.65 inches; LT + both stick clicks selects 12.75. Release the clicks
+and keep LT held to continue at that reach. LT release stops the rollers and keeps the reach.
+D-pad up/retract restores the default 12.55-inch reach for the next deployment. These settings are
+temporary. Current limits and the existing stall recovery remain.

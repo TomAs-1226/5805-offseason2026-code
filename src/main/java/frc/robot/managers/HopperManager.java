@@ -193,10 +193,37 @@ public class HopperManager {
   private boolean operatorWantsStow = false;
   private boolean wantsSafeStow = false;
   private boolean autonomousCollectionRequested;
+  private final frc.robot.intake.IntakeReach intakeReach = new frc.robot.intake.IntakeReach();
+
+  /** Select extra reach only for this deployment. Button release leaves the selected reach intact. */
+  public void requestIntakeReach(boolean intaking, boolean leftStick, boolean rightStick) {
+    double previous = intakeReach.extraInches();
+    intakeReach.request(intaking, leftStick, rightStick);
+    if (previous != intakeReach.extraInches()) refreshCollectionReach();
+  }
+
+  public void resetIntakeReach() {
+    double previous = intakeReach.extraInches();
+    intakeReach.reset();
+    if (previous != 0) refreshCollectionReach();
+  }
+
+  /** A reach change does not transition the state, so refresh only its existing collection goal. */
+  private void refreshCollectionReach() {
+    if (operatorWantsStow || wantsSafeStow || deployPose != DeployPose.INTAKE) return;
+    switch (state) {
+      case INTAKING, IDLE_DEPLOYED, SCORE_AND_INTAKE, FEED_AND_INTAKE -> {
+        if (!scoreSweepStarted) commandDeploy(DeployPose.INTAKE);
+      }
+      default -> { /* Homing, unjam, safe stow and active shot compaction keep their own target. */ }
+    }
+  }
+  public double intakeReachExtraInches() { return intakeReach.extraInches(); }
 
   /** OUT arms collection only for the active autonomous action; end/abort must disarm it. */
   public void setAutonomousCollectionRequested(boolean requested) {
     autonomousCollectionRequested = requested;
+    if (requested) resetIntakeReach();
   }
 
   // Latched by scoreRequest(shouldBeastMode); drives the SCORE beast-mode branch in whileInState.
@@ -635,6 +662,7 @@ public class HopperManager {
 
   /** Starts current-homing the deploy. One call kicks it off; {@link Deploy#periodic()} finishes it. */
   public void homeDeployRequest() {
+    resetIntakeReach();
     resetScoreCompaction();
     deploy.home();
     deployPose = DeployPose.INTAKE; // 581 homing always ends at full extension.
@@ -662,11 +690,13 @@ public class HopperManager {
 
   public void setOperatorWantsStow(boolean wantsStow) {
     operatorWantsStow = wantsStow;
+    if (wantsStow) resetIntakeReach();
   }
 
   /** Sets whether a kicker-clearing safe stow is wanted. */
   public void setWantsSafeStow(boolean wantsSafeStow) {
     this.wantsSafeStow = wantsSafeStow;
+    if (wantsSafeStow) resetIntakeReach();
   }
 
   // ==========================================================================================
@@ -812,7 +842,8 @@ public class HopperManager {
 
   private void commandDeploy(DeployPose pose) {
     deployPose = pose;
-    deploy.setLengthInches(pose.lengthInches);
+    deploy.setLengthInches(pose.lengthInches
+        + (pose == DeployPose.INTAKE ? intakeReach.extraInches() : 0));
   }
 
   private double timeInState() {
@@ -832,6 +863,9 @@ public class HopperManager {
     CatalystLog.log("HopperManager/SweepTargetSpeedInchesPerSecond", scoreSweepStarted && scoreSweepDuration > 0
         ? (scoreSweepStartInches - scoreSweepEndInches) / scoreSweepDuration : 0.0);
     CatalystLog.log("HopperManager/DeployPose", deployPose.name());
+    CatalystLog.log("Numbers/Intake/ReachLevel", intakeReach.level());
+    CatalystLog.log("Numbers/Intake/ReachExtraInches", intakeReach.extraInches());
+    CatalystLog.log("Numbers/Intake/CollectionGoalInches", Deploy.DEPLOYED_LENGTH_INCHES + intakeReach.extraInches());
     CatalystLog.log("HopperManager/TowerSensorDebounced", towerSensorDebounced);
     CatalystLog.log("HopperManager/DriverWantsIntake", driverWantsIntake);
     CatalystLog.log("HopperManager/DriverWantsEject", driverWantsEject);

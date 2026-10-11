@@ -65,6 +65,9 @@ public class Deploy {
   public static final double MAX_LENGTH_INCHES = 11.8;
   /** Wider collection opening, independent of the original calibrated stop-to-stop geometry. */
   public static final double DEPLOYED_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.75;
+  /** Optional teleop combo reach; does not change the default or the calibrated geometry. */
+  public static final double MAX_OPERATIONAL_LENGTH_INCHES = DEPLOYED_LENGTH_INCHES
+      + frc.robot.intake.IntakeReach.EXTRA_MORE_INCHES;
 
   /** Original inner reference; retained for encoder zero and measured-travel scaling. */
   public static final double MIN_LENGTH_INCHES = 5.0;
@@ -243,8 +246,8 @@ public class Deploy {
   /** Where the zero came from, for the pit: nothing yet, the boot assumption, a kept count, a person. */
   private String zeroFrom = "NONE";
 
-  /** The furthest out it goes while a stall is held; {@link #DEPLOYED_LENGTH_INCHES} otherwise. */
-  private double stallLimitInches = DEPLOYED_LENGTH_INCHES;
+  /** The furthest out it goes while a stall is held; {@link #MAX_OPERATIONAL_LENGTH_INCHES} otherwise. */
+  private double stallLimitInches = MAX_OPERATIONAL_LENGTH_INCHES;
 
   private double lastLengthInches = Double.NaN;
   private double lastLengthTime = Double.NaN;
@@ -308,7 +311,7 @@ public class Deploy {
         new DifferentialLinearMechanism(
             differentialMechanism,
             DifferentialLinearMechanism.Config.builder()
-                .range(STOW_LENGTH_INCHES, DEPLOYED_LENGTH_INCHES)
+                .range(STOW_LENGTH_INCHES, MAX_OPERATIONAL_LENGTH_INCHES)
                 .tolerance(POSITION_TOLERANCE_INCHES)
                 .differenceHold(0.0)
                 .torqueCurrent(PRO_LICENSED)
@@ -387,8 +390,8 @@ public class Deploy {
   /** The motor controllers' limits, and a clean slate for the stall cut-out. */
   private void armLimits() {
     mechanism.setSoftLimits(
-        STOW_LENGTH_INCHES, DEPLOYED_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
-    stallLimitInches = DEPLOYED_LENGTH_INCHES;
+        STOW_LENGTH_INCHES, MAX_OPERATIONAL_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
+    stallLimitInches = MAX_OPERATIONAL_LENGTH_INCHES;
     stall.reset();
     retry.reset();
     lastLengthInches = Double.NaN;
@@ -525,7 +528,7 @@ public class Deploy {
 
   /**
    * Command an extension length in inches with plain position control. The value is clamped to
-   * {@code [STOW_LENGTH_INCHES, DEPLOYED_LENGTH_INCHES]} - and to where it last stalled extending - and
+   * {@code [STOW_LENGTH_INCHES, MAX_OPERATIONAL_LENGTH_INCHES]} - and to where it last stalled extending - and
    * the request is <b>refused</b> (no-op) until there is a zero.
    */
   public void setLengthInches(double inches) {
@@ -609,7 +612,7 @@ public class Deploy {
 
   /** Whether it stalled extending and is being held there before it tries again. */
   public boolean stalledExtending() {
-    return stallLimitInches < DEPLOYED_LENGTH_INCHES;
+    return stallLimitInches < MAX_OPERATIONAL_LENGTH_INCHES;
   }
 
   /** Stalls extending in a row, since the last extension that arrived. */
@@ -682,9 +685,9 @@ public class Deploy {
     }
     lastLengthInches = length;
     lastLengthTime = now;
-    if (stallLimitInches < DEPLOYED_LENGTH_INCHES && !retry.holding(now)) {
+    if (stallLimitInches < MAX_OPERATIONAL_LENGTH_INCHES && !retry.holding(now)) {
       // The hold is over: it may try for what was asked again.
-      stallLimitInches = DEPLOYED_LENGTH_INCHES;
+      stallLimitInches = MAX_OPERATIONAL_LENGTH_INCHES;
       stall.reset();
     }
     goalInches = limit(askedInches);
