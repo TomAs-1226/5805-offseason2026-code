@@ -61,4 +61,17 @@ class ManualShotReacquisitionTest {
         assertFalse(gate.turning());
         assertFalse(gate.needsFix());
     }
+
+    @Test void releaseWhileStillYawingCannotCountAnInTurnFrameAsPostTurnEvidence() {
+        var gate = new ManualShotReacquisition();
+        gate.update(1, true, true, true, .99, true);
+        gate.update(1.02, true, false, true, 1.01, true);
+        assertFalse(gate.turning(), "released RT no longer owns a shooting override");
+        assertTrue(gate.needsFix(), "continued yaw cannot clear a previously armed requirement");
+        gate.update(1.04, true, false, true, 1.035, true);
+        gate.update(1.05, true, true, false, 1.035, true);
+        assertTrue(gate.needsFix(), "center plus RT repress needs a capture after the final yaw loop");
+        gate.update(1.06, true, true, false, 1.055, true);
+        assertFalse(gate.needsFix());
+    }
 }

@@ -17,7 +17,9 @@ public final class ManualShotReacquisition {
             return;
         }
         turning = normalScoreHeld && driverTurning;
-        if (turning) {
+        // Once a shot's override armed the latch, releasing RT must not make a frame captured
+        // during continued driver yaw count as post-turn evidence.
+        if (driverTurning && (normalScoreHeld || needsFix)) {
             needsFix = true;
             afterCaptureSeconds = Double.isFinite(now) ? now : Double.POSITIVE_INFINITY;
             return;
