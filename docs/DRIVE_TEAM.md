@@ -263,3 +263,9 @@ rests near zero.
 Live tunable: `/Catalyst/Numbers/Shot/SteadyThresholdMps2` (default 3.43, which is 0.35 g). The robot
 will not shoot while its averaged acceleration is above it. Raise it if ROBOT BUMPED blocks shots too
 often on carpet.
+
+
+Alliance 7: use the existing Left/Right deep 2-sweep from its matching trench
+mark. Both strips now stay on our side of Torbots' midfield sweep; deep 1-pass
+shares the first strip. There are no added auto names. See Auto Routes for the
+planned corridor and reduced untouched-Fuel reach.

@@ -491,7 +491,12 @@ class SweepPathsTest {
                     // The last three points are the far mouth, the straight entry and strip end.
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
-                    if (leg == 3) {
+                    if (deep) {
+                        assertEquals(7.00, far.x(), 1e-9);
+                        assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
+                        assertEquals(7.00, mouthX, 1e-9,
+                                "hub-side hunt preserves only partial outer-mouth contact with placed Fuel");
+                    } else if (leg == 3) {
                         // The deeper second-pass candidate failed footprint and reserve checks.
                         // Retain the original short strip rather than weakening those protections.
                         assertEquals(7.52, far.x(), 1e-9);
@@ -499,9 +504,6 @@ class SweepPathsTest {
                         var end = points.get(points.size() - 1);
                         assertEquals(1.20, Math.hypot(end.x() - far.x(), end.y() - far.y()), 1e-9);
                         assertEquals(oldShallowMouthX, mouthX, 1e-9);
-                    } else if (deep) {
-                        double oldDeepMouthX = 8.50 + front * Math.cos(Math.toRadians(-130));
-                        assertEquals(.15, mouthX - oldDeepMouthX, 1e-9);
                     } else {
                         assertTrue(mouthX - oldShallowMouthX >= .20,
                                 "actual mouth depth, not just path length, must increase");
@@ -574,7 +576,7 @@ class SweepPathsTest {
                 shallow.get(0).get(4).y() - shallow.get(0).get(3).y()), 1e-9);
         assertEquals(2.2, shallow.get(3).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.6, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
-        assertEquals(2.6, deep.get(0).get(2).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, deep.get(0).get(2).maxSpeedMps(), 1e-9);
         assertEquals(2.6, deep.get(0).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.6, deep.get(0).get(4).maxSpeedMps(), 1e-9);
         assertEquals(.50, Math.hypot(deep.get(0).get(4).x() - deep.get(0).get(3).x(),
@@ -795,6 +797,59 @@ class SweepPathsTest {
 
     // ------------------------------------------------------------------ the picture
 
+    @Test
+    void undercutBothPassesKeepTheFullDeployedOutlineBelowThePartnerCorridorAndFitAuto() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean red : new boolean[] {false, true}) {
+                var blue = AutoRoutines.undercutPaths(right);
+                var paths = red ? blue.stream().map(p -> p.stream().map(AutoRoutines::flipped).toList()).toList() : blue;
+                for (double tuckDelay : new double[] {0, 2.76}) {
+                    List<Run> runs = List.of(drive("undercut first out", paths.get(0), 1),
+                            drive("undercut first back", paths.get(1), -1, null, tuckDelay, paths.get(1).size() - 2),
+                            drive("undercut first shot", paths.get(2), -1),
+                            drive("undercut second out", paths.get(3), 2),
+                            drive("undercut second back", paths.get(4), -1, null, 0, paths.get(4).size() - 2),
+                            drive("undercut second shot", paths.get(5), -1));
+                    for (int leg = 0; leg < runs.size(); leg++) {
+                        Run run = runs.get(leg);
+                        var canonical = red ? new Run(run.label(), blue.get(leg), run.samples().stream()
+                                .map(s -> new Sample(s.t(), L - s.x(), W - s.y(),
+                                        Math.IEEEremainder(s.headingDeg() + 180, 360), s.speed())).toList(), run.intakeFrom()) : run;
+                        assertArrivesAndTouchesNothing(canonical, 7.0);
+                        double fuelContact = 0;
+                        for (Sample s : canonical.samples()) {
+                            double[][] quad = outline(s, true); // Conservative even during incomplete stow.
+                            for (double[] corner : quad) {
+                                assertTrue(corner[0] <= L / 2 - .70,
+                                        "partner corridor breached: " + run.label() + " t=" + s.t() + " x=" + corner[0]);
+                            }
+                            boolean mouthTouches = false;
+                            for (int corner = 0; corner < 2; corner++) {
+                                mouthTouches |= quad[corner][0] > FUEL.x0 && quad[corner][0] < FUEL.x1
+                                        && quad[corner][1] > FUEL.y0 && quad[corner][1] < FUEL.y1;
+                            }
+                            if (mouthTouches) fuelContact += s.speed() * DT;
+                        }
+                        if (leg == 0 || leg == 3) assertTrue(fuelContact > 1.0,
+                                "both strips keep partial placed Fuel mouth contact: " + fuelContact);
+                    }
+                    double firstTravel = runs.subList(0, 3).stream().mapToDouble(Run::seconds).sum();
+                    double first = firstTravel + AutoRoutines.firstVolleyFinishSeconds(firstTravel);
+                    double second = runs.subList(3, 6).stream().mapToDouble(Run::seconds).sum()
+                            + AutoRoutines.trenchBumpShotFinishSeconds();
+                    var steps = AutoRoutines.undercutSteps(right);
+                    double cutoff = ((RoutineStep.OnlyIfBefore) steps.get(steps.size() - 1)).beforeSeconds();
+                    System.out.printf("[undercut right=%s red=%s tuck=%.2f] first %.2f second %.2f total %.2f%n",
+                            right, red, tuckDelay, first, second, first + second);
+                    assertTrue(second <= AutoRoutines.SWEEP_2_RESERVE_S, "complete second route fits unchanged reserve");
+                    assertTrue(first < cutoff, "both passes admitted even with observed first tuck delay");
+                    assertTrue(first + second < AutoRoutines.AUTO_DEADLINE_S);
+                    if (tuckDelay == 0) assertTrue(first + second <= 19.0, "retain nominal deadline margin");
+                }
+            }
+        }
+    }
+
     /** Export source-authored plans, not simulated tracking traces or invented fixed fallback starts. */
     @Test
     void exportTheEightOfferedRoutesFromCurrentJavaData() throws IOException {
@@ -808,13 +863,15 @@ class SweepPathsTest {
                     || routine == AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS;
             var steps = single ? AutoRoutines.onePassSteps(right, true) : AutoRoutines.trenchBumpSteps(right, true);
             Map<String, Object> entry = catalogEntry(routine.label, routine.startBlue,
-                    "Placed start. First strip is deep; the shorter second strip, when present, stays on our half. "
+                    "Placed start. Both strips at own-side X7.00 hunt displaced balls; only partial placed Fuel contact. "
+                            + "The whole authored footprint is reserved below midfield minus .70m; partner dimensions/tracking remain unverified. "
                     + "Normal shot readiness and whole-body/tuck/gyro gates remain active. "
                     + "Authoring a path does not guarantee physical tracking or ball collection.");
             List<Map<String, Object>> paths = new ArrayList<>();
             entry.put("phases", catalogPhases(steps, new String[] {"initial setup"}, paths, "always"));
             entry.put("paths", paths);
             entry.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
+            entry.put("partnerCorridorBoundaryOwnXM", L / 2 - .70);
             if (!single) entry.put("secondPassReserveSeconds", AutoRoutines.SWEEP_2_RESERVE_S);
             autos.add(entry);
         }
@@ -970,7 +1027,7 @@ class SweepPathsTest {
                     phase.put("useRemainingAutoTime", shot.whenPoseIsFresh().useRemainingAutoTime());
                     if (AutoRoutines.adaptiveFirstVolleyIndex(steps) >= 0
                             && shot.whenPoseIsFresh().maxSeconds() == 1.4) {
-                        phase.put("adaptiveFinishBeforeSeconds", 10.6);
+                        phase.put("adaptiveFinishBeforeSeconds", AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S - .1);
                         phase.put("finishPolicy",
                                 "0.6 s minimum; at most 1.4 s, clamped at actual start for second-pass handoff");
                     }

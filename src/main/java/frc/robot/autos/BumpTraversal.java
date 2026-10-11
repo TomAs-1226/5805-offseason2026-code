@@ -91,9 +91,22 @@ final class BumpTraversal {
         boolean bodyClear = crossing.direction() * (x - crossing.centerX())
                 >= RAMP_HALF_M + BODY_HALF_M + .05
                 && out.progressM() >= crossing.exitProgressM();
+        boolean expired = now - latchedAt >= 2.0
+                || Double.isFinite(recoveryStarted) && now - recoveryStarted >= CLEARANCE_SECONDS;
         if (!tilted && bodyClear && lane && tucked && square) {
             if (!Double.isFinite(levelSince)) levelSince = now;
-            if (now - levelSince < LEVEL_SETTLE_SECONDS) return stopped();
+            if (now - levelSince < LEVEL_SETTLE_SECONDS) {
+                if (expired || out.holdingAtGate()) return stopped();
+                // Confirm level without inserting a stop in an otherwise flowing crossing.
+                // Follow only the forward authored request; never resurrect expired recovery
+                // or keep pushing when the follower already requests a stationary endpoint.
+                double speed = Math.min(AutoRoutines.BUMP_SPEED,
+                        Math.max(0, crossing.direction() * out.vx()));
+                commandedSpeed = Math.min(speed,
+                        commandedSpeed + PathFollower.Limits.DEFAULT.accelMps2() * dt);
+                return new Result(crossing.direction() * commandedSpeed, 0, crossing.headingDeg(),
+                        false, false, true);
+            }
             latched = false;
             recoveryStarted = Double.NaN;
             return unchanged(out, true);
@@ -103,7 +116,7 @@ final class BumpTraversal {
         // Give that condition one bounded second, never an indefinite full-speed push.
         if ((!tilted || out.progressM() >= crossing.exitProgressM() || Math.hypot(out.vx(), out.vy()) < .8)
                 && !Double.isFinite(recoveryStarted)) recoveryStarted = now;
-        boolean expired = now - latchedAt >= 2.0
+        expired = now - latchedAt >= 2.0
                 || Double.isFinite(recoveryStarted) && now - recoveryStarted >= CLEARANCE_SECONDS;
         if (expired || !lane || !square || !tucked || out.holdingAtGate()) return stopped();
         // A level crest still needs forward transit until the planned whole body is off the ramp.

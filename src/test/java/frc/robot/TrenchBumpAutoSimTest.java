@@ -58,6 +58,7 @@ class TrenchBumpAutoSimTest {
     double blueShotY = right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464;
     double shotY = red ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - blueShotY : blueShotY;
     double furthestX = 0;
+    double furthestFootprintX = 0;
     int visitsToShot = 0;
     boolean away = true;
     double firstShotAt = -1;
@@ -85,6 +86,17 @@ class TrenchBumpAutoSimTest {
         lastPath = path;
       }
       furthestX = Math.max(furthestX, red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - pose.getX() : pose.getX());
+      // Full deployed outline is conservative during stow/turn too; reserve the ally's corridor.
+      double front = .864 / 2 + .17 + (frc.robot.deploy.Deploy.DEPLOYED_LENGTH_INCHES
+              - frc.robot.deploy.Deploy.MAX_LENGTH_INCHES) * .0254;
+      double heading = pose.getRotation().getRadians();
+      for (double localX : new double[] {front, -.864 / 2}) {
+        for (double localY : new double[] {-.902 / 2, .902 / 2}) {
+          double cornerX = pose.getX() + localX * Math.cos(heading) - localY * Math.sin(heading);
+          furthestFootprintX = Math.max(furthestFootprintX,
+                  red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - cornerX : cornerX);
+        }
+      }
       double toShot = Math.hypot(pose.getX() - shotX, pose.getY() - shotY);
       if (away && toShot < 0.25) {
         away = false;
@@ -135,9 +147,12 @@ class TrenchBumpAutoSimTest {
         + ", skipped=" + autoTopics.getEntry("Skipped").getString("")
         + ", chose=" + autoTopics.getEntry("Chose").getString(""));
 
-    assertTrue(furthestX > 8.35 && furthestX < 8.95,
-        "it reached the authored deep Fuel lane at x 8.65 without overshooting it: furthest x " + furthestX);
+    assertTrue(furthestX > 6.85 && furthestX < 7.12,
+        "the existing deep choice reaches its revised hub-side hunt at x7.00: furthest x " + furthestX);
+    assertTrue(furthestFootprintX <= frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .70,
+        "full deployed outline stays below the reserved partner corridor: " + furthestFootprintX);
     String skipped = autoTopics.getEntry("Skipped").getString("");
+    assertTrue(skipped.isEmpty(), "the revised short route must admit both passes: " + skipped);
     assertTrue(visitsToShot >= 1, "the first sweep reached its clear stationary-shot endpoint");
     if (skipped.startsWith("no time left for the rest:")) {
       // Real-clock Phoenix simulation can finish sweep 1 after the second-cycle admission

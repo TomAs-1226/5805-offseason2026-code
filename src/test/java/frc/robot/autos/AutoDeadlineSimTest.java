@@ -247,7 +247,8 @@ class AutoDeadlineSimTest {
         var first = new RoutineStep.AimedShot(.6, 1.4);
         return List.of(new RoutineStep.WaitSeconds(travelSeconds),
                 new RoutineStep.AimedShotEither(first, first),
-                new RoutineStep.OnlyIfBefore(10.7, List.of(new RoutineStep.AimedShot(.1, .1))));
+                new RoutineStep.OnlyIfBefore(AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S,
+                        List.of(new RoutineStep.AimedShot(.1, .1))));
     }
 
     @Test
@@ -264,7 +265,7 @@ class AutoDeadlineSimTest {
                             firstMaximum[0] = max;
                         }
                     }), () -> fresh, () -> true, context().movingAim());
-            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.8), ctx);
+            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.6), ctx);
             double elapsed = run(command, 12);
             assertTrue(firstMaximum[0] >= .6 && firstMaximum[0] <= .8 + 1e-9,
                     "arrival and scheduler handoff consume reserve before the window is supplied: " + firstMaximum[0]);

@@ -375,7 +375,7 @@ public final class AutoRoutines {
                 }).withName("Center back-and-shoot");
     }
     /** Reserve a complete short bump-out cycle, including its normal bounded stationary volley. */
-    static final double SWEEP_2_RESERVE_S = 9.1;
+    static final double SWEEP_2_RESERVE_S = 9.3;
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
 
     private static final double TRENCH_SPEED = 3.4;
@@ -405,13 +405,8 @@ public final class AutoRoutines {
          */
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
-        /**
-         * Over the centre line: the robot's centre goes about 38 cm past it, so most of the robot is across
-         * as the sweep begins and the sweep comes back through all of our side's Fuel. A little deeper
-         * than 5805's 2026-season deep sweeps (deepleftCycle1 reached x 8.43). For an event that does
-         * not keep G403.
-         */
-        static final Sweep DEEP = new Sweep(8.65, -130, 2.00);
+        /** Existing deep choices now hunt hub-side balls below the partner's midfield corridor. */
+        static final Sweep DEEP = new Sweep(7.00, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -435,7 +430,8 @@ public final class AutoRoutines {
                     // The first turn approaches the centre-line exclusion boundary. Unlike the
                     // other open transitions, it needs room to shed speed before the Fuel sweep.
                     new PathPoint(Math.min(farX - 0.55, 7.30), startY + 0.40, intakeDeg,
-                            farX <= SHALLOW.farX ? 2.2 : SHALLOW_ENTRY_SPEED).gated(BUMP_GATE_M),
+                            farX <= SHALLOW.farX ? 2.2 : SHALLOW_ENTRY_SPEED)
+                            .gated(BUMP_GATE_M),
                     new PathPoint(farX, startY, intakeDeg, SHALLOW_ENTRY_SPEED));
             // The deep turn also reverses the translation direction sharply. Higher approach
             // speed overshoots its heading gate and loses time reacquiring the entry plane.
@@ -523,6 +519,10 @@ public final class AutoRoutines {
      * backwards preserves the preceding return's square heading instead of making a 150 degree turn.
      */
     static List<PathPoint> trenchBumpLeftSweep2OverBump(Sweep sweep) {
+        return trenchBumpLeftSweep2OverBump(sweep, false);
+    }
+
+    private static List<PathPoint> trenchBumpLeftSweep2OverBump(Sweep sweep, boolean undercut) {
         return List.of(
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, BUMP_SPEED),
                 // Cross backwards, retaining the return's square heading. Turning all the way to
@@ -533,7 +533,8 @@ public final class AutoRoutines {
                 new PathPoint(6.15, BUMP_Y, 180, BUMP_SPEED),
                 // Enter and exit this alignment gate in the same direction. The old approach
                 // above the far point reversed across its entry plane and rearmed it forever.
-                new PathPoint(6.85, 5.70, sweep.intakeDeg(), 2.2).gated(BUMP_GATE_M),
+                new PathPoint(undercut ? 6.55 : 6.85, undercut ? BUMP_Y : 5.70,
+                        sweep.intakeDeg(), 2.2).gated(BUMP_GATE_M),
                 new PathPoint(sweep.farX(), SWEEP_2_START_Y, sweep.intakeDeg(), SHALLOW_ENTRY_SPEED),
                 sweep.settledIntoSweep(SWEEP_2_START_Y),
                 sweep.end(SWEEP_2_START_Y));
@@ -557,15 +558,32 @@ public final class AutoRoutines {
      */
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
+        if (deep) return sweepPaths(right, sweep, new Sweep(7.00, -90, 1.20), true);
+        return sweepPaths(right, sweep, new Sweep(7.52, -105, 1.20), false);
+    }
+
+    /** Hunt displaced Fuel below the partner's reserved midfield corridor on both passes. */
+    static List<List<PathPoint>> undercutPaths(boolean right) {
+        return trenchBumpPaths(right, true);
+    }
+
+    private static List<List<PathPoint>> sweepPaths(boolean right, Sweep sweep, Sweep secondSweep, boolean undercut) {
         // A full deep sweep twice plus two bounded volleys exceeds the 19.8 s deadline. The second
         // pass retains its validated shorter collection line. The first pass gets the deeper mouth;
         // giving the second the square/deeper line overshot the centre exclusion and its time reserve.
-        Sweep secondSweep = new Sweep(7.52, -105, 1.20);
+        var secondOut = trenchBumpLeftSweep2OverBump(secondSweep, undercut);
         List<List<PathPoint>> left = List.of(
-                trenchBumpLeftSweep1(sweep), trenchBumpLeftReturn(sweep, SWEEP_1_START_Y), trenchBumpLeftShootingLeg(),
-                trenchBumpLeftSweep2(secondSweep), trenchBumpLeftReturn(secondSweep, SWEEP_2_START_Y), trenchBumpLeftShootingLeg(),
-                trenchBumpLeftSweep2OverBump(secondSweep));
+                trenchBumpLeftSweep1(sweep), sweepReturn(sweep, SWEEP_1_START_Y, undercut), trenchBumpLeftShootingLeg(),
+                secondOut, sweepReturn(secondSweep, SWEEP_2_START_Y, undercut), trenchBumpLeftShootingLeg(), secondOut);
         return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
+    }
+
+    private static List<PathPoint> sweepReturn(Sweep sweep, double startY, boolean undercut) {
+        var back = trenchBumpLeftReturn(sweep, startY);
+        if (!undercut) return back;
+        // Retreat below the partner corridor before rotating even the extended intake footprint.
+        return joined(List.of(back.get(0), new PathPoint(6.65, back.get(0).y(), -90, BUMP_SPEED)),
+                back.subList(1, back.size()));
     }
 
     private static final double PATH_TIMEOUT_S = 7.0;
@@ -603,7 +621,14 @@ public final class AutoRoutines {
      * delays may still leave one volley; every routine stops and idles by 19.8 seconds.
      */
     static List<RoutineStep> trenchBumpSteps(boolean right, boolean deep) {
-        List<List<PathPoint>> p = trenchBumpPaths(right, deep);
+        return sweepSteps(trenchBumpPaths(right, deep));
+    }
+
+    static List<RoutineStep> undercutSteps(boolean right) {
+        return sweepSteps(undercutPaths(right));
+    }
+
+    private static List<RoutineStep> sweepSteps(List<List<PathPoint>> p) {
         List<RoutineStep> steps = new ArrayList<>();
         steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
         steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
@@ -614,7 +639,7 @@ public final class AutoRoutines {
                 new RoutineStep.DrivePath("Sweep 1 out", p.get(0), PATH_TIMEOUT_S, INTAKE_OUT_AT_SWEEP_1,
                         RobotRequest.START_INTAKE),
                 p.get(1), p.get(2), PowerState.AUTO_FIRST_SEGMENT,
-                trenchBumpShotFinishSeconds(0, deep), false));
+                trenchBumpShotFinishSeconds(0, false), false));
         // The short second pass crosses the same guarded bump in either localization case.
         List<RoutineStep> second = new ArrayList<>();
         // In for the trench: the path does not go under it until the intake is fully in.

@@ -23,6 +23,40 @@ class AutoRoutinesTest {
     private static final double EPS = 1e-6;
 
     @Test
+    void existingDeepChoicesUseTheHubSideTwoPassPlanWithOriginalStartsAndIntakeMarkers() {
+        for (boolean right : new boolean[] {false, true}) {
+            var routine = right ? AutoRoutines.Routine.RIGHT_DEEP : AutoRoutines.Routine.LEFT_DEEP;
+            assertEquals((right ? AutoRoutines.Routine.RIGHT_DEEP : AutoRoutines.Routine.LEFT_DEEP).startBlue,
+                    routine.startBlue);
+            var paths = AutoRoutines.undercutPaths(right);
+            for (int leg : new int[] {0, 3}) {
+                var strip = paths.get(leg);
+                var far = strip.get(strip.size() - 3);
+                var end = strip.get(strip.size() - 1);
+                assertEquals(7.00, far.x(), EPS);
+                assertEquals(7.00, end.x(), EPS);
+                assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
+                assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
+            }
+            var second = paths.get(3);
+            assertEquals(6.55, second.get(3).x(), EPS);
+            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464,
+                    second.get(3).y(), EPS);
+            var steps = AutoRoutines.undercutSteps(right);
+            var firstOut = (RoutineStep.DrivePath) steps.stream()
+                    .filter(RoutineStep.DrivePath.class::isInstance).findFirst().orElseThrow();
+            assertEquals(1, firstOut.requestAtPoint());
+            assertEquals(5.75, firstOut.bluePoints().get(1).x(), EPS);
+            assertEquals(RobotRequest.START_INTAKE, firstOut.request());
+            assertTrue(steps.get(steps.size() - 1) instanceof RoutineStep.OnlyIfBefore);
+            assertEquals(paths, AutoRoutines.trenchBumpPaths(right, true));
+            assertEquals(paths.get(0), ((RoutineStep.DrivePath) AutoRoutines.onePassSteps(right, true).stream()
+                    .filter(RoutineStep.DrivePath.class::isInstance).findFirst().orElseThrow()).bluePoints(),
+                    "one-pass shares the same safe first collection");
+        }
+    }
+
+    @Test
     void partialTuckOpensOnlyTheAuthoredBumpEntryForBothSidesAndAlliances() {
         AllianceFlipUtil.configure(frc.robot.field.RebuiltField.FIELD_LENGTH_X,
                 frc.robot.field.RebuiltField.FIELD_WIDTH_Y, AllianceFlipUtil.Symmetry.ROTATIONAL);
@@ -37,7 +71,10 @@ class AutoRoutinesTest {
                         assertEquals(-1, gate, "the first departure's trench cannot accept partial tuck");
                         continue;
                     }
-                    assertEquals(1, gate, "only the pre-bump entry is relaxed");
+                    assertTrue(gate > 0, "a real authored entry gate must precede the crossing");
+                    double entryX = pathIndex == 3 ? 2.90 : 6.45;
+                    assertEquals(red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - entryX : entryX,
+                            points.get(gate).x(), EPS, "only the actual pre-bump entry is relaxed");
                     var f = new PathFollower(points, PathFollower.Limits.DEFAULT);
                     PathPoint at = points.get(gate);
                     // Let projection advance locally from the actual start to the gate.
@@ -352,15 +389,15 @@ class AutoRoutinesTest {
     void firstVolleySpendsOnlySpareTimeAndNeverShortensItsOrdinaryMinimum() {
         assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
         assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(8), EPS);
-        assertEquals(.8, AutoRoutines.firstVolleyFinishSeconds(9.8), EPS);
+        assertEquals(.8, AutoRoutines.firstVolleyFinishSeconds(9.6), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.0), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
-        for (double elapsed = 0; elapsed <= 10; elapsed += .025) {
+        for (double elapsed = 0; elapsed <= 9.8; elapsed += .025) {
             double finish = AutoRoutines.firstVolleyFinishSeconds(elapsed);
             assertTrue(finish >= .6 && finish <= 1.4);
-            assertTrue(elapsed + finish <= 10.6 + EPS,
+            assertTrue(elapsed + finish <= 10.4 + EPS,
                     "when the minimum fits, preserve .1 s for admission handoff");
         }
         for (boolean right : new boolean[] {false, true}) {

@@ -43,6 +43,31 @@ class BumpTraversalTest {
     }
 
     @Test
+    void freshLevelConfirmationRetainsBoundedAuthoredMomentumButKeepsShotAndArrivalBlocked() {
+        for (boolean red : new boolean[] {false, true}) {
+            var blue = AutoRoutines.trenchBumpPaths(false, true).get(1);
+            var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
+            var c = BumpTraversal.find(points);
+            var guard = new BumpTraversal(points);
+            guard.update(output(2 * c.direction(), c.headingDeg(), false, 0),
+                    c.centerX(), c.laneY(), c.headingDeg(), 4, true, 0);
+            double clearX = c.centerX() + c.direction() * 1.10;
+            var confirming = guard.update(output(2.5 * c.direction(), c.headingDeg(), false, 100),
+                    clearX, c.laneY(), c.headingDeg(), 0, true, .02);
+            assertTrue(Math.abs(confirming.vx()) > 0, "100ms level check must not impose an artificial stop");
+            assertTrue(Math.abs(confirming.vx()) <= 2 + 3.5 * .02 + 1e-9, "no acceleration jump");
+            assertTrue(Math.abs(confirming.vx()) <= AutoRoutines.BUMP_SPEED);
+            assertEquals(c.direction(), Math.signum(confirming.vx()));
+            assertFalse(confirming.completionAllowed());
+            assertFalse(confirming.shotAllowed());
+            var finished = guard.update(output(2.5 * c.direction(), c.headingDeg(), false, 100),
+                    clearX, c.laneY(), c.headingDeg(), 0, true, .13);
+            assertTrue(finished.completionAllowed());
+            assertTrue(finished.shotAllowed());
+        }
+    }
+
+    @Test
     void aLevelCrestKeepsMomentumWithoutDeclaringClearance() {
         var points = AutoRoutines.trenchBumpPaths(false, false).get(1);
         var crossing = BumpTraversal.find(points);

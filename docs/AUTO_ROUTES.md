@@ -64,3 +64,48 @@ accuracy. Confirm the disabled deploy's verified commit before relying on a new 
 
 Offline camera tools use the confirmed rear camera at 10.58.5.13. NetworkTables name, mount
 calibration and on-device exposure remain unchanged.
+
+
+## Alliance 7 midfield coordination
+
+The existing Left/Right deep 2-sweep choices now keep both collection strips on
+our side of midfield. Deep 1-pass uses the same corrected first strip. Names and
+trench starting marks stay the same; no additional chooser options are added.
+Blue robot-center collection X is 7.00 m, with square 90-degree intake headings;
+Red uses the 180-degree field mirror. First strip length is 2.00 m, second 1.20 m.
+Second alignment is at Blue (6.55, 5.464); returns move hubward before turning.
+
+Torbots sweeps left trench to right trench near midfield X8.2705 m. The authored
+Numbers outline reserves a nominal 1.4 m-wide corridor centered on that line.
+Actual partner width, drift and collision disturbances are unmeasured; coordinate
+their line. These shallower strips collect the outer edge of untouched Fuel and
+balls disrupted toward us, rather than the whole original deeper pile.
+
+Intake OUT/collection is requested at the existing earliest safe exit markers:
+Blue X5.75 after the first trench and X6.15 after the second outbound bump. The
+rollers start immediately during extension, with no full-out or internal staging
+wait, and stay collecting until explicit STOP/STOW on each return. Bump clearance,
+shot readiness, second-pass admission and final-volley deadline remain enforced.
+
+
+## Fast existing deep-route execution
+
+The first pass no longer drives to Blue X8.65 and turns to -130 degrees: its
+square collection strip starts at X7.00. The already-square first approach
+cap remains 2.2 m/s, with 3.4 m/s trench travel and 3.2 m/s collection. Physical
+bump travel retains 3.0 m/s and the bounded 3.5 m/s incline recovery; raising
+the authored cap alone would start endpoint braking while still on the ramp.
+
+OUT and roller collection overlap driving from the established safe exit
+markers. Rollers immediately receive the bounded saved collection request,
+with no open-loop ramp or full-extension wait. Return stow and shooter warm-up
+also overlap driving. Existing jam recovery, pulley-protection current limits,
+shot table, RPM trims and hood tuning remain unchanged.
+
+After full-body bump clearance, the 100 ms level-confirmation period continues
+bounded forward follower motion instead of commanding an unconditional stop.
+It cannot create movement from a zero/reverse follower request, revive expired
+recovery, or allow feeding/completion before level confirmation. Fresh IMU,
+alignment, lane and intake-clearance protections still apply. Simulation
+validates planned timing and commands, not an opponent race or actual loaded
+traction. Match setup must still use the correct alliance and trench mark.
