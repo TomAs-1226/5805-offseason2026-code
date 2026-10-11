@@ -97,6 +97,89 @@ class AutoDeadlineSimTest {
         assertFalse(robot.hopperManager.isIntaking());
     }
 
+    private void assertNativeDriveStopped() {
+        // Native swerve updates the state snapshot on its own thread after setControl returns.
+        // Poll for at most 100 ms; the final assertion still checks all four actual module targets.
+        for (int attempt = 0; attempt < 20; attempt++) {
+            boolean allStopped = true;
+            for (var module : robot.drivetrain.getState().ModuleTargets) {
+                allStopped &= Math.abs(module.velocity) <= 1e-9;
+            }
+            if (allStopped) return;
+            SimHooks.stepTimingAsync(.005);
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                fail(ex);
+            }
+        }
+        for (var module : robot.drivetrain.getState().ModuleTargets) {
+            assertEquals(0, module.velocity, 1e-9, "native drive targets must settle to zero");
+        }
+    }
+
+    @Test
+    void centerAutoCannotMoveOrShootUntilTuckedAndAbortsAnUnfinishedStow() {
+        robot.drive.resetPose(AutoRoutines.centerStart(false));
+        int[] shots = {0};
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(30)
+                        .beforeStarting(() -> shots[0]++),
+                () -> true, () -> false, context().movingAim());
+        Command command = AutoRoutines.centerBackAndShoot(ctx, () -> true);
+        run(command, 1.0);
+        assertEquals(0, shots[0]);
+        assertNativeDriveStopped();
+        double elapsed = run(command, 4.0);
+        assertTrue(elapsed < 2.2, "remaining stow bound " + elapsed);
+        assertEquals(0, shots[0]);
+        assertStopped(command);
+    }
+
+    @Test
+    void centerAutoWarmsWithoutFeedThenZerosBeforeNormalShotAndCleansUpAtDeadline() {
+        robot.drive.resetPose(AutoRoutines.centerStart(false));
+        robot.robotManager.setAutoWarmup(() -> true);
+        int[] shots = {0};
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                (min, max) -> {
+                    assertEquals(19.8, min);
+                    assertEquals(19.8, max);
+                    return frc.lib.catalyst.command.Commands.waitSeconds(30).beforeStarting(() -> {
+                        shots[0]++;
+                        assertNativeDriveStopped();
+                    });
+                }, () -> true, () -> true, context().movingAim());
+        Command command = AutoRoutines.centerBackAndShoot(ctx, () -> true);
+        run(command, .2);
+        assertEquals(0, shots[0]);
+        assertFalse(robot.robotManager.getState().isScoring(), "only warmup during retreat");
+        assertFalse(robot.hopperManager.isIntaking());
+        robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(3.05,
+                AutoRoutines.centerStart(false).getY(), org.wpilib.math.geometry.Rotation2d.fromDegrees(180)));
+        run(command, .3);
+        assertEquals(1, shots[0], "new accepted fix can stop after minimum retreat");
+        double remainder = run(command, 20);
+        assertTrue(remainder > 19.1 && remainder < 19.5, "total bound includes retreat " + remainder);
+        assertStopped(command);
+    }
+
+    @Test
+    void centerAutoInterruptionEndsAimIntakeAndDrivetrain() {
+        robot.drive.resetPose(AutoRoutines.centerStart(false));
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                null, () -> true, () -> true, context().movingAim());
+        Command command = AutoRoutines.centerBackAndShoot(ctx, () -> false);
+        run(command, .2);
+        Scheduler.getDefault().cancel(command);
+        Scheduler.getDefault().run();
+        robot.robotManager.periodic();
+        robot.hopperManager.periodic();
+        assertStopped(command);
+        assertNativeDriveStopped();
+    }
+
     @Test
     void initialHomeStowAndPowerRequestsReachTheFirstPathWithinTwoLoops() {
         robot.drive.resetPose(AutoRoutines.Routine.LEFT_SHALLOW.startBlue);

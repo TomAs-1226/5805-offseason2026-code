@@ -270,6 +270,106 @@ public final class AutoRoutines {
      * Collision or slow retraction can still force the routine's independent 19.8 s abort.
      */
     static final double AUTO_DEADLINE_S = 19.8;
+
+    /** A preload-only center fallback. 77 inches is travel, not the final hub distance. */
+    public static final double CENTER_RETREAT_M = 77 * .0254;
+    static final double CENTER_MAX_SPEED_MPS = 1.2;
+    static final double CENTER_STOW_TIMEOUT_S = 3.0;
+    static final double CENTER_DRIVE_TIMEOUT_S = 4.0;
+
+    public static Pose2d centerStart(boolean red) {
+        configureField();
+        Pose2d blue = new Pose2d(3.55, RebuiltField.BLUE_HUB_CENTER.getY(),
+                Rotation2d.fromDegrees(180));
+        return red ? AllianceFlipUtil.flip(blue) : blue;
+    }
+
+    static List<PathPoint> centerRetreatPath(Pose2d start, boolean red) {
+        double heading = red ? 0 : 180;
+        return List.of(new PathPoint(start.getX(), start.getY(), heading, CENTER_MAX_SPEED_MPS),
+                new PathPoint(start.getX() + (red ? CENTER_RETREAT_M : -CENTER_RETREAT_M),
+                        start.getY(), heading, CENTER_MAX_SPEED_MPS));
+    }
+
+    static boolean centerVisionStop(double progressM, double elapsedS, boolean freshFix) {
+        // Even an immediate pose correction must not accept a fix from before this retreat.
+        return freshFix && Double.isFinite(progressM) && Double.isFinite(elapsedS)
+                && progressM >= .4 && elapsedS >= .4 / CENTER_MAX_SPEED_MPS;
+    }
+
+    /** Tuck, retreat straight toward our wall, then use the ordinary aimed-shot readiness gates. */
+    public static CatalystCommand centerBackAndShoot(AutoContext ctx, BooleanSupplier freshFix) {
+        configureField();
+        PathFollower[] follower = new PathFollower[1];
+        double[] beganAndLast = new double[2];
+        boolean[] arrived = {false};
+        boolean[] valid = {true};
+        BooleanSupplier tucked = () -> ctx.intakeStowed() != null
+                && ctx.intakeStowed().getAsBoolean();
+        CatalystCommand retreat = ctx.drive().run(() -> {
+            if (arrived[0]) {
+                // Latch a momentary accepted fix until the command coroutine observes completion.
+                ctx.drive().driveFieldAbsolute(0, 0, 0);
+                return;
+            }
+            double now = org.wpilib.system.Timer.getTimestamp();
+            Pose2d pose = ctx.drive().getPose();
+            if (!Double.isFinite(pose.getX()) || !Double.isFinite(pose.getY())
+                    || !Double.isFinite(pose.getRotation().getRadians())) {
+                valid[0] = false;
+                arrived[0] = true;
+                ctx.drive().driveFieldAbsolute(0, 0, 0);
+                return;
+            }
+            var out = follower[0].update(pose.getX(), pose.getY(), pose.getRotation().getDegrees(),
+                    Math.clamp(now - beganAndLast[1], .001, .05));
+            beganAndLast[1] = now;
+            double speed = Math.hypot(out.vx(), out.vy());
+            double scale = speed > CENTER_MAX_SPEED_MPS ? CENTER_MAX_SPEED_MPS / speed : 1;
+            double error = Math.IEEEremainder(
+                    Math.toRadians(out.headingDeg()) - pose.getRotation().getRadians(), 2 * Math.PI);
+            arrived[0] = out.arrived() || centerVisionStop(out.progressM(), now - beganAndLast[0],
+                    freshFix != null && freshFix.getAsBoolean());
+            ctx.drive().driveFieldAbsolute(arrived[0] ? 0 : out.vx() * scale,
+                    arrived[0] ? 0 : out.vy() * scale,
+                    arrived[0] ? 0 : Math.clamp(PATH_HEADING_KP * error,
+                            -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS));
+        }).beforeStarting(() -> {
+            follower[0] = new PathFollower(centerRetreatPath(ctx.drive().getPose(),
+                    ctx.red().getAsBoolean()), PathFollower.Limits.DEFAULT);
+            beganAndLast[0] = beganAndLast[1] = org.wpilib.system.Timer.getTimestamp();
+            arrived[0] = false;
+            valid[0] = true;
+        }).untilTrue(() -> arrived[0]).withTimeout(CENTER_DRIVE_TIMEOUT_S)
+                .finallyDo(() -> ctx.drive().driveFieldAbsolute(0, 0, 0));
+
+        CatalystCommand shot = ctx.aimedShot() != null
+                ? ctx.aimedShot().shoot(AUTO_DEADLINE_S, AUTO_DEADLINE_S)
+                : Commands.waitSeconds(AUTO_DEADLINE_S);
+        return Commands.sequence(
+                Commands.runOnce(() -> {
+                    ctx.drive().driveFieldAbsolute(0, 0, 0);
+                    ctx.robotManager().stopIntake();
+                    ctx.robotManager().idleRequest();
+                    ctx.robotManager().stowDeployRequest();
+                }),
+                Commands.waitUntil(tucked).withTimeout(CENTER_STOW_TIMEOUT_S),
+                Commands.either(Commands.sequence(
+                        Commands.runOnce(ctx.robotManager()::warmupScoreRequest),
+                        retreat,
+                        Commands.runOnce(() -> ctx.drive().driveFieldAbsolute(0, 0, 0)),
+                        Commands.either(Commands.sequence(
+                                Commands.runOnce(requestAction(RobotRequest.PREPARE_SCORE,
+                                        ctx.robotManager())), shot), Commands.none(), () -> valid[0])),
+                        Commands.none(), tucked))
+                .withTimeout(AUTO_DEADLINE_S)
+                .finallyDo(() -> {
+                    if (ctx.movingAim() != null) ctx.movingAim().end();
+                    ctx.drive().driveFieldAbsolute(0, 0, 0);
+                    ctx.robotManager().stopIntake();
+                    ctx.robotManager().idleRequest();
+                }).withName("Center back-and-shoot");
+    }
     /** Reserve a complete short bump-out cycle, including its normal bounded stationary volley. */
     static final double SWEEP_2_RESERVE_S = 9.1;
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;

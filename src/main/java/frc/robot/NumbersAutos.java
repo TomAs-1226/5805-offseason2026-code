@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Transform2d;
@@ -49,16 +50,26 @@ public final class NumbersAutos {
 
   private final SwerveSubsystem drive;
   private final AutoRoutines.AutoContext context;
+  private final BooleanSupplier freshCenterFix;
+  static final String CENTER_AUTO_NAME = "Center back-and-shoot";
   private final AutoSelector selector = new AutoSelector();
   /** Where each routine expects the robot to be set down, blue origin. Only the ones that care. */
   private final Map<String, Pose2d> starts = new LinkedHashMap<>();
 
   NumbersAutos(SwerveSubsystem drive, AutoRoutines.AutoContext context) {
+    this(drive, context, () -> false);
+  }
+
+  NumbersAutos(SwerveSubsystem drive, AutoRoutines.AutoContext context,
+      BooleanSupplier freshCenterFix) {
     this.drive = drive;
     this.context = context;
+    this.freshCenterFix = freshCenterFix;
     selector.addCustom("Do nothing", this::doNothing);
     selector.addCustom("Leave", this::leave);
     selector.addCustom("Shoot and leave", this::shootAndLeave);
+    selector.addCustom(CENTER_AUTO_NAME, this::centerBackAndShoot);
+    starts.put(CENTER_AUTO_NAME, AutoRoutines.centerStart(false));
     for (AutoRoutines.Routine r : FROM_581) {
       selector.addCustom(r.label, () -> routine(r));
       starts.put(r.label, r.startBlue);
@@ -106,7 +117,8 @@ public final class NumbersAutos {
    * it, the routine's mark, and never a stale HEALTHY.
    */
   boolean startsBlind(String opModeName) {
-    return SWEEPS.contains(nameFor(opModeName));
+    String name = nameFor(opModeName);
+    return SWEEPS.contains(name) || CENTER_AUTO_NAME.equals(name);
   }
 
   /** The op mode that runs whatever the dashboard chooser points at (Robot.SelectedOnDashboard). */
@@ -138,6 +150,10 @@ public final class NumbersAutos {
   /** Nothing. The hood and deploy still home, because every match start arms homing. */
   CatalystCommand doNothing() {
     return Commands.none().withName("Do nothing");
+  }
+
+  CatalystCommand centerBackAndShoot() {
+    return AutoRoutines.centerBackAndShoot(context, freshCenterFix);
   }
 
   /**

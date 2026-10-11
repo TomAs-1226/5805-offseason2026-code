@@ -1,5 +1,25 @@
 # October 10 field follow-up
 
+## Simple center preload auto
+
+Select **Center back-and-shoot** in Driver Station, or select **Selected on dashboard** in Driver
+Station and choose **Center back-and-shoot** in Console. Place the robot on the center starting
+mark, square to the field, with its rear shooter facing the hub. The authored robot-center pose is
+Blue (3.55 m, 4.0345 m, 180 degrees), or Red (12.991 m, 4.0345 m, 0 degrees).
+
+The routine clears drive output, requests intake stow and waits for actual stow, bounded at three
+seconds. It warms the shooter during a straight retreat toward our alliance wall, up to **77 inches
+of travel**, capped at 1.2 m/s and bounded at four seconds. A new healthy, trustworthy accepted
+vision pose can end retreat early after at least 0.4 m and one-third of a second. The 77 inches is
+travel, not the final hub range; a full retreat ends roughly 3.03 m from hub center.
+
+It then stops translation and uses normal aimed shooting for the rest of the 19.8-second routine.
+Existing pose, heading, hood, RPM and steadiness checks still control feeding. It does not collect
+balls or cross a bump. Failed stow aborts without driving or firing; timeout/interruption stops
+drive and intake and releases aim. A drive timeout can proceed to normal guarded shooting at the
+actual estimated position. Desktop command and geometry checks do not establish physical shot
+accuracy or full travel on the robot.
+
 ## Additional extension and reduced collection load
 
 The shared fully deployed target increases another 0.20 inch, from 12.35 to 12.55 inches, in both

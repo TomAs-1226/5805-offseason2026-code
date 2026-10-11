@@ -544,7 +544,11 @@ public final class Numbers {
               public void end() {
                 autoShotVelocity = null;
               }
-            }));
+            }), () -> {
+              double age = localization.secondsSinceFix(Timer.getTimestamp());
+              return localization.healthy() && localization.trustworthy()
+                  && Double.isFinite(age) && age >= 0 && age < .25;
+            });
     startCheck = autos.startCheck(drive::getPose).tolerances(0.30, 10.0);
     checks = NumbersChecks.preDrive(this);
     HealthMonitor.systemCoreChecks();

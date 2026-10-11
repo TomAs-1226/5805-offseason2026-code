@@ -107,6 +107,15 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Center back-and-shoot", group = "Numbers",
+              description = "Center start: retreat up to 77 inches, then aimed preload")
+  public static class CenterBackAndShoot extends CommandOpMode {
+    public CenterBackAndShoot() {
+      super(() -> ROBOT.autonomous("Center back-and-shoot", true,
+          ROBOT.autos::centerBackAndShoot));
+    }
+  }
+
   // 581's four routines (Left/Right normal, Left/Right special) are not offered. Their splines were
   // ported as single straight legs and never run: each leaves its start inside the trench on a
   // diagonal, into the trench's inner wall within the first second (worked out 2026-10-08). The
