@@ -292,7 +292,7 @@ class AutoDeadlineSimTest {
 
     @Test
     void initialHomeStowAndPowerRequestsReachTheFirstPathWithinTwoLoops() {
-        robot.drive.resetPose(AutoRoutines.Routine.LEFT_SHALLOW.startBlue);
+        robot.drive.resetPose(AutoRoutines.Routine.LEFT_DEEP.startBlue);
         frc.lib.catalyst.logging.CatalystLog.log("Numbers/Auto/Path", "");
         Command command = AutoRoutines.toCommand(AutoRoutines.trenchBumpSteps(false, false), context());
         run(command, .04);

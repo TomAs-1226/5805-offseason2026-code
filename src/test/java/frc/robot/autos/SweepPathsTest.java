@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.field.RebuiltField;
+import frc.lib.catalyst.util.MiniJson;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,6 +12,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -446,8 +449,8 @@ class SweepPathsTest {
     @Test
     void eachPathStartsWhereTheOneBeforeItEnded() {
         AutoRoutines.Routine[] routines = {
-            AutoRoutines.Routine.LEFT_SHALLOW, AutoRoutines.Routine.LEFT_DEEP,
-            AutoRoutines.Routine.RIGHT_SHALLOW, AutoRoutines.Routine.RIGHT_DEEP};
+            AutoRoutines.Routine.LEFT_DEEP, AutoRoutines.Routine.LEFT_DEEP,
+            AutoRoutines.Routine.RIGHT_DEEP, AutoRoutines.Routine.RIGHT_DEEP};
         for (int r = 0; r < routines.length; r++) {
             List<List<PathPoint>> p = AutoRoutines.trenchBumpPaths(r >= 2, r % 2 == 1);
             // Out, back, out again, back again: each begins where the last ended. The fifth path is the
@@ -783,6 +786,221 @@ class SweepPathsTest {
     }
 
     // ------------------------------------------------------------------ the picture
+
+    /** Export source-authored plans, not simulated tracking traces or invented fixed fallback starts. */
+    @Test
+    void exportTheNineOfferedRoutesFromCurrentJavaData() throws IOException {
+        AutoRoutines.centerStart(false); // Configure the real welded field before any Red flip.
+        List<Map<String, Object>> autos = new ArrayList<>();
+        for (var routine : List.of(AutoRoutines.Routine.LEFT_DEEP, AutoRoutines.Routine.RIGHT_DEEP,
+                AutoRoutines.Routine.LEFT_DEEP_ONE_PASS, AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS)) {
+            boolean right = routine == AutoRoutines.Routine.RIGHT_DEEP
+                    || routine == AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS;
+            boolean single = routine == AutoRoutines.Routine.LEFT_DEEP_ONE_PASS
+                    || routine == AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS;
+            var steps = single ? AutoRoutines.onePassSteps(right, true) : AutoRoutines.trenchBumpSteps(right, true);
+            Map<String, Object> entry = catalogEntry(routine.label, routine.startBlue,
+                    "Placed start. First strip is deep; the shorter second strip, when present, stays on our half. "
+                    + "Normal shot readiness and whole-body/tuck/gyro gates remain active. "
+                    + "Authoring a path does not guarantee physical tracking or ball collection.");
+            List<Map<String, Object>> paths = new ArrayList<>();
+            entry.put("phases", catalogPhases(steps, new String[] {"initial setup"}, paths, "always"));
+            entry.put("paths", paths);
+            entry.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
+            if (!single) entry.put("secondPassReserveSeconds", AutoRoutines.SWEEP_2_RESERVE_S);
+            autos.add(entry);
+        }
+
+        Map<String, Object> disruptor = catalogEntry(AutoRoutines.Routine.DISRUPTOR.label,
+                AutoRoutines.Routine.DISRUPTOR.startBlue,
+                "Bumper-only route. Intake stays tucked; collection/eject/shot requests are cleared. "
+                + "Motion waits for actual tuck and stops if tuck is lost. No shooting. "
+                + "Old 2359b92 swoop informs the curve concept; its old side-trench gates/start are not copied.");
+        Map<String, Object> curve = catalogPath(new RoutineStep.DrivePath("Disruptor bumper curve",
+                AutoRoutines.disruptorPath(), 12.0), "tucked throughout", "actual tuck confirmed");
+        disruptor.put("paths", List.of(curve));
+        disruptor.put("phases", List.of(Map.of("type", "retain_stow", "clears", "intake/eject/shoot requests"),
+                Map.of("type", "wait_for_actual_tuck", "timeoutSeconds", 3.0), curve,
+                Map.of("type", "cleanup", "drive", "zero", "power", "IDLE", "intake", "tucked")));
+        disruptor.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
+        autos.add(disruptor);
+
+        var centerStart = AutoRoutines.centerStart(false);
+        Map<String, Object> center = catalogEntry("Center back-and-shoot", centerStart,
+                "Shown path is the full nominal 77-inch retreat. Runtime starts from the live seeded pose; "
+                + "an accepted fresh agreeing fix can stop it after at least 0.4 m. "
+                + "The drawn endpoint is a maximum, not an exact stopping point. Normal shot gates remain active.");
+        Map<String, Object> retreat = catalogPath(new RoutineStep.DrivePath("Maximum center retreat",
+                AutoRoutines.centerRetreatPath(centerStart, false), 4.0), "tucked", "actual tuck confirmed");
+        retreat.put("dynamicStart", true);
+        retreat.put("earlyVisionStopMinimumProgressM", .4);
+        center.put("paths", List.of(retreat));
+        center.put("phases", List.of(Map.of("type", "wait_for_actual_tuck", "timeoutSeconds", 3.0),
+                Map.of("type", "request", "request", "WARMUP_SCORE", "conditional", "actual tuck confirmed"), retreat,
+                Map.of("type", "request", "request", "PREPARE_SCORE", "conditional", "valid retreat"),
+                Map.of("type", "normal_aimed_shot", "until", "whole-auto deadline"),
+                Map.of("type", "cleanup", "drive", "zero", "intake", "stop collection")));
+        center.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
+        autos.add(center);
+
+        for (boolean shoot : new boolean[] {false, true}) {
+            Map<String, Object> relative = catalogEntry(shoot ? "Shoot and leave" : "Leave", null,
+                    "No fixed field start. Leave moves 1.5 m along the robot's current heading from its live pose. "
+                    + "Relative points are NOT Blue/Red absolute coordinates; require a clear forward corridor."
+                    + (shoot ? " Preload shot first uses normal aiming/readiness, 2.0–3.25 s." : ""));
+            Map<String, Object> leave = new LinkedHashMap<>();
+            leave.put("type", "relative_path");
+            leave.put("label", "Leave forward from live pose");
+            leave.put("relativePoints", List.of(Map.of("x", 0, "y", 0, "headingDeg", 0),
+                    Map.of("x", 1.5, "y", 0, "headingDeg", 0)));
+            leave.put("bluePoints", List.of());
+            leave.put("redPoints", List.of());
+            leave.put("timeoutSeconds", 5.0);
+            leave.put("speedPolicy", "existing driveToPose and drivetrain limits; no authored segment cap");
+            List<Map<String, Object>> phases = new ArrayList<>();
+            if (shoot) {
+                phases.add(Map.of("type", "request", "request", "PREPARE_SCORE"));
+                phases.add(Map.of("type", "normal_aimed_shot", "minSeconds", 2.0, "maxSeconds", 3.25));
+                phases.add(Map.of("type", "request", "request", "IDLE"));
+            }
+            phases.add(leave);
+            phases.add(Map.of("type", "x_brake", "maxSeconds", .5));
+            relative.put("phases", phases);
+            relative.put("paths", List.of(leave));
+            autos.add(relative);
+        }
+        Map<String, Object> nothing = catalogEntry("Do nothing", null,
+                "Chooser's Commands.none(); no route or fixed start. Built-in Do Nothing is a separate label for no motion.");
+        nothing.put("aliases", List.of("Do Nothing"));
+        nothing.put("paths", List.of());
+        nothing.put("phases", List.of());
+        autos.add(nothing);
+
+        assertEquals(9, autos.size());
+        assertEquals(9, autos.stream().map(a -> a.get("name")).distinct().count());
+        assertTrue(autos.stream().noneMatch(a -> a.get("name").toString().toLowerCase().contains("shallow")));
+        Map<String, Object> catalog = new LinkedHashMap<>();
+        catalog.put("schemaVersion", 1);
+        catalog.put("source", "Current AutoRoutines Java data plus NumbersAutos base fallback semantics");
+        catalog.put("field", Map.of("lengthM", L, "widthM", W, "coordinates", "Blue-origin metres; headings degrees"));
+        catalog.put("schematicGeometry", Map.of("obstaclesBlue", SOLID.stream().map(SweepPathsTest::catalogBox).toList(),
+                "fuelBlue", catalogBox(FUEL), "structureLineX", LINE_X,
+                "bumpHalfLengthM", BUMP_HALF_X, "trenchHalfLengthM", TRENCH_HALF_X,
+                "trenchWidthM", TRENCH_Y, "barrierWidthM", BARRIER_Y, "bumpWidthM", BUMP_Y));
+        catalog.put("robot", Map.of("bumperLengthM", LENGTH, "bumperWidthM", WIDTH, "deployedReachPastBumperM", INTAKE_REACH));
+        catalog.put("selectionCaveat", "Selected on dashboard runs the chooser. A specifically named Driver Station auto runs itself.");
+        catalog.put("gateCaveat", "gateM and tuckGateRadiusM describe the same heading/alignment gate; actual tuck is also checked at authored crossings.");
+        catalog.put("autos", autos);
+        String json = MiniJson.pretty(catalog);
+        assertEquals(9, ((List<?>) MiniJson.readObject(json).get("autos")).size());
+        Path destination = Path.of("build", "autos", "catalog.json");
+        Files.createDirectories(destination.getParent());
+        Files.writeString(destination, json, StandardCharsets.UTF_8);
+    }
+
+    private static Map<String, Object> catalogEntry(String name, org.wpilib.math.geometry.Pose2d start,
+            String caveats) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("name", name);
+        entry.put("startBlue", start == null ? null : catalogPose(start));
+        entry.put("startRed", start == null ? null : catalogPose(frc.lib.catalyst.util.AllianceFlipUtil.flip(start)));
+        entry.put("caveats", caveats);
+        return entry;
+    }
+
+    private static Map<String, Object> catalogPose(org.wpilib.math.geometry.Pose2d pose) {
+        return Map.of("x", pose.getX(), "y", pose.getY(), "headingDeg", pose.getRotation().getDegrees());
+    }
+
+    private static Map<String, Object> catalogBox(Box box) {
+        return Map.of("name", box.name(), "x0", box.x0(), "y0", box.y0(), "x1", box.x1(), "y1", box.y1());
+    }
+
+    private static List<Map<String, Object>> catalogPoints(List<PathPoint> points) {
+        return points.stream().map(p -> Map.<String, Object>of("x", p.x(), "y", p.y(),
+                "headingDeg", p.headingDeg(), "maxSpeedMps", p.maxSpeedMps(), "gateM", p.gateM(),
+                "tuckGateRadiusM", p.gateM())).toList();
+    }
+
+    private static Map<String, Object> catalogPath(RoutineStep.DrivePath step, String intake, String condition) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("type", "path");
+        result.put("label", step.label());
+        result.put("bluePoints", catalogPoints(step.bluePoints()));
+        result.put("redPoints", catalogPoints(step.bluePoints().stream().map(AutoRoutines::flipped).toList()));
+        result.put("timeoutSeconds", step.timeoutSeconds());
+        result.put("conditional", condition);
+        result.put("intakeAtStart", intake);
+        result.put("requestAtPoint", step.requestAtPoint());
+        result.put("request", step.request() == null ? null : step.request().name());
+        result.put("shootFromPoint", step.shootFromPoint());
+        if (step.shootFromPoint() >= 0) {
+            result.put("postClearScoringCapMps", frc.robot.aiming.ShotAim.SCORE_SPEED_CAP_MPS);
+            result.put("markerGuard", "whole-body clearance, actual tuck and fresh level gyro before shooting");
+        }
+        return result;
+    }
+
+    private static List<Map<String, Object>> catalogPhases(List<RoutineStep> steps, String[] intake,
+            List<Map<String, Object>> paths, String condition) {
+        List<Map<String, Object>> phases = new ArrayList<>();
+        for (RoutineStep step : steps) {
+            Map<String, Object> phase = new LinkedHashMap<>();
+            switch (step) {
+                case RoutineStep.Request request -> {
+                    phase.put("type", "request");
+                    phase.put("request", request.request().name());
+                    if (request.request() == RobotRequest.STOW_INTAKE) intake[0] = "tucked";
+                    if (request.request() == RobotRequest.START_INTAKE) intake[0] = "collecting";
+                    if (request.request() == RobotRequest.STOP_INTAKE) intake[0] = "rollers stopped; carriage awaits stow";
+                    if (request.request() == RobotRequest.PREPARE_SCORE) intake[0] = "scoring compaction";
+                }
+                case RoutineStep.Power power -> { phase.put("type", "power"); phase.put("state", power.state().name()); }
+                case RoutineStep.DrivePath path -> {
+                    phase = catalogPath(path, intake[0], condition);
+                    if (path.bluePoints().size() > 1) paths.add(phase);
+                    else phase.put("type", "hold_pose");
+                    if (path.request() == RobotRequest.START_INTAKE) intake[0] = "collecting after marker";
+                    if (path.request() == RobotRequest.PREPARE_SCORE) intake[0] = "scoring compaction after clearance marker";
+                }
+                case RoutineStep.DrivePathEither choice -> {
+                    phase = catalogPath(choice.whenPoseIsFresh(), intake[0], condition);
+                    phase.put("otherwiseLabel", choice.otherwise().label());
+                    assertEquals(choice.whenPoseIsFresh().bluePoints(), choice.otherwise().bluePoints(),
+                            "catalog draws one actual guarded second-out route for both choices");
+                    phase.put("otherwiseGeometrySameAsPrimary", true);
+                    phase.put("choice", "fresh pose branch or otherwise; both use the same guarded bump route currently");
+                    paths.add(phase);
+                    intake[0] = "collecting after marker";
+                }
+                case RoutineStep.OnlyIfBefore timed -> {
+                    phase.put("type", "only_if_before"); phase.put("beforeSeconds", timed.beforeSeconds());
+                    phase.put("phases", catalogPhases(timed.steps(), intake, paths, "elapsed < " + timed.beforeSeconds() + " seconds"));
+                }
+                case RoutineStep.AimedShotEither shot -> {
+                    phase.put("type", "normal_aimed_shot");
+                    phase.put("minSeconds", shot.whenPoseIsFresh().minSeconds());
+                    phase.put("maxSeconds", shot.whenPoseIsFresh().maxSeconds());
+                    phase.put("otherwiseMinSeconds", shot.otherwise().minSeconds());
+                    phase.put("otherwiseMaxSeconds", shot.otherwise().maxSeconds());
+                    phase.put("readiness", "normal gates remain active; a time window does not promise feeding");
+                }
+                case RoutineStep.AimedShot shot -> {
+                    phase.put("type", "normal_aimed_shot"); phase.put("minSeconds", shot.minSeconds());
+                    phase.put("maxSeconds", shot.maxSeconds());
+                }
+                case RoutineStep.WaitSeconds wait -> { phase.put("type", "wait"); phase.put("seconds", wait.seconds()); }
+                case RoutineStep.DriveTo target -> {
+                    phase.put("type", "drive_to_pose"); phase.put("label", target.label());
+                    phase.put("targetBlue", catalogPose(target.blueTarget()));
+                    phase.put("targetRed", catalogPose(frc.lib.catalyst.util.AllianceFlipUtil.flip(target.blueTarget())));
+                    phase.put("timeoutSeconds", target.timeoutSeconds());
+                }
+            }
+            phases.add(phase);
+        }
+        return phases;
+    }
 
     private static final double PX = 90.0;
     private static final double VIEW_X0 = 0.0;

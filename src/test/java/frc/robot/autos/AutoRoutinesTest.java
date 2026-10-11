@@ -97,9 +97,12 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
-    void fourteenRoutinesAreExposed() {
-        // The original nine, four separately selectable one-pass sweeps, and Middle disruptor.
-        assertEquals(14, AutoRoutines.Routine.values().length);
+    void tenRoutineFactoriesRemainWithoutShallowChoices() {
+        // Five retained historical factories, four deep one/two-pass choices, and Middle disruptor.
+        // The chooser separately omits historical normal/special factories.
+        assertEquals(10, AutoRoutines.Routine.values().length);
+        assertTrue(java.util.Arrays.stream(AutoRoutines.Routine.values())
+                .noneMatch(routine -> routine.label.toLowerCase().contains("shallow")));
     }
 
     @Test

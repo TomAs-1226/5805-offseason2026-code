@@ -2,15 +2,13 @@
 
 ## One-pass fallbacks and bumper-only middle disruptor
 
-New selectable names in BOTH Driver Station and Console:
+Current added selectable names in BOTH Driver Station and Console (shallow choices removed):
 
-- Left shallow 1-pass
 - Left deep 1-pass
-- Right shallow 1-pass
 - Right deep 1-pass
 - Middle disruptor
 
-The four one-pass options use exactly the current first collection route and its starting mark,
+The two deep one-pass options use exactly the current first collection route and its starting mark,
 current travel speed/acceleration/current limits, deeper collection, early deployment, right-only
 roller and bounded jam recovery. They retract for the square bump return and shoot on the move
 after clearing the ramp, then use the normal aimed stationary finish for at least 2 seconds,
@@ -46,7 +44,30 @@ balls collected/displaced or guarantee traction over the bump.
 Rule reference for the new disruptor's own-half route:
 https://firstfrc.blob.core.windows.net/frc2026/Manual/HTML/2026GameManual.htm (G403).
 
-## Deeper sweep collection and automatic stall recovery
+## Deep-only choices and historical disruptor reference
+
+Left/right shallow one-pass and two-pass are removed from both Driver Station and Console,
+and from the selectable routine enum. The internal shorter second strip and historical geometry
+regressions remain: a deep two-sweep still uses its deeper first sweep followed by the shorter
+second strip. Its second pass remains conditional on the existing deadline and actual clearance.
+The legacy 581 normal/special factories remain internal and are not selectable.
+
+The original Numbers curve at commit `2359b92` ("sweep is a swoop") was reviewed for the disruptor.
+It turned through -55/-90/-125/-150 degrees along a side trench sweep. It was not a center disruptor;
+the old Desktop checkout at `0f2bbf1` has no center/disruptor route. The current center route retains
+the validated square bump crossing, curved neutral-zone entry and straight bumper sweep. Copying
+the old angled tail would require a new footprint/timing validation and does not improve its
+already-tested clearance. No speed/current/shot-tuning change accompanies the menu removal.
+
+Hub-tag filtering now rejects retained rawfiducials records older than 0.25 seconds.
+After the existing debounce, a camera dropout restores all-tag acquisition instead of treating
+a stale hub record as current visibility. MegaTag2, odometry carry, normal shot gates and saved
+shot settings remain unchanged.
+
+See `AUTO_ROUTES.md` and the offline Auto Routes.html for every current route and both alliances.
+The pictures show authored waypoints, not physical footage or a promise of precise tracking.
+
+## Earlier deeper sweep collection and automatic stall recovery
 
 The shallow sweep now reaches x 7.58 m instead of 7.52 m and collects square across the field
 at -90 degrees in the Blue left route, mirrored for the other side/alliance. The intake mouth

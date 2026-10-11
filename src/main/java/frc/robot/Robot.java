@@ -121,30 +121,12 @@ public class Robot extends OpModeRobot {
   // diagonal, into the trench's inner wall within the first second (worked out 2026-10-08). The
   // step lists stay in AutoRoutines for whoever gives them real paths.
 
-  @Autonomous(name = "Left shallow 2-sweep", group = "Numbers",
-              description = "Depot side, our side of the line: trench out, bump in")
-  public static class LeftShallowSweep extends CommandOpMode {
-    public LeftShallowSweep() {
-      super(() -> ROBOT.autonomous("Left shallow 2-sweep", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_SHALLOW)));
-    }
-  }
-
   @Autonomous(name = "Left deep 2-sweep", group = "Numbers",
               description = "Depot side, at the centre line: trench out, bump in")
   public static class LeftDeepSweep extends CommandOpMode {
     public LeftDeepSweep() {
       super(() -> ROBOT.autonomous("Left deep 2-sweep", true,
           () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DEEP)));
-    }
-  }
-
-  @Autonomous(name = "Right shallow 2-sweep", group = "Numbers",
-              description = "Outpost side, our side of the line: trench out, bump in")
-  public static class RightShallowSweep extends CommandOpMode {
-    public RightShallowSweep() {
-      super(() -> ROBOT.autonomous("Right shallow 2-sweep", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_SHALLOW)));
     }
   }
 
@@ -157,30 +139,12 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  @Autonomous(name = "Left shallow 1-pass", group = "Numbers",
-              description = "Depot side: one shallow collect, bump return, longer volley")
-  public static class LeftShallowOnePass extends CommandOpMode {
-    public LeftShallowOnePass() {
-      super(() -> ROBOT.autonomous("Left shallow 1-pass", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_SHALLOW_ONE_PASS)));
-    }
-  }
-
   @Autonomous(name = "Left deep 1-pass", group = "Numbers",
               description = "Depot side: one deep collect, bump return, longer volley")
   public static class LeftDeepOnePass extends CommandOpMode {
     public LeftDeepOnePass() {
       super(() -> ROBOT.autonomous("Left deep 1-pass", true,
           () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DEEP_ONE_PASS)));
-    }
-  }
-
-  @Autonomous(name = "Right shallow 1-pass", group = "Numbers",
-              description = "Outpost side: one shallow collect, bump return, longer volley")
-  public static class RightShallowOnePass extends CommandOpMode {
-    public RightShallowOnePass() {
-      super(() -> ROBOT.autonomous("Right shallow 1-pass", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_SHALLOW_ONE_PASS)));
     }
   }
 

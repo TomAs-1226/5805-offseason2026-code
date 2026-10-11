@@ -70,11 +70,13 @@ public final class HubTagMode {
     Set<Integer> hub = red ? RED_HUB_TAGS : BLUE_HUB_TAGS;
     boolean seeing = false;
     Set<Integer> visible = new java.util.TreeSet<>();
+    long nowNanos = org.wpilib.networktables.NetworkTablesJNI.now();
     for (DoubleArraySubscriber s : raw) {
       var frame = s.getAtomic();
-      seeing |= seesAny(frame.value, hub);
-      double age = (org.wpilib.networktables.NetworkTablesJNI.now() - frame.timestamp) / 1e9;
-      if (frame.timestamp > 0 && age >= 0 && age <= .25) {
+      if (freshFrame(nowNanos, frame.timestamp)) {
+        // A retained detector record is not evidence that the camera still sees a hub tag.
+        // Selection and visibility diagnostics must use the same fresh observation.
+        seeing |= seesAny(frame.value, hub);
         for (double id : visibleHubIds(frame.value, hub)) visible.add((int) id);
       }
     }
@@ -92,6 +94,13 @@ public final class HubTagMode {
 
   public Mode mode() {
     return mode;
+  }
+
+  /** Installed WPILib 2027 NT timestamps and now() both use the local nanosecond clock. */
+  static boolean freshFrame(long nowNanos, long timestampNanos) {
+    double ageSeconds = (nowNanos - timestampNanos) / 1e9;
+    return timestampNanos > 0 && Double.isFinite(ageSeconds)
+        && ageSeconds >= 0 && ageSeconds <= .25;
   }
 
   /** The mode for a robot that {@code wants} hub tags and has {@code seen} one, debounced. */

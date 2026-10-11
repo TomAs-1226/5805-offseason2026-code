@@ -10,6 +10,55 @@ import org.junit.jupiter.api.Test;
 class HubTagModeAndSteadinessTest {
 
   @Test
+  void frameFreshnessUsesNanosecondsAndRejectsMissingFutureAndOldRecords() {
+    long now = 2_000_000_000L;
+    assertTrue(HubTagMode.freshFrame(now, now));
+    assertTrue(HubTagMode.freshFrame(now, now - 250_000_000L));
+    assertFalse(HubTagMode.freshFrame(now, now - 250_000_001L));
+    assertFalse(HubTagMode.freshFrame(now, now + 1));
+    assertFalse(HubTagMode.freshFrame(now, 0));
+  }
+
+  @Test
+  void retainedHubRecordAfterCameraDropoutRestoresAllTagsAfterExistingDebounce() throws Exception {
+    assertTrue(org.wpilib.hardware.hal.HAL.initialize());
+    org.wpilib.simulation.SimHooks.resumeTiming();
+    var nt = org.wpilib.networktables.NetworkTableInstance.getDefault();
+    String camera = "limelight-test-hub-dropout";
+    var table = nt.getTable(camera);
+    var mode = new HubTagMode(java.util.List.of(camera));
+    try (var publisher = table.getDoubleArrayTopic("rawfiducials").publish();
+         var subscriber = table.getDoubleArrayTopic("rawfiducials").subscribe(new double[0])) {
+      publisher.set(new double[] {20, 0, 0, 1, 3, 3, 0});
+      nt.flush();
+      Thread.sleep(5);
+      mode.update(true, true, false);
+      Thread.sleep(120);
+      // The next real frame keeps visibility continuous across the normal rising debounce.
+      publisher.set(new double[] {20, .01, 0, 1, 3, 3, 0});
+      nt.flush();
+      Thread.sleep(5);
+      mode.update(true, true, false);
+      assertEquals(HubTagMode.Mode.HUB_TAGS, mode.mode());
+      assertArrayEquals(HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS),
+          table.getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+      long retainedTimestamp = subscriber.getAtomic().timestamp;
+      // A dropped camera leaves its last nonempty array in NT; it must not keep selecting hub tags.
+      Thread.sleep(275);
+      mode.update(true, true, false);
+      Thread.sleep(120);
+      mode.update(true, true, false);
+      assertEquals(retainedTimestamp, subscriber.getAtomic().timestamp);
+      assertEquals(20, subscriber.getAtomic().value[0]);
+      assertEquals(HubTagMode.Mode.WAITING_FOR_HUB_TAGS, mode.mode());
+      assertArrayEquals(HubTagMode.ALL_TAGS,
+          table.getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+      assertFalse(nt.getEntry("/Catalyst/Numbers/Vision/SeeingHubTag").getBoolean(true));
+      assertEquals(0, nt.getEntry("/Catalyst/Numbers/Vision/VisibleRawHubTagCount").getDouble(-1));
+    }
+  }
+
+  @Test
   void bothVisibleHubIdsRemainEligibleRegardlessOfPrimaryOrderAndDuplicates() {
     double[] first = {20, 0, 0, 1, 3, 3, 0, 21, 0, 0, 1, 3, 3, 0};
     double[] swapped = {21, 0, 0, 1, 3, 3, 0, 20, 0, 0, 1, 3, 3, 0,

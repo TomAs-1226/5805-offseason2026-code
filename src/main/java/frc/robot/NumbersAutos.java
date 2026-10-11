@@ -21,10 +21,10 @@ import org.wpilib.math.geometry.Transform2d;
  * Numbers' autonomous routines, each on the dashboard chooser and as its own Driver Station op mode.
  *
  * <p><b>Do nothing</b> (the chooser's default - AutoSelector makes the first routine added the
- * default, so it is added first) and <b>Leave</b> are safe on any field. Then 581's four comp-bot
- * autos, rebuilt on Catalyst's driveToPose in {@link AutoRoutines}: Left and Right normal (three
- * intake-and-shoot cycles) and Left and Right special (across the midline, one shot). Each 581
- * routine aims its shots and needs the field: its start pose is watched by the auto start check.
+ * default, so it is added first) and <b>Leave</b> are safe on any field. The offered placed-start autos are our
+ * left/right deep sweeps, their one-pass fallbacks, center back-and-shoot and middle disruptor.
+ * They use our Java path follower; saved PathPlanner files are route previews. Each start pose
+ * is watched by the auto start check.
  * A routine is added in three places - a method or {@link AutoRoutines.Routine} here, one line in the
  * constructor, one {@code @Autonomous} class in {@link Robot} - and a start pose in {@link #starts}
  * if it cares where it is put down.
@@ -39,19 +39,19 @@ public final class NumbersAutos {
    * Right normal and special) are not offered: ported as straight legs, each drives from its start in
    * the trench into the trench's inner wall. See Robot.
    */
-  static final List<AutoRoutines.Routine> FROM_581 = List.of(
-      AutoRoutines.Routine.LEFT_SHALLOW, AutoRoutines.Routine.LEFT_DEEP,
-      AutoRoutines.Routine.RIGHT_SHALLOW, AutoRoutines.Routine.RIGHT_DEEP,
-      AutoRoutines.Routine.LEFT_SHALLOW_ONE_PASS, AutoRoutines.Routine.LEFT_DEEP_ONE_PASS,
-      AutoRoutines.Routine.RIGHT_SHALLOW_ONE_PASS, AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS,
+  static final List<AutoRoutines.Routine> PLACED_ROUTINES = List.of(
+      AutoRoutines.Routine.LEFT_DEEP,
+      AutoRoutines.Routine.RIGHT_DEEP,
+      AutoRoutines.Routine.LEFT_DEEP_ONE_PASS,
+      AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS,
       AutoRoutines.Routine.DISRUPTOR);
 
   /** Placed-start routines that must replace a leftover pose before moving. */
   private static final java.util.Set<String> SWEEPS = java.util.Set.of(
-      AutoRoutines.Routine.LEFT_SHALLOW.label, AutoRoutines.Routine.LEFT_DEEP.label,
-      AutoRoutines.Routine.RIGHT_SHALLOW.label, AutoRoutines.Routine.RIGHT_DEEP.label,
-      AutoRoutines.Routine.LEFT_SHALLOW_ONE_PASS.label, AutoRoutines.Routine.LEFT_DEEP_ONE_PASS.label,
-      AutoRoutines.Routine.RIGHT_SHALLOW_ONE_PASS.label, AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS.label,
+      AutoRoutines.Routine.LEFT_DEEP.label,
+      AutoRoutines.Routine.RIGHT_DEEP.label,
+      AutoRoutines.Routine.LEFT_DEEP_ONE_PASS.label,
+      AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS.label,
       AutoRoutines.Routine.DISRUPTOR.label);
 
   private final SwerveSubsystem drive;
@@ -76,13 +76,13 @@ public final class NumbersAutos {
     selector.addCustom("Shoot and leave", this::shootAndLeave);
     selector.addCustom(CENTER_AUTO_NAME, this::centerBackAndShoot);
     starts.put(CENTER_AUTO_NAME, AutoRoutines.centerStart(false));
-    for (AutoRoutines.Routine r : FROM_581) {
+    for (AutoRoutines.Routine r : PLACED_ROUTINES) {
       selector.addCustom(r.label, () -> routine(r));
       starts.put(r.label, r.startBlue);
     }
   }
 
-  /** One of 581's routines, fresh. */
+  /** A selected placed-start routine, fresh. */
   CatalystCommand routine(AutoRoutines.Routine r) {
     return r.build(context);
   }

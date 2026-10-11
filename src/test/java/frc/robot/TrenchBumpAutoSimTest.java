@@ -18,7 +18,7 @@ import org.wpilib.simulation.DriverStationSim;
 class TrenchBumpAutoSimTest {
 
   @Test
-  void theLeftRoutineDrivesBothSweepsAndComesBackToTheShot() throws Exception {
+  void theLeftDeepRoutineDrivesBothSweepsAndComesBackToTheShot() throws Exception {
     assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setAllianceStationId(org.wpilib.hardware.hal.AllianceStationID.BLUE_1);
@@ -35,15 +35,15 @@ class TrenchBumpAutoSimTest {
 
     // Set down on its mark. In simulation the pose is the truth and counts as a camera seeing a tag,
     // so the routine keeps the pose it finds: it starts from where the robot is, as it would with one.
-    robot.drive.resetPose(AutoRoutines.Routine.LEFT_SHALLOW.startBlue);
+    robot.drive.resetPose(AutoRoutines.Routine.LEFT_DEEP.startBlue);
     for (int i = 0; i < 5; i++) {
       robot.periodic();
       Thread.sleep(20);
     }
-    Command auto = robot.autonomous("Left shallow 2-sweep", true,
-        () -> robot.autos.routine(AutoRoutines.Routine.LEFT_SHALLOW));
+    Command auto = robot.autonomous("Left deep 2-sweep", true,
+        () -> robot.autos.routine(AutoRoutines.Routine.LEFT_DEEP));
     System.out.println("[auto sim] pose from: " + org.wpilib.networktables.NetworkTableInstance.getDefault()
-        .getEntry("/Catalyst/Numbers/Auto/PoseFrom").getString("?") + ", start " + robot.autos.startPoseFor("Left shallow 2-sweep")
+        .getEntry("/Catalyst/Numbers/Auto/PoseFrom").getString("?") + ", start " + robot.autos.startPoseFor("Left deep 2-sweep")
         + ", pose now " + robot.drive.getPose());
     Scheduler.getDefault().schedule(auto);
 
@@ -113,8 +113,8 @@ class TrenchBumpAutoSimTest {
         + ", skipped=" + autoTopics.getEntry("Skipped").getString("")
         + ", chose=" + autoTopics.getEntry("Chose").getString(""));
 
-    assertTrue(furthestX > 7.2 && furthestX < 8.2,
-        "it reached the lane in the Fuel and stayed our side of the centre line: furthest x " + furthestX);
+    assertTrue(furthestX > 8.35 && furthestX < 8.95,
+        "it reached the authored deep Fuel lane at x 8.65 without overshooting it: furthest x " + furthestX);
     String skipped = autoTopics.getEntry("Skipped").getString("");
     assertTrue(visitsToShot >= 1, "the first sweep reached its clear stationary-shot endpoint");
     if (skipped.startsWith("no time left for the rest:")) {
