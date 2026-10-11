@@ -10,6 +10,11 @@ its clearance and time reserve. The deep first sweep reaches x 8.65 m instead of
 15 cm of depth. Existing shallow/deep center-line policies, drive speeds, bump gates, retraction,
 second-pass time admission and 19.8-second cleanup remain. Center back-and-shoot keeps its route.
 
+The first aimed finish stays at 0.6 seconds. The second finish keeps its 0.6-second minimum
+and allows up to 0.9 seconds, giving normal readiness and feeding another 0.3 seconds of margin.
+The return still shoots on the move, and every shot gate remains. The second-pass reserve stays
+9.1 seconds and the global deadline stays 19.8 seconds. Shot RPM/hood tuning is preserved.
+
 Autonomous OUT collection uses the same bounded stall recovery as held teleop intake. A fresh
 loaded motor stall stops the usable right roller, reverses at -4 V for 0.20 seconds, settles,
 then retries. The integration regression exercises repeated auto coordination and a full hopper;

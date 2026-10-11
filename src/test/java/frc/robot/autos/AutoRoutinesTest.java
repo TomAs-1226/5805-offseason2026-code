@@ -233,11 +233,14 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    double seconds = 0.6;
-                    assertEquals(new RoutineStep.AimedShot(seconds, seconds),
+                    double maximum = i == 0 ? 0.6 : 0.9;
+                    assertEquals(new RoutineStep.AimedShot(0.6, maximum),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
-                    assertTrue(finish.whenPoseIsFresh().maxSeconds() < AutoRoutines.AUTO_DEADLINE_S);
+                    assertEquals(maximum, AutoRoutines.trenchBumpShotFinishSeconds(i, deep), EPS,
+                            "the timing model must reserve the actual cycle's maximum finish");
+                    assertTrue(finish.whenPoseIsFresh().maxSeconds() < 1.0,
+                            "the moving return remains the volley; its bounded finish stays below one second");
                 }
             }
         }

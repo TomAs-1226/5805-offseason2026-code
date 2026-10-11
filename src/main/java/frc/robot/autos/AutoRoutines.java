@@ -571,7 +571,7 @@ public final class AutoRoutines {
      * meaningful finish window whether or not the camera is fresh; all normal shot gates still apply.
      */
     private static final double BLIND_SHOT_SHORTEST_S = 0.6;
-    private static final double BLIND_SHOT_LONGEST_S = 0.6;
+    private static final double BLIND_SHOT_LONGEST_S = 0.9;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {
@@ -580,7 +580,9 @@ public final class AutoRoutines {
 
     static double trenchBumpShotFinishSeconds(int cycle, boolean deep) {
         // The real return owns the moving volley; this short finish preserves feed continuity.
-        return BLIND_SHOT_LONGEST_S;
+        // Keep the first admission budget unchanged; only the final finish gets more recovery
+        // time when the normal readiness gates interrupt feeding through a larger collection.
+        return cycle == 0 ? BLIND_SHOT_SHORTEST_S : BLIND_SHOT_LONGEST_S;
     }
 
     /**
