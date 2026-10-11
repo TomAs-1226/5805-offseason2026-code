@@ -394,18 +394,20 @@ public final class AutoRoutines {
      */
     record Sweep(double farX, double intakeDeg, double lengthM) {
         /**
-         * Our side of the centre line throughout: the robot carries about 15 cm past the turn, and its far corner then stays 15 cm short
-         * of it. G403 penalises a robot over that line in auto.
+         * Our side of the centre line throughout. Keep the mouth square across the field instead of
+         * pointing it 15 degrees back out of the Fuel: that places its center about 22 cm farther
+         * into the Fuel with only 6 cm more chassis reach, and the whole strip stays at that depth.
+         * The full-footprint tests retain the center-line exclusion, including turn-in overshoot.
          */
-        static final Sweep SHALLOW = new Sweep(7.52, -105, 1.80);
+        static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
         /**
-         * Over the centre line: the robot's centre goes 23 cm past it, so most of the robot is across
+         * Over the centre line: the robot's centre goes about 38 cm past it, so most of the robot is across
          * as the sweep begins and the sweep comes back through all of our side's Fuel. A little deeper
          * than 5805's 2026-season deep sweeps (deepleftCycle1 reached x 8.43). For an event that does
          * not keep G403.
          */
-        static final Sweep DEEP = new Sweep(8.50, -130, 2.00);
+        static final Sweep DEEP = new Sweep(8.65, -130, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {

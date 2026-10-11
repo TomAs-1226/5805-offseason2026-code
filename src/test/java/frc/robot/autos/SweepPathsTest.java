@@ -29,7 +29,9 @@ class SweepPathsTest {
     /** Over the bumpers (27 x 28.5 in frame, 3.5 in bumpers), and how far the intake reaches past the front. */
     private static final double LENGTH = 0.864;
     private static final double WIDTH = 0.902;
-    private static final double INTAKE_REACH = 0.17 + .70 * .0254;
+    private static final double INTAKE_REACH = 0.17
+            + (frc.robot.deploy.Deploy.DEPLOYED_LENGTH_INCHES
+                - frc.robot.deploy.Deploy.MAX_LENGTH_INCHES) * .0254;
 
     /** How quickly the paper robot's speed can follow what it is asked for. */
     private static final double PLANT_ACCEL = 4.0;
@@ -471,6 +473,38 @@ class SweepPathsTest {
     void eachSweepRunsThroughTheFuel() {
         for (boolean deep : new boolean[] {false, true}) {
             eachSweepRunsThroughTheFuel(deep);
+        }
+    }
+
+    @Test
+    void collectionMouthGoesDeeperAndBothShallowStripsKeepTheirDepth() {
+        double front = LENGTH / 2 + INTAKE_REACH;
+        double oldShallowMouthX = 7.52 + front * Math.cos(Math.toRadians(-105));
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                var paths = AutoRoutines.trenchBumpPaths(right, deep);
+                for (int leg : new int[] {0, 3}) {
+                    var points = paths.get(leg);
+                    // The last three points are the far mouth, the straight entry and strip end.
+                    var far = points.get(points.size() - 3);
+                    double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
+                    if (leg == 0 && deep) {
+                        double oldDeepMouthX = 8.50 + front * Math.cos(Math.toRadians(-130));
+                        assertEquals(.15, mouthX - oldDeepMouthX, 1e-9);
+                    } else {
+                        assertTrue(mouthX - oldShallowMouthX >= .20,
+                                "actual mouth depth, not just path length, must increase");
+                        for (int i = points.size() - 3; i < points.size(); i++) {
+                            var point = points.get(i);
+                            double centerX = point.x()
+                                    + front * Math.cos(Math.toRadians(point.headingDeg()));
+                            assertEquals(mouthX, centerX, 1e-9,
+                                    "both collection strips retain depth instead of drifting out of Fuel");
+                            assertTrue(centerX > FUEL.x0 + .20 && centerX < FUEL.x1);
+                        }
+                    }
+                }
+            }
         }
     }
 

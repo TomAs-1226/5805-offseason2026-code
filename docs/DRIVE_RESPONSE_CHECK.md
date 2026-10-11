@@ -51,7 +51,7 @@ trusted native motion proves the robot is moving slower in the same old directio
 acceleration/braking limits remain. Compare Numbers/Shared/ReversalReanchored with measured speed;
 desktop regression timing describes requests, not physical stopping.
 
-LT + right-stick click selects 12.65 inches; LT + both stick clicks selects 12.75. Release the clicks
+LT + right-stick click selects 12.65 inches; LT + left-stick click selects 12.75. Release the clicks
 and keep LT held to continue at that reach. LT release stops the rollers and keeps the reach.
 D-pad up/retract restores the default 12.55-inch reach for the next deployment. These settings are
 temporary. Current limits and the existing stall recovery remain.

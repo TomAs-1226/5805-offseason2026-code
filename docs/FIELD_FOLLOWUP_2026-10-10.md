@@ -1,12 +1,34 @@
 # October 10 field follow-up
 
+## Deeper sweep collection and automatic stall recovery
+
+The shallow sweep now reaches x 7.58 m instead of 7.52 m and collects square across the field
+at -90 degrees in the Blue left route, mirrored for the other side/alliance. The intake mouth
+starts about 22 cm deeper in the ball strip and keeps that depth through the first 1.8 m strip
+and the second 1.2 m strip. The deep first sweep reaches x 8.65 m instead of 8.50 m, adding
+15 cm of depth. Existing shallow/deep center-line policies, drive speeds, bump gates, retraction,
+second-pass time admission and 19.8-second cleanup remain. Center back-and-shoot keeps its route.
+
+Autonomous OUT collection uses the same bounded stall recovery as held teleop intake. A fresh
+loaded motor stall stops the usable right roller, reverses at -4 V for 0.20 seconds, settles,
+then retries. The integration regression exercises repeated auto coordination and a full hopper;
+three failed attempts exhaust the budget and hold the motor neutral until collection ends.
+The damaged left CAN 50 stays neutral. Homing, combined shooting/feed collection and active
+shot compaction do not start automatic reverse. A slipping pulley with a spinning motor cannot
+be identified as a motor stall; software cannot guarantee clearance of a mechanical jam.
+
+After deployment, check the selected sweep's collection depth in a clear practice area, watch
+Numbers/Intake/JamRecoveryPhase and JamRecoveryAttempts if a natural jam occurs, and confirm
+retraction before the ramp. Geometry and native-output tests do not prove real bump traction,
+ball counts or physical jam clearance.
+
 ## Temporary intake reach, stationary aim and drive reversal update
 
 LT still runs collection only while held. With LT held, click the right stick for +0.10 inch
-(12.65-inch target), or click both sticks for +0.20 inch (12.75-inch target). Either press order
+(12.65-inch target), or click the left stick for +0.20 inch (12.75-inch target). Either press order
 works. Release the stick clicks and keep LT held: the selected reach stays. Releasing LT stops the
 rollers and keeps the carriage at that reach. Repeated clicks never add more travel; releasing one
-click from the two-click combo never shortens the reach. D-pad up/retract, defend, safe stow, homing,
+click after selecting the longer reach never shortens it. D-pad up/retract, defend, safe stow, homing,
 autonomous collection or a program restart restores the ordinary 12.55-inch target. These levels
 are temporary and are not saved in tuning/calibration files. Existing stall cutouts still clamp
 the actual goal; the optional 12.75-inch maximum has a 12.80-inch native soft limit, about 0.40

@@ -7,7 +7,7 @@ public final class IntakeReach {
   private int level;
 
   public void request(boolean intaking, boolean leftStick, boolean rightStick) {
-    if (intaking && rightStick) level = Math.max(level, leftStick ? 2 : 1);
+    if (intaking && (leftStick || rightStick)) level = Math.max(level, leftStick ? 2 : 1);
   }
 
   public double extraInches() {

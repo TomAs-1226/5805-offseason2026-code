@@ -111,9 +111,12 @@ class HopperIntakeTest {
     hopper.requestIntakeReach(true, false, true);
     hopper.periodic();
     assertEquals(12.65, deploy.lastLengthInches, 1e-9);
-    hopper.requestIntakeReach(true, true, true);
+    hopper.requestIntakeReach(true, true, false);
     hopper.periodic();
     assertEquals(12.75, deploy.lastLengthInches, 1e-9);
+    hopper.requestIntakeReach(true, true, true);
+    hopper.periodic();
+    assertEquals(12.75, deploy.lastLengthInches, 1e-9, "both clicks select the max without accumulating");
     hopper.setDriverWantsIntake(false);
     hopper.requestIntakeReach(false, false, false);
     hopper.periodic();
