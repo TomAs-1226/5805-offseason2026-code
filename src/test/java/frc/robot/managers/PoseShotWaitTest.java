@@ -194,12 +194,14 @@ class PoseShotWaitTest {
     double oldTrim = trim.getDouble(1.0);
     trim.setDouble(1.1);
     try {
+      robot.setFeedingDistanceMeters(6.0); // Manual mode must not use this live distance.
       robot.holdManualShuttle(true);
       tick();
       tick();
       assertEquals(RobotManagerState.FALLBACK_FEED, robot.getState());
       assertEquals(2530.0, shooter.target * 60.0, 1e-9, "fixed2300RPM knot applies savedfeedtrim once");
-      assertEquals(Hood.MAX_ANGLE_DEG, hood.requestedAngle, 1e-9);
+      assertEquals(40.0, hood.requestedAngle, 1e-9,
+          "manual shuttle uses the fixed 8.71 m hood knot alongside its RPM");
       assertTrue(feeder.shooting, "explicit stationary manualaim does not borrow an unknown pose");
 
       manualSpeedMps = .201;
@@ -227,6 +229,7 @@ class PoseShotWaitTest {
       assertFalse(feeder.shooting);
     } finally {
       trim.setDouble(oldTrim);
+      robot.setFeedingDistanceMeters(8.71);
       shooter.measuredRpm = Double.NaN;
       manualSpeedMps = Double.NaN;
       manualTurnRateRadps = Double.NaN;
@@ -347,7 +350,7 @@ class PoseShotWaitTest {
   }
 
   @Test
-  void heldShuttleRequestsMaximumSafeHoodWithoutInheritingScoringOffset() {
+  void heldShuttleMatchesDistanceHoodAndRpmWithoutInheritingScoringOffset() {
     robot.holdScore(false);
     robot.holdShuttle(false);
     robot.holdForceShoot(false);
@@ -357,12 +360,21 @@ class PoseShotWaitTest {
     var offset = NetworkTableInstance.getDefault().getEntry(ShooterConfig.HOOD_OFFSET_KEY);
     offset.setDouble(-5);
     try {
-      robot.setFeedingDistanceMeters(8.71);
+      robot.setFeedingDistanceMeters(6.0);
       robot.holdShuttle(true);
       tick();
-      assertEquals(frc.robot.hood.Hood.MAX_ANGLE_DEG, hood.requestedAngle, 1e-9);
+      assertEquals(35.0, hood.requestedAngle, 1e-9);
+      assertEquals(ShooterConfig.feedingRpm(6.0), shooter.target * 60, 1e-9);
+      for (double distance : new double[] {7.355, 8.71, 13.6}) {
+        robot.setFeedingDistanceMeters(distance);
+        tick();
+        assertEquals(frc.robot.hood.HoodConfig.DISTANCE_TO_FEED_DEG.get(distance),
+            hood.requestedAngle, 1e-9);
+        assertEquals(ShooterConfig.feedingRpm(distance), shooter.target * 60, 1e-9);
+      }
     } finally {
       offset.setDouble(0);
+      robot.setFeedingDistanceMeters(8.71);
       robot.holdShuttle(false);
       tick();
     }
@@ -528,6 +540,18 @@ class PoseShotWaitTest {
   }
 
   @Test
+  void feedingOverspeedWindowIsSeparateFromLoadedDipAllowance() {
+    for (var state : new RobotManagerState[] {RobotManagerState.FEED, RobotManagerState.FALLBACK_FEED}) {
+      assertTrue(RobotManager.shooterSpeedInWindow(2450, 2300, state, false));
+      assertFalse(RobotManager.shooterSpeedInWindow(2451, 2300, state, false));
+      assertTrue(RobotManager.shooterSpeedInWindow(2000, 2300, state, false));
+      assertFalse(RobotManager.shooterSpeedInWindow(1999, 2300, state, false));
+    }
+    assertTrue(RobotManager.shooterSpeedInWindow(2400, 2300, RobotManagerState.PREPARE_FEED, false));
+    assertFalse(RobotManager.shooterSpeedInWindow(2401, 2300, RobotManagerState.PREPARE_FEED, false));
+  }
+
+  @Test
   void shuttleWaitsForSpeedAndPausesASustainedLoadedDipEvenWithCancellationOff() throws Exception {
     FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
     var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
@@ -557,6 +581,18 @@ class PoseShotWaitTest {
       tick();
       assertEquals(RobotManagerState.FEED, robot.getState());
       assertTrue(feeder.shooting);
+      shooter.measuredRpm = 2500.0; // Former symmetric 300 RPM window accepted this sustained error.
+      tick();
+      assertEquals(RobotManagerState.FEED, robot.getState(), "the existing brief-impact debounce is preserved");
+      Thread.sleep(100);
+      tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(),
+          "sustained overspeed pauses the same held shuttle even with optional cancellation off");
+      assertFalse(feeder.shooting);
+      shooter.measuredRpm = 2300;
+      tick();
+      tick();
+      assertEquals(RobotManagerState.FEED, robot.getState());
       shooter.measuredRpm = 1800.0;
       tick();
       assertEquals(RobotManagerState.FEED, robot.getState(), "brief ball impacts keep the volley moving");

@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import frc.robot.aiming.NumbersAiming;
 import frc.robot.localization.LocalizationStatus.Level;
 import frc.robot.managers.RobotManagerState;
+import frc.robot.shooter.ShooterConfig;
 import org.junit.jupiter.api.Test;
+import org.wpilib.command3.Scheduler;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.simulation.SimHooks;
+import org.wpilib.system.Timer;
 
 /**
  * The whole robot in simulation, through what localization now decides: with vision switched off
@@ -28,6 +32,76 @@ class NumbersLocalizationSimTest {
 
   private static String nt(String key) {
     return NetworkTableInstance.getDefault().getEntry(key).getString("");
+  }
+
+  @Test
+  void shuttleRangeUpdatesOnCheckedCarryButFreezesWhenPoseIsLost() throws Exception {
+    assertTrue(HAL.initialize());
+    DriverStationSim.setDsAttached(true);
+    DriverStationSim.setAllianceStationId(org.wpilib.hardware.hal.AllianceStationID.BLUE_1);
+    DriverStationSim.setEnabled(true);
+    DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
+    DriverStationSim.notifyNewData();
+    Thread.sleep(100);
+    Numbers robot = null;
+    try {
+      robot = new Numbers();
+      robot.robotManager.setAutoWarmup(() -> false);
+      robot.drive.resetPose(new Pose2d(8.0, 6.4, Rotation2d.ZERO));
+      NetworkTableInstance.getDefault().getEntry("/DSOptions/UseTagLimelights").setBoolean(true);
+      run(robot, 3); // Establish posePlaced through the existing native simulation path.
+      SimHooks.pauseTiming();
+      double anchor = Timer.getTimestamp();
+      robot.localization.recordFix(anchor, 0.0);
+      assertEquals(Level.TRUSTED, robot.localization.update(anchor, true, true, true, false,
+          8.0, 6.4, 0.0, true, 0.1));
+      robot.robotManager.holdShuttle(true);
+      // Invoke the real range-transfer path alone: periodic() would manufacture a new perfect
+      // camera fix in simulation and could not exercise an actual no-tag carry interval.
+      var updateAiming = Numbers.class.getDeclaredMethod("updateAim");
+      updateAiming.setAccessible(true);
+      updateAiming.invoke(robot);
+      robot.robotManager.periodic();
+      var commanded = NetworkTableInstance.getDefault().getEntry("/Catalyst/RobotManager/CommandedRpm");
+      double initial = commanded.getDouble(0.0);
+      assertTrue(initial > ShooterConfig.IDLE_RPM);
+
+      SimHooks.stepTimingAsync(3.1);
+      robot.drive.resetPose(new Pose2d(9.0, 6.4, Rotation2d.ZERO));
+      assertEquals(Level.HEALTHY, robot.localization.update(Timer.getTimestamp(), true, true,
+          true, false, 9.0, 6.4, 0.0, true, 0.1));
+      assertTrue(robot.localization.why().startsWith("checked odometry"),
+          "this is bounded carry without refreshing the camera capture timestamp");
+      updateAiming.invoke(robot);
+      robot.robotManager.periodic();
+      double carried = commanded.getDouble(0.0);
+      assertTrue(carried > initial + 100.0,
+          "healthy checked carry updates the shuttle solution as actual range changes");
+
+      robot.drive.resetPose(new Pose2d(12.0, 6.4, Rotation2d.ZERO));
+      assertEquals(Level.LOST, robot.localization.update(Timer.getTimestamp(), false, true,
+          true, false, 12.0, 6.4, 0.0, true, 0.1));
+      updateAiming.invoke(robot);
+      robot.robotManager.periodic();
+      assertEquals(carried, commanded.getDouble(0.0), 1e-6,
+          "unhealthy odometry cannot change the last usable prespin RPM");
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.robotManager.getState());
+      assertEquals("POSE LOST", robot.robotManager.blockedBy(),
+          "retaining wheel spin never grants a blind automatic launch");
+      assertTrue(robot.hopperManager.getState() != frc.robot.managers.HopperManagerState.FEED
+          && robot.hopperManager.getState() != frc.robot.managers.HopperManagerState.FEED_AND_INTAKE);
+      robot.robotManager.holdShuttle(false);
+      robot.robotManager.periodic();
+      assertEquals(RobotManagerState.IDLE, robot.robotManager.getState());
+      assertEquals(ShooterConfig.IDLE_RPM, commanded.getDouble(0.0), 1e-6);
+    } finally {
+      if (robot != null) robot.endTeleop();
+      Scheduler.getDefault().cancelAll();
+      SimHooks.resumeTiming();
+      DriverStationSim.setEnabled(false);
+      DriverStationSim.notifyNewData();
+      HAL.shutdown();
+    }
   }
 
   @Test

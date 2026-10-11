@@ -34,12 +34,18 @@ class ShotSpeedWindowTest {
   }
 
   @Test
-  void shuttleKeepsItsExistingWindowAndSimulationDoesNotWidenActiveScoringOverspeed() {
+  void shuttleOverspeedCannotBorrowLoadedDipWindowAndSimulationKeepsScoringBound() {
     assertTrue(RobotManager.shooterSpeedInWindow(2200, 2300, RobotManagerState.PREPARE_FEED, false));
     assertFalse(RobotManager.shooterSpeedInWindow(2199.9, 2300, RobotManagerState.PREPARE_FEED, false));
-    assertTrue(RobotManager.shooterSpeedInWindow(2000, 2300, RobotManagerState.FEED, false));
-    assertTrue(RobotManager.shooterSpeedInWindow(2600, 2300, RobotManagerState.FEED, false));
-    assertFalse(RobotManager.shooterSpeedInWindow(2600.1, 2300, RobotManagerState.FEED, false));
+    for (var state : new RobotManagerState[] {RobotManagerState.FEED, RobotManagerState.FALLBACK_FEED}) {
+      assertTrue(RobotManager.shooterSpeedInWindow(2000, 2300, state, false));
+      assertFalse(RobotManager.shooterSpeedInWindow(1999.9, 2300, state, false));
+      assertTrue(RobotManager.shooterSpeedInWindow(2450, 2300, state, false));
+      assertFalse(RobotManager.shooterSpeedInWindow(2450.1, 2300, state, false));
+      assertFalse(RobotManager.shooterSpeedInWindow(2600, 2300, state, false));
+      assertTrue(RobotManager.shooterSpeedInWindow(2480, 2300, state, true));
+      assertFalse(RobotManager.shooterSpeedInWindow(2480.1, 2300, state, true));
+    }
     assertTrue(RobotManager.shooterSpeedInWindow(1700, 1560, RobotManagerState.PREPARE_SCORE, true));
     assertFalse(RobotManager.shooterSpeedInWindow(1700, 1560, RobotManagerState.SCORE, true));
     assertFalse(RobotManager.shooterSpeedInWindow(Double.NaN, 1560, RobotManagerState.SCORE, false));

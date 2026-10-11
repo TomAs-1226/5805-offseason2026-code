@@ -757,6 +757,7 @@ public final class Numbers {
     faceTravelHeld = false;
     faceTravelTarget = Double.NaN;
     hopperManager.setDriverWantsIntake(false);
+    hopperManager.setDriverWantsEject(false);
     robotManager.holdShoot(false);
     robotManager.holdScore(false);
     robotManager.holdShuttle(false);
@@ -1304,13 +1305,15 @@ public final class Numbers {
     // which is the shot to make from a known spot when the robot does not know where it is.
     double scoring = aiming.scoringDistanceM();
     // Teleop prespin keeps the last usable calculated shot (or the existing boot default) while
-    // tags/odometry are untrusted. Feeding and autonomous solutions retain their own behavior.
+    // tags/odometry are untrusted.
     if (posePlaced && Double.isFinite(scoring)
         && (!RobotState.isTeleop() || localization.healthy())) {
       robotManager.setScoringDistanceMeters(scoring);
     }
     double feeding = aiming.feedingDistanceM();
-    if (posePlaced && Double.isFinite(feeding)) {
+    // Keep the last usable shuttle prespin range through lost/unhealthy pose. HEALTHY includes
+    // independently checked, bounded odometry carry; no camera heartbeat is required here.
+    if (posePlaced && localization.healthy() && Double.isFinite(feeding)) {
       robotManager.setFeedingDistanceMeters(feeding);
     }
   }

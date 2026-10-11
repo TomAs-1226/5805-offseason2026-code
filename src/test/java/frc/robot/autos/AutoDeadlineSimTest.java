@@ -138,6 +138,74 @@ class AutoDeadlineSimTest {
     }
 
     @Test
+    void teleopExitAndCenterStartupClearRetainedEjectBeforeStowAndShooting() {
+        Command previousDefault = robot.drive.getDefaultCommand();
+        try {
+        robot.robotManager.requestEject();
+        robot.hopperManager.periodic();
+        assertEquals(frc.robot.managers.HopperManagerState.EJECTING,
+                robot.hopperManager.getState(), "the prior held eject is actually active");
+        NumbersAutoTestFixture.endTeleop(robot);
+        robot.hopperManager.periodic();
+        assertNotEquals(frc.robot.managers.HopperManagerState.EJECTING,
+                robot.hopperManager.getState(), "leaving Drive releases the held eject intent");
+        // Keep native Idle from overwriting cleanup's explicit zero before its snapshot publishes.
+        robot.drive.setDefaultCommand(robot.drive.idleCommand());
+
+        // Also exercise Center's own boundary, independently of mode-exit cleanup.
+        robot.robotManager.requestEject();
+        robot.hopperManager.periodic();
+        assertEquals(frc.robot.managers.HopperManagerState.EJECTING,
+                robot.hopperManager.getState());
+        robot.drive.resetPose(AutoRoutines.centerStart(false));
+        boolean[] tucked = {false};
+        int[] shots = {0};
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(30)
+                        .beforeStarting(() -> shots[0]++),
+                () -> true, () -> tucked[0], context().movingAim());
+        Command command = AutoRoutines.centerBackAndShoot(ctx, () -> true);
+        run(command, .2);
+        assertTrue(robot.hopperManager.operatorWantsStow());
+        assertEquals(frc.robot.managers.HopperManagerState.IDLE_STOWED,
+                robot.hopperManager.getState(), "eject no longer outranks Center's stow");
+        assertEquals(0, shots[0], "the actual tuck gate is still mandatory");
+        assertNativeDriveStopped();
+
+        // Deterministic attitude/tuck and accepted-pose inputs exercise the existing handover.
+        tucked[0] = true;
+        run(command, .2);
+        robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(3.05,
+                AutoRoutines.centerStart(false).getY(),
+                org.wpilib.math.geometry.Rotation2d.fromDegrees(180)));
+        run(command, .5);
+        assertEquals(1, shots[0], "Center reaches its ordinary guarded-shot callback after retreat");
+
+        // Active PREPARE_SCORE correctly outranks eject. End that intent before deliberately
+        // dirtying the eject latch, while the Center coroutine's shot callback is still running.
+        robot.robotManager.idleRequest();
+        robot.robotManager.requestEject();
+        robot.robotManager.periodic();
+        robot.hopperManager.periodic();
+        assertEquals(frc.robot.managers.HopperManagerState.EJECTING,
+                robot.hopperManager.getState());
+        Scheduler.getDefault().cancel(command);
+        for (int step = 0; step < 10 && Scheduler.getDefault().isScheduledOrRunning(command); step++) {
+            SimHooks.stepTimingAsync(.02);
+            Scheduler.getDefault().run();
+        }
+        robot.robotManager.periodic();
+        robot.hopperManager.periodic();
+        assertStopped(command);
+        assertNotEquals(frc.robot.managers.HopperManagerState.EJECTING,
+                robot.hopperManager.getState(), "Center cleanup also releases a retained eject");
+        assertNativeDriveStopped();
+        } finally {
+            robot.drive.setDefaultCommand(previousDefault);
+        }
+    }
+
+    @Test
     void finalVolleyReceivesActualRemainingTimeAndStopsAtAbsoluteAutoDeadline() {
         double[] supplied = {Double.NaN, Double.NaN};
         var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,

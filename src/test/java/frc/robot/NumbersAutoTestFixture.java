@@ -7,4 +7,9 @@ public final class NumbersAutoTestFixture {
     public static Numbers create() {
         return new Numbers();
     }
+
+    /** Exercise the real mode-exit cleanup without widening the production method's visibility. */
+    public static void endTeleop(Numbers robot) {
+        robot.endTeleop();
+    }
 }

@@ -81,6 +81,8 @@ public class RobotManager {
   private static final double PRESET_FEED_DISTANCE = MANUAL_FEED_DISTANCE_METERS;
   public static final double MAX_MANUAL_FEED_SPEED_MPS = 0.2;
   public static final double MAX_MANUAL_FEED_TURN_RATE_RADPS = 0.35;
+  /** Loaded dips have a wider allowance; overspeed cannot borrow that impact tolerance. */
+  static final double RPM_TOLERANCE_FEEDING_OVERSPEED = 150.0;
   private boolean manualShuttleHeld;
   private DoubleSupplier measuredChassisSpeedMps = () -> Double.NaN;
   private double observedChassisSpeedMps = Double.NaN;
@@ -816,6 +818,9 @@ public class RobotManager {
     };
     double overspeedTolerance = activeScoring
         ? ShooterConfig.RPM_TOLERANCE_SCORING_OVERSPEED : underspeedTolerance;
+    if (state == RobotManagerState.FEED || state == RobotManagerState.FALLBACK_FEED) {
+      overspeedTolerance = RPM_TOLERANCE_FEEDING_OVERSPEED;
+    }
     if (simulation && !activeScoring) {
       underspeedTolerance = Math.max(underspeedTolerance, 180.0);
       overspeedTolerance = Math.max(overspeedTolerance, 180.0);
@@ -1352,9 +1357,14 @@ public class RobotManager {
    * distance, the unjam at its literal 3 m.
    */
   private double hoodDeg() {
-    // User-selected maximum shuttle loft, independent of scoring offsets. The actuator's measured
-    // travel/stall clamp remains authoritative; this is not a new physical calibration.
-    if (state.isFeeding() || state == RobotManagerState.WARMUP_FEED) return HoodConfig.SHUTTLE_MAX_HOOD_DEG;
+    // Match the inherited shuttle RPM/TOF solution's hood table. Manual shuttle reads the same
+    // fixed knot as its RPM, never an untrusted live pose. Scoring offsets remain scoring-only;
+    // Hood.setAngleDeg still applies the existing measured travel/stall clamp.
+    if (state.isFeeding() || state == RobotManagerState.WARMUP_FEED) {
+      double distance = state == RobotManagerState.PREPARE_FALLBACK_FEED
+          || state == RobotManagerState.FALLBACK_FEED ? PRESET_FEED_DISTANCE : feedingDistanceMeters;
+      return HoodConfig.DISTANCE_TO_FEED_DEG.get(distance);
+    }
     double tableAngle = switch (state) {
       case PREPARE_FORCE_SCORE, FORCE_SCORE ->
           HoodConfig.DISTANCE_TO_SCORE_DEG.get(ShooterConfig.FORCE_SCORING_DISTANCE_METERS);

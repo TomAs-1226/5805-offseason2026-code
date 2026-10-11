@@ -352,6 +352,7 @@ public final class AutoRoutines {
                 Commands.runOnce(() -> {
                     ctx.drive().driveFieldAbsolute(0, 0, 0);
                     ctx.robotManager().stopIntake();
+                    ctx.robotManager().stopEject();
                     ctx.robotManager().idleRequest();
                     ctx.robotManager().stowDeployRequest();
                 }),
@@ -369,6 +370,7 @@ public final class AutoRoutines {
                     if (ctx.movingAim() != null) ctx.movingAim().end();
                     ctx.drive().driveFieldAbsolute(0, 0, 0);
                     ctx.robotManager().stopIntake();
+                    ctx.robotManager().stopEject();
                     ctx.robotManager().idleRequest();
                 }).withName("Center back-and-shoot");
     }
