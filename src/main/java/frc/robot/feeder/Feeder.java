@@ -18,7 +18,7 @@ public class Feeder {
 
   // 581 FeederState voltages (frc.robot.feeder.FeederState), as 581's comp bot had them on
   // 2026-09-18. BALL_FILLING and INTAKING were 1.0 and -1.0 V when this robot was ported in July.
-  private static final double SHOOT_VOLTAGE = 10.0; // SHOOT
+  private static final double SHOOT_VOLTAGE = 10.5; // SHOOT
   private static final double BALL_FILLING_VOLTAGE = 1.5; // BALL_FILLING
   // INTAKING is NEGATIVE: the feeder runs backward while intaking to push fuel back down and stop
   // it reaching the shooter prematurely.
@@ -52,7 +52,7 @@ public class Feeder {
                 .build());
   }
 
-  /** Runs at 10 V to push fuel into the shooter (581 FeederState.SHOOT). */
+  /** Runs at 10.5 V to push fuel into the shooter (581 FeederState.SHOOT). */
   public void shoot() {
     mechanism.getMotor().setVoltage(SHOOT_VOLTAGE);
   }

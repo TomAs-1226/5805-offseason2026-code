@@ -33,8 +33,8 @@ class AutoRoutinesTest {
                 var strip = paths.get(leg);
                 var far = strip.get(strip.size() - 3);
                 var end = strip.get(strip.size() - 1);
-                assertEquals(7.00, far.x(), EPS);
-                assertEquals(7.00, end.x(), EPS);
+                assertEquals(6.98, far.x(), EPS);
+                assertEquals(6.98, end.x(), EPS);
                 assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
                 assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
             }

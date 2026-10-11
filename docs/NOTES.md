@@ -448,3 +448,12 @@ Scoring-only default RPM correction is 1555/1560; existing measured points and o
 Auto paths tuck before crossing and reserve the full second pass, with higher segment speeds and
 shallow turn-in caps. Scoring driver velocity is capped before limiting to remove hidden full-speed
 state on reversal. See FIELD_FOLLOWUP_2026-10-10.md for controls and physical acceptance checks.
+
+
+### October 11 playoff return and shot throughput
+
+An actual autonomous idle-stow request now permits one short paired release before retrying the original 7-inch stow. Both fresh sides must be within 0.10 inch; the common release target is 0.10 inch beyond the farther side, at most 0.20 inch per side. Release is 0.12 s, neutral settle 0.08 s, retry 0.35 s. A later confirmed retraction stall may try again, maximum two attempts per continuous stow. Scoring compaction never borrows this behavior. Existing bump clearance, calibration, current, travel, and freshness guards remain. Already-established 10.5-inch partial clearance cancels an outward pulse. This cannot repair severe carriage racking or a mechanical obstruction; native simulation verifies requests rather than mechanical release effectiveness.
+
+Scoring floor and feeder requests increase from 10 to 10.5 V; staging/intaking/eject remain unchanged. Below-target flywheel assist increases from 4 A/RPS capped 15 A to 5 A/RPS capped 18 A, and still disappears at/above target. Saved shot table, RPM trim, hood angles, feeding readiness gates, and native current limits remain unchanged. This improves unsaturated recovery requests; it cannot accelerate the already current-limited portion of a cold spin-up. Loaded accuracy and battery sag need physical observation.
+
+Both deep collection strips move 2 cm toward our hub (Blue X=6.98 m) to restore the reserved partner corridor in the route-outline simulation. Chooser names, bump speed, two-pass sequence, and scoring deadlines remain.

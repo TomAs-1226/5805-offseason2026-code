@@ -406,7 +406,7 @@ public final class AutoRoutines {
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
         /** Existing deep choices now hunt hub-side balls below the partner's midfield corridor. */
-        static final Sweep DEEP = new Sweep(7.00, -90, 2.00);
+        static final Sweep DEEP = new Sweep(6.98, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -558,7 +558,7 @@ public final class AutoRoutines {
      */
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
-        if (deep) return sweepPaths(right, sweep, new Sweep(7.00, -90, 1.20), true);
+        if (deep) return sweepPaths(right, sweep, new Sweep(6.98, -90, 1.20), true);
         return sweepPaths(right, sweep, new Sweep(7.52, -105, 1.20), false);
     }
 

@@ -364,8 +364,8 @@ public final class ShooterConfig {
    * assist modestly; it vanishes at target and retains every native supply/stator/peak limit.
    * This improves the approach to speed, not the already current-limited part of a cold spin-up.
    */
-  public static final double RECOVERY_ASSIST_AMPS_PER_RPS = 4.0;
-  public static final double RECOVERY_ASSIST_MAX_AMPS = 15.0;
+  public static final double RECOVERY_ASSIST_AMPS_PER_RPS = 5.0;
+  public static final double RECOVERY_ASSIST_MAX_AMPS = 18.0;
 
   public static double recoveryAssistAmps(double measuredRpm, double targetRpm) {
     if (!Double.isFinite(measuredRpm) || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return 0.0;

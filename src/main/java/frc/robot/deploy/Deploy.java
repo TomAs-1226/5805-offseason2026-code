@@ -256,6 +256,10 @@ public class Deploy {
   private double lastLengthTime = Double.NaN;
   private boolean saidUncalibrated = false;
   private final RetractionAdvisory retractionAdvisory = new RetractionAdvisory();
+  private final DeployRetractionRecovery retractionRecovery = new DeployRetractionRecovery();
+  private java.util.function.BooleanSupplier stowRecoveryAllowed = () -> false;
+  private DeployRetractionRecovery.Result recoveryOutput =
+      new DeployRetractionRecovery.Result(false, false, 0, 0, "INACTIVE");
 
   /** The encoders have been given their count for this run of the robot code ({@link #startUp()}). */
   private boolean started = false;
@@ -643,6 +647,25 @@ public class Deploy {
     actuate();
   }
 
+  /** Owning manager must positively identify ordinary stow, never scoring compaction at seven inches. */
+  public void setStowRecoveryAllowed(java.util.function.BooleanSupplier allowed) {
+    stowRecoveryAllowed = java.util.Objects.requireNonNull(allowed);
+  }
+
+  private boolean recoveryAllowed() {
+    return RobotState.isEnabled() && calibrated && mechanism.isHomed() && hand == null && !idling
+        && !holdingBelowStow() && controlMode == ControlMode.POSITION
+        && Math.abs(askedInches - STOW_LENGTH_INCHES) < 1e-6 && stowRecoveryAllowed.getAsBoolean();
+  }
+
+  // Shared production input seam: deterministic native tests provide confirmed feedback because
+  // Phoenix's differential sim instantly arrives and cannot physically model a carriage bind.
+  void updateRetractionRecovery(double now, boolean confirmedStall,
+      RetractionAdvisory.Side left, RetractionAdvisory.Side right) {
+    recoveryOutput = retractionRecovery.update(now, recoveryAllowed(), RobotState.isAutonomous(),
+        confirmedStall, limit(MAX_OPERATIONAL_LENGTH_INCHES), left, right);
+  }
+
   /** Read the encoders, watch for a stall, and re-assert the current intent (or neutral). Call every loop. */
   public void periodic() {
     mechanism.periodic();
@@ -674,6 +697,10 @@ public class Deploy {
 
     watchForStall();
     updateRetractionAdvisory();
+    var motors = mechanism.getDifferentialMechanism();
+    updateRetractionRecovery(com.ctre.phoenix6.Utils.getCurrentTimeSeconds(),
+        retractionAdvisory.result().stalled(), cachedRetractionSide(motors.getLeader()),
+        cachedRetractionSide(motors.getFollower()));
     actuate();
     publish();
   }
@@ -753,6 +780,10 @@ public class Deploy {
     CatalystLog.log("Deploy/RetractionSideMismatch", retraction.sideMismatch());
     CatalystLog.log("Deploy/RetractionSamplesFresh", retraction.samplesFresh());
     CatalystLog.log("Deploy/RetractionBlocker", retraction.blocker());
+    CatalystLog.log("Deploy/RetractionRecovery", recoveryOutput.state());
+    CatalystLog.log("Deploy/RetractionRecoveryAttempts", (double) recoveryOutput.attempts());
+    CatalystLog.log("Deploy/AskedInches", askedInches);
+    CatalystLog.log("Deploy/EffectiveGoalInches", recoveryOutput.override() ? recoveryOutput.goalInches() : goalInches);
     CatalystLog.log("Deploy/TravelMotorRotations",
         rotationsPerInch * ((calibrated ? STOP_INCHES : FAR_INCHES) - REST_INCHES));
     CatalystLog.log("Deploy/MotorRotations", motorRotations());
@@ -792,11 +823,20 @@ public class Deploy {
    * running. No-op without a zero — the mechanism holds neutral itself then.
    */
   private void actuate() {
+    if (!recoveryAllowed()) {
+      retractionRecovery.reset();
+      recoveryOutput = new DeployRetractionRecovery.Result(false, false, 0, 0, "INACTIVE");
+    }
     if (!mechanism.isHomed()) {
       return;
     }
     if (idling || holdingBelowStow()) {
       mechanism.neutral();
+      return;
+    }
+    if (recoveryOutput.override()) {
+      if (recoveryOutput.neutral()) mechanism.neutral();
+      else mechanism.setPosition(limit(recoveryOutput.goalInches()));
       return;
     }
     switch (controlMode) {

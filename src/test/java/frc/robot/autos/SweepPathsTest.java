@@ -492,9 +492,9 @@ class SweepPathsTest {
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
                     if (deep) {
-                        assertEquals(7.00, far.x(), 1e-9);
+                        assertEquals(6.98, far.x(), 1e-9);
                         assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
-                        assertEquals(7.00, mouthX, 1e-9,
+                        assertEquals(6.98, mouthX, 1e-9,
                                 "hub-side hunt preserves only partial outer-mouth contact with placed Fuel");
                     } else if (leg == 3) {
                         // The deeper second-pass candidate failed footprint and reserve checks.
@@ -863,7 +863,7 @@ class SweepPathsTest {
                     || routine == AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS;
             var steps = single ? AutoRoutines.onePassSteps(right, true) : AutoRoutines.trenchBumpSteps(right, true);
             Map<String, Object> entry = catalogEntry(routine.label, routine.startBlue,
-                    "Placed start. Both strips at own-side X7.00 hunt displaced balls; only partial placed Fuel contact. "
+                    "Placed start. Both strips at own-side X6.98 hunt displaced balls; only partial placed Fuel contact. "
                             + "The whole authored footprint is reserved below midfield minus .70m; partner dimensions/tracking remain unverified. "
                     + "Normal shot readiness and whole-body/tuck/gyro gates remain active. "
                     + "Authoring a path does not guarantee physical tracking or ball collection.");

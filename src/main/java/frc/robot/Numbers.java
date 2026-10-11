@@ -455,6 +455,9 @@ public final class Numbers {
     // it always did.
     fuelAboardBelowMeters.setDefaultDouble(FUEL_ABOARD_BELOW_METERS);
     hopperManager.setFuelAboard(this::fuelAboard);
+    // The scoring stroke also ends at seven inches; only actual idle-stow intent may release.
+    deploy.setStowRecoveryAllowed(() -> hopperManager.getState()
+        == frc.robot.managers.HopperManagerState.IDLE_STOWED && hopperManager.operatorWantsStow());
     // From the first loop, not from the Drive mode's start: an autonomous or a bring-up mode that
     // leaves the managers running would otherwise slide the intake out with no button down.
     hopperManager.setOperatorWantsStow(intakeRestsIn);

@@ -16,10 +16,10 @@ import frc.robot.Constants;
 public class Conveyor {
 
   // 581 ConveyorState voltages (frc.robot.conveyor.ConveyorState) — ported verbatim.
-  private static final double SHOOT_VOLTAGE = 10.0; // SHOOT
+  private static final double SHOOT_VOLTAGE = 10.5; // SHOOT
   // INITIAL_SHOT is the same voltage as SHOOT today but a SEPARATE state (581 commit 95b0c9aa) so
   // the first shot can be tuned independently; kept separate on purpose.
-  private static final double INITIAL_SHOT_VOLTAGE = 10.0; // INITIAL_SHOT
+  private static final double INITIAL_SHOT_VOLTAGE = 10.5; // INITIAL_SHOT
   private static final double BALL_FILLING_VOLTAGE = 1.0; // BALL_FILLING: creep fuel up into tower
   private static final double EJECT_VOLTAGE = -12.0; // EJECT
   // INTAKE churns fuel while the hopper loads. 581 source comment "// ;TBD" — value never
@@ -53,13 +53,13 @@ public class Conveyor {
                 .build());
   }
 
-  /** Runs at 10 V to move fuel up during a shot (581 ConveyorState.SHOOT). */
+  /** Runs at 10.5 V to move fuel up during a shot (581 ConveyorState.SHOOT). */
   public void shoot() {
     mechanism.getMotor().setVoltage(SHOOT_VOLTAGE);
   }
 
   /**
-   * Runs at 10 V for the first shot of a cycle — a separate, independently tunable state from
+   * Runs at 10.5 V for the first shot of a cycle — a separate, independently tunable state from
    * {@link #shoot()} (581 ConveyorState.INITIAL_SHOT).
    */
   public void initialShot() {
