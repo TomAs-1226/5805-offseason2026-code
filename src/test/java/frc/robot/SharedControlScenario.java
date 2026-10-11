@@ -104,7 +104,9 @@ final class SharedControlScenario {
     Pose2d relativeTarget = start.plus(new org.wpilib.math.geometry.Transform2d(
         1.5, 0.0, Rotation2d.ZERO));
     Command leave = robot.autonomous("Relative drive regression", true,
-        () -> robot.drive.driveToPose(() -> relativeTarget, 3.0, 0.05).withTimeout(5.0));
+        () -> frc.lib.catalyst.command.Commands.sequence(
+            robot.drive.driveToPose(() -> relativeTarget, 3.0, 0.05).withTimeout(5.0),
+            robot.drive.xBrake().withTimeout(0.5)));
     Scheduler.getDefault().schedule(leave);
     for (int i = 0; i < 350 && Scheduler.getDefault().isScheduledOrRunning(leave); i++) {
       run(robot, 1);
