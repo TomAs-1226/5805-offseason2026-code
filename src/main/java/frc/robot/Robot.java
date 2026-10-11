@@ -157,6 +157,51 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Left shallow 1-pass", group = "Numbers",
+              description = "Depot side: one shallow collect, bump return, longer volley")
+  public static class LeftShallowOnePass extends CommandOpMode {
+    public LeftShallowOnePass() {
+      super(() -> ROBOT.autonomous("Left shallow 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_SHALLOW_ONE_PASS)));
+    }
+  }
+
+  @Autonomous(name = "Left deep 1-pass", group = "Numbers",
+              description = "Depot side: one deep collect, bump return, longer volley")
+  public static class LeftDeepOnePass extends CommandOpMode {
+    public LeftDeepOnePass() {
+      super(() -> ROBOT.autonomous("Left deep 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DEEP_ONE_PASS)));
+    }
+  }
+
+  @Autonomous(name = "Right shallow 1-pass", group = "Numbers",
+              description = "Outpost side: one shallow collect, bump return, longer volley")
+  public static class RightShallowOnePass extends CommandOpMode {
+    public RightShallowOnePass() {
+      super(() -> ROBOT.autonomous("Right shallow 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_SHALLOW_ONE_PASS)));
+    }
+  }
+
+  @Autonomous(name = "Right deep 1-pass", group = "Numbers",
+              description = "Outpost side: one deep collect, bump return, longer volley")
+  public static class RightDeepOnePass extends CommandOpMode {
+    public RightDeepOnePass() {
+      super(() -> ROBOT.autonomous("Right deep 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS)));
+    }
+  }
+
+  @Autonomous(name = "Middle disruptor", group = "Numbers",
+              description = "Center start: tucked bump crossing and neutral-zone curve")
+  public static class MiddleDisruptor extends CommandOpMode {
+    public MiddleDisruptor() {
+      super(() -> ROBOT.autonomous("Middle disruptor", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.DISRUPTOR)));
+    }
+  }
+
   // ------------------------------------------------------------------ bring-up (docs/BRING_UP.md)
 
   /**

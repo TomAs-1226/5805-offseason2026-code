@@ -97,9 +97,9 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
-    void nineRoutinesAreExposed() {
-        // 581's four and Do nothing, and 5805's four sweeps: left and right, shallow and deep.
-        assertEquals(9, AutoRoutines.Routine.values().length);
+    void fourteenRoutinesAreExposed() {
+        // The original nine, four separately selectable one-pass sweeps, and Middle disruptor.
+        assertEquals(14, AutoRoutines.Routine.values().length);
     }
 
     @Test
@@ -176,6 +176,52 @@ class AutoRoutinesTest {
     // ============================================================================================
     // Routine step order (pure data)
     // ============================================================================================
+
+    @Test
+    void onePassKeepsTheCurrentFirstCollectionAndMovingReturnWithoutSecondAdmission() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                var original = AutoRoutines.trenchBumpSteps(right, deep);
+                var single = AutoRoutines.onePassSteps(right, deep);
+                assertEquals(original.size() - 1, single.size());
+                assertTrue(single.stream().noneMatch(RoutineStep.OnlyIfBefore.class::isInstance));
+                int movingReturns = 0;
+                for (int i = 0; i < single.size(); i++) {
+                    if (single.get(i) instanceof RoutineStep.AimedShotEither finish) {
+                        assertEquals(new RoutineStep.AimedShot(2.0, 3.25), finish.whenPoseIsFresh());
+                        assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
+                    } else {
+                        assertEquals(original.get(i), single.get(i), "current travel, power and requests remain identical");
+                    }
+                    if (single.get(i) instanceof RoutineStep.DrivePath path && path.shootFromPoint() >= 0) {
+                        movingReturns++;
+                        assertEquals(RobotRequest.PREPARE_SCORE, path.request());
+                    }
+                }
+                assertEquals(1, movingReturns, "the single pass still shoots during its real clear return");
+                assertEquals(new RoutineStep.Request(RobotRequest.IDLE), single.get(single.size() - 1));
+            }
+        }
+    }
+
+    @Test
+    void disruptorStartsBehindOurLineAndUsesCurrentSquareCrossingCaps() {
+        var start = AutoRoutines.Routine.DISRUPTOR.startBlue;
+        var path = AutoRoutines.disruptorPath();
+        assertEquals(3.25, start.getX(), EPS);
+        assertEquals(frc.robot.field.RebuiltField.BLUE_HUB_CENTER.getY(), start.getY(), EPS);
+        assertEquals(start.getX(), path.get(0).x(), EPS);
+        assertEquals(start.getY(), path.get(0).y(), EPS);
+        assertEquals(180, path.get(0).headingDeg(), EPS);
+        assertTrue(start.getX() + .432 < 156.61 * .0254);
+        assertTrue(AutoRoutines.containsBumpCrossing(path));
+        assertTrue(path.get(1).gateM() > 0, "square/tuck gate precedes the bump");
+        assertEquals(180, path.get(1).headingDeg(), EPS);
+        assertEquals(180, path.get(2).headingDeg(), EPS);
+        for (PathPoint point : path) {
+            assertTrue(point.maxSpeedMps() <= 3.2, "no new global or path-speed escalation");
+        }
+    }
 
     @Test
     void doNothingIsJustTheTwoHomingRequestsAndNeverDrives() {

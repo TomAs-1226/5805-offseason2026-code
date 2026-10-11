@@ -197,6 +197,94 @@ class AutoDeadlineSimTest {
         }
     }
 
+    private void assertDisruptorTuckedWithoutCollectionOrShot() {
+        assertEquals(RobotManagerState.IDLE, robot.robotManager.getState());
+        assertEquals(frc.robot.managers.HopperManagerState.IDLE_STOWED, robot.hopperManager.getState());
+        assertTrue(robot.hopperManager.operatorWantsStow());
+        assertFalse(robot.hopperManager.isIntaking());
+        assertEquals(0, aimCalls);
+        assertEquals(0, fallbackLimitCalls);
+        var intakeRequest = robot.intake.getMechanism().getMotor().getTalonFX().getAppliedControl();
+        if (intakeRequest instanceof com.ctre.phoenix6.controls.VoltageOut volts) {
+            // The real fixture may still be retracting; only the existing gentle assist is allowed.
+            assertEquals(2.75, volts.Output, 1e-9);
+        } else {
+            assertInstanceOf(com.ctre.phoenix6.controls.NeutralOut.class, intakeRequest);
+        }
+        var floorRequest = robot.conveyor.getMechanism().getMotor().getTalonFX().getAppliedControl();
+        if (floorRequest instanceof com.ctre.phoenix6.controls.VoltageOut volts) {
+            assertEquals(2.0, volts.Output, 1e-9, "floor may only assist the bounded retraction");
+        } else {
+            assertInstanceOf(com.ctre.phoenix6.controls.NeutralOut.class, floorRequest);
+        }
+        assertInstanceOf(com.ctre.phoenix6.controls.NeutralOut.class,
+                robot.feeder.getMechanism().getMotor().getTalonFX().getAppliedControl());
+    }
+
+    @Test
+    void disruptorRejectsUnfinishedTuckAndClearsPreviousIntakeEjectAndShotIntent() {
+        Command previousDefault = robot.drive.getDefaultCommand();
+        robot.drive.setDefaultCommand(robot.drive.idleCommand());
+        try {
+            robot.drive.resetPose(AutoRoutines.Routine.DISRUPTOR.startBlue);
+            robot.robotManager.startIntake();
+            robot.robotManager.requestEject();
+            robot.robotManager.prepareScoreRequest();
+            frc.lib.catalyst.logging.CatalystLog.log("Numbers/Auto/Path", "");
+            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                    null, () -> true, () -> false, context().movingAim());
+            Command command = AutoRoutines.disruptor(ctx);
+            double elapsed = run(command, 4);
+            assertTrue(elapsed >= 3 && elapsed < 3.2, "unfinished tuck aborts in its existing bound");
+            assertEquals("", org.wpilib.networktables.NetworkTableInstance.getDefault()
+                    .getEntry("/Catalyst/Numbers/Auto/Path").getString(""));
+            assertDisruptorTuckedWithoutCollectionOrShot();
+            assertStopped(command);
+            assertNativeDriveStopped();
+        } finally {
+            robot.drive.setDefaultCommand(previousDefault);
+        }
+    }
+
+    @Test
+    void disruptorRetainsStowDuringTravelStopsIfTuckIsLostAndCancelsNeutral() {
+        Command previousDefault = robot.drive.getDefaultCommand();
+        robot.drive.setDefaultCommand(robot.drive.idleCommand());
+        try {
+            robot.drive.resetPose(AutoRoutines.Routine.DISRUPTOR.startBlue);
+            boolean[] tucked = {true};
+            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                    null, () -> true, () -> tucked[0], context().movingAim());
+            Command command = AutoRoutines.disruptor(ctx);
+            run(command, .2);
+            assertEquals("Disruptor bumper curve", org.wpilib.networktables.NetworkTableInstance.getDefault()
+                    .getEntry("/Catalyst/Numbers/Auto/Path").getString(""));
+            assertTrue(Scheduler.getDefault().isScheduledOrRunning(command));
+            assertDisruptorTuckedWithoutCollectionOrShot();
+            for (int i = 0; i < 5; i++) {
+                robot.robotManager.startIntake();
+                robot.robotManager.requestEject();
+                robot.robotManager.prepareScoreRequest();
+                run(command, .02);
+                assertDisruptorTuckedWithoutCollectionOrShot();
+            }
+            tucked[0] = false;
+            run(command, .04);
+            assertTrue(Scheduler.getDefault().isScheduledOrRunning(command), "lost tuck holds travel until timeout");
+            assertNativeDriveStopped();
+            assertDisruptorTuckedWithoutCollectionOrShot();
+            Scheduler.getDefault().cancel(command);
+            Scheduler.getDefault().run();
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+            assertStopped(command);
+            assertDisruptorTuckedWithoutCollectionOrShot();
+            assertNativeDriveStopped();
+        } finally {
+            robot.drive.setDefaultCommand(previousDefault);
+        }
+    }
+
     @Test
     void initialHomeStowAndPowerRequestsReachTheFirstPathWithinTwoLoops() {
         robot.drive.resetPose(AutoRoutines.Routine.LEFT_SHALLOW.startBlue);

@@ -35,18 +35,24 @@ import org.wpilib.math.geometry.Transform2d;
 public final class NumbersAutos {
 
   /**
-   * The routines with a start pose, in the chooser's order: 5805's four sweeps. 581's four (Left and
+   * The routines with a start pose: two-pass sweeps, one-pass fallbacks and Disruptor. 581's four (Left and
    * Right normal and special) are not offered: ported as straight legs, each drives from its start in
    * the trench into the trench's inner wall. See Robot.
    */
   static final List<AutoRoutines.Routine> FROM_581 = List.of(
       AutoRoutines.Routine.LEFT_SHALLOW, AutoRoutines.Routine.LEFT_DEEP,
-      AutoRoutines.Routine.RIGHT_SHALLOW, AutoRoutines.Routine.RIGHT_DEEP);
+      AutoRoutines.Routine.RIGHT_SHALLOW, AutoRoutines.Routine.RIGHT_DEEP,
+      AutoRoutines.Routine.LEFT_SHALLOW_ONE_PASS, AutoRoutines.Routine.LEFT_DEEP_ONE_PASS,
+      AutoRoutines.Routine.RIGHT_SHALLOW_ONE_PASS, AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS,
+      AutoRoutines.Routine.DISRUPTOR);
 
-  /** The four that start at a trench's mouth and go through it. */
+  /** Placed-start routines that must replace a leftover pose before moving. */
   private static final java.util.Set<String> SWEEPS = java.util.Set.of(
       AutoRoutines.Routine.LEFT_SHALLOW.label, AutoRoutines.Routine.LEFT_DEEP.label,
-      AutoRoutines.Routine.RIGHT_SHALLOW.label, AutoRoutines.Routine.RIGHT_DEEP.label);
+      AutoRoutines.Routine.RIGHT_SHALLOW.label, AutoRoutines.Routine.RIGHT_DEEP.label,
+      AutoRoutines.Routine.LEFT_SHALLOW_ONE_PASS.label, AutoRoutines.Routine.LEFT_DEEP_ONE_PASS.label,
+      AutoRoutines.Routine.RIGHT_SHALLOW_ONE_PASS.label, AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS.label,
+      AutoRoutines.Routine.DISRUPTOR.label);
 
   private final SwerveSubsystem drive;
   private final AutoRoutines.AutoContext context;
@@ -112,8 +118,8 @@ public final class NumbersAutos {
   }
 
   /**
-   * Whether a routine must not start on a pose left over from before the robot was set down: the four
-   * that go straight into a trench. With the trench's tag in view the camera's pose is used; without
+   * Whether a placed-start routine must replace a pose left over from before the robot was set down.
+   * Trench sweeps and the center disruptor need the selected starting mark. With the trench's tag in view the camera's pose is used; without
    * it, the routine's mark, and never a stale HEALTHY.
    */
   boolean startsBlind(String opModeName) {

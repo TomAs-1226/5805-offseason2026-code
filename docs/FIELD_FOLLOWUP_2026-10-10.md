@@ -1,5 +1,49 @@
 # October 10 field follow-up
 
+## One-pass fallbacks and bumper-only middle disruptor
+
+New selectable names in BOTH Driver Station and Console:
+
+- Left shallow 1-pass
+- Left deep 1-pass
+- Right shallow 1-pass
+- Right deep 1-pass
+- Middle disruptor
+
+The four one-pass options use exactly the current first collection route and its starting mark,
+current travel speed/acceleration/current limits, deeper collection, early deployment, right-only
+roller and bounded jam recovery. They retract for the square bump return and shoot on the move
+after clearing the ramp, then use the normal aimed stationary finish for at least 2 seconds,
+up to 3.25 seconds. They never start a second collection pass. All shot readiness and the
+19.8-second global timeout/neutral cleanup remain. RPM/hood tuning is unchanged. The existing
+two-pass and Center back-and-shoot choices remain separately available.
+
+Middle disruptor has its own CENTER starting mark: robot center Blue (3.25 m, 4.0345 m,
+180 degrees), or Red (13.291 m, 4.0345 m, 0 degrees), with the rear shooter toward the hub.
+This is 0.30 m farther toward our wall than Center back-and-shoot; do not use that auto's mark.
+It first tucks the intake (maximum 3 seconds; already tucked can proceed immediately), moves
+sideways toward the upper Blue bump lane, and crosses backward with the chassis square at the
+current 3.0 m/s bump cap. After clearing the ramp it curves into the neutral-zone Fuel strip,
+sweeps across its width, and curls inward, stopping in the neutral zone. Red mirrors the route
+by a 180-degree field rotation. Open sweep segments use the current 3.2 m/s cap; tight turns
+retain the current 2.2/2.6 m/s limits and normal acceleration. The follower rounds the waypoints;
+it is not a time-based spline or a promise to hit the speed cap everywhere.
+
+Disruptor never requests collection, eject or shooting. It clears old intake/eject requests and
+reasserts stow through the wait, driving and cleanup. It cannot leave until actually tucked,
+and holds drive output at zero if tuck is lost. Existing bounded retract-assist may run while
+tucking; rollers stay neutral after stow. The route's full bumper footprint stays on our half
+of the neutral zone. Curve traversal is bounded at 12 seconds, with the usual global timeout
+and cancellation neutralization. It ends in the middle; coordinate this route with partners.
+
+Select a named auto directly in Driver Station, or select Selected on dashboard there and choose
+the name in Console. Existing physical placement and wheel/calibration checks still apply.
+Simulation checks geometry, timing, stow requests and cancellation; it does not establish actual
+balls collected/displaced or guarantee traction over the bump.
+
+Rule reference for the new disruptor's own-half route:
+https://firstfrc.blob.core.windows.net/frc2026/Manual/HTML/2026GameManual.htm (G403).
+
 ## Deeper sweep collection and automatic stall recovery
 
 The shallow sweep now reaches x 7.58 m instead of 7.52 m and collects square across the field

@@ -639,6 +639,46 @@ class SweepPathsTest {
     }
 
     @Test
+    void onePassCurrentFirstRouteRetainsDeadlineMarginWithObservedTuckWait() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                var paths = AutoRoutines.trenchBumpPaths(right, deep);
+                double total = drive("one-pass out", paths.get(0), 1).seconds()
+                        + drive("one-pass moving return", paths.get(1), -1, null, 2.76,
+                                paths.get(1).size() - 2).seconds() + 3.25;
+                assertTrue(total < 19.0, "one pass retains a full second of time margin: " + total);
+            }
+        }
+    }
+
+    @Test
+    void disruptorArcStaysTuckedClearSquareAndOnOurHalfForBothAlliances() {
+        for (boolean red : new boolean[] {false, true}) {
+            var authored = AutoRoutines.disruptorPath();
+            var points = red ? authored.stream().map(AutoRoutines::flipped).toList() : authored;
+            Run world = drive("Disruptor bumper curve", points, -1);
+            Run checked = red ? new Run(world.label(), authored, world.samples().stream()
+                    .map(s -> new Sample(s.t(), L - s.x(), W - s.y(),
+                            Math.IEEEremainder(s.headingDeg() - 180, 360), s.speed())).toList(),
+                    Integer.MAX_VALUE) : world;
+            assertArrivesAndTouchesNothing(checked, 12.0, false);
+            assertTrue(!checked.sweeps(), "intake is tucked for the whole bumper-only arc");
+            double bodyContactDistance = 0;
+            for (Sample sample : checked.samples()) {
+                double[][] body = outline(sample, false);
+                if (overlaps(body, FUEL)) bodyContactDistance += sample.speed() * DT;
+                for (Box box : SOLID) {
+                    Box opposite = new Box("opposite " + box.name(), L - box.x1() - .04,
+                            W - box.y1() - .04, L - box.x0() + .04, W - box.y0() + .04);
+                    assertTrue(!overlaps(body, opposite), "the arc clears the other alliance's structures too");
+                }
+            }
+            assertTrue(bodyContactDistance > 2.0,
+                    "a useful length of the bumper arc actually intersects loose Fuel: " + bodyContactDistance);
+        }
+    }
+
+    @Test
     void observedFirstTuckWaitStillReservesACompleteSecondPass() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {

@@ -618,6 +618,67 @@ public final class AutoRoutines {
         return List.copyOf(steps);
     }
 
+    /** Current first collection and moving return, without a second cycle or its admission wait. */
+    static List<RoutineStep> onePassSteps(boolean right, boolean deep) {
+        List<RoutineStep> steps = new ArrayList<>(trenchBumpSteps(right, deep));
+        steps.remove(steps.size() - 1); // OnlyIfBefore owns the entire second pass.
+        for (int i = 0; i < steps.size(); i++) {
+            if (steps.get(i) instanceof RoutineStep.AimedShotEither) {
+                RoutineStep.AimedShot finish = new RoutineStep.AimedShot(SHOT_MIN_S, SHOT_MAX_S);
+                steps.set(i, new RoutineStep.AimedShotEither(finish, finish));
+            }
+        }
+        return List.copyOf(steps);
+    }
+
+    private static final Pose2d DISRUPTOR_START = new Pose2d(3.25,
+            RebuiltField.BLUE_HUB_CENTER.getY(), Rotation2d.fromDegrees(180));
+
+    /** Bumper-only arc on our neutral-zone half; no collection or shooting requests. */
+    static List<PathPoint> disruptorPath() {
+        return List.of(
+                new PathPoint(DISRUPTOR_START.getX(), DISRUPTOR_START.getY(), 180, BUMP_SPEED),
+                new PathPoint(2.90, BUMP_Y, 180, BUMP_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(6.15, BUMP_Y, 180, BUMP_SPEED),
+                // Incoming and outgoing points remain forward of this gate's X entry plane.
+                new PathPoint(7.00, BUMP_Y, -90, 2.2).gated(BUMP_GATE_M),
+                new PathPoint(7.40, 6.00, -90, SHALLOW_ENTRY_SPEED),
+                new PathPoint(7.40, 5.50, -90, SHALLOW_ENTRY_SPEED),
+                new PathPoint(7.40, 3.10, -90, SWEEP_SPEED),
+                new PathPoint(6.65, 2.45, 180, SHALLOW_ENTRY_SPEED));
+    }
+
+    private static void retainDisruptorStow(RobotManager manager) {
+        manager.stopIntake();
+        manager.stopEject();
+        manager.idleRequest();
+        manager.stowDeployRequest();
+    }
+
+    /** Tuck before departure, retain that request throughout, and finish with neutral drivetrain. */
+    public static CatalystCommand disruptor(AutoContext ctx) {
+        configureField();
+        BooleanSupplier tucked = () -> ctx.intakeStowed() != null && ctx.intakeStowed().getAsBoolean();
+        CatalystCommand waitForTuck = ctx.drive().run(() -> {
+            retainDisruptorStow(ctx.robotManager());
+            ctx.drive().driveFieldAbsolute(0, 0, 0);
+        }).untilTrue(tucked).withTimeout(CENTER_STOW_TIMEOUT_S);
+        CatalystCommand curve = pathCommand(new RoutineStep.DrivePath("Disruptor bumper curve",
+                disruptorPath(), 12.0), ctx, new boolean[] {false}, true);
+        return Commands.sequence(waitForTuck, Commands.either(curve, Commands.none(), tucked))
+                .beforeStarting(() -> {
+                    retainDisruptorStow(ctx.robotManager());
+                    ctx.drive().driveFieldAbsolute(0, 0, 0);
+                    if (ctx.power() != null) ctx.power().request(PowerState.AUTO_FIRST_SEGMENT);
+                })
+                .withTimeout(AUTO_DEADLINE_S)
+                .finallyDo(() -> {
+                    if (ctx.movingAim() != null) ctx.movingAim().end();
+                    retainDisruptorStow(ctx.robotManager());
+                    ctx.drive().driveFieldAbsolute(0, 0, 0);
+                }).withName("Middle disruptor");
+    }
+
     private static List<RoutineStep> sweepCycle(
             String label, RoutineStep out, List<PathPoint> back, List<PathPoint> shooting, PowerState intakePower,
             double volleyMaxSeconds) {
@@ -957,6 +1018,11 @@ public final class AutoRoutines {
      * built before the alliance was known still drives the right way.
      */
     private static CatalystCommand pathCommand(RoutineStep.DrivePath step, AutoContext ctx, boolean[] lost) {
+        return pathCommand(step, ctx, lost, false);
+    }
+
+    private static CatalystCommand pathCommand(RoutineStep.DrivePath step, AutoContext ctx,
+            boolean[] lost, boolean retainTuck) {
         SwerveSubsystem drive = ctx.drive();
         BooleanSupplier red = ctx.red();
         PathFollower[] follower = new PathFollower[1];
@@ -967,6 +1033,13 @@ public final class AutoRoutines {
         boolean bumpPath = containsBumpCrossing(step.bluePoints());
         Unstick unstick = new Unstick();
         return drive.run(() -> {
+                    if (retainTuck) {
+                        retainDisruptorStow(ctx.robotManager());
+                        if (ctx.intakeStowed() == null || !ctx.intakeStowed().getAsBoolean()) {
+                            drive.driveFieldAbsolute(0, 0, 0);
+                            return;
+                        }
+                    }
                     // The race's waiting child can finish before its parent cancels this loop.
                     // Once the real follower reaches the endpoint, don't resume driving or let
                     // one more odometry sample turn successful completion into a false Lost.
@@ -1304,7 +1377,16 @@ public final class AutoRoutines {
         RIGHT_SHALLOW("Right shallow 2-sweep", SWEEP_RIGHT_START,
                 ctx -> trenchBump(ctx, true, false, "Right shallow 2-sweep")),
         RIGHT_DEEP("Right deep 2-sweep", SWEEP_RIGHT_START,
-                ctx -> trenchBump(ctx, true, true, "Right deep 2-sweep"));
+                ctx -> trenchBump(ctx, true, true, "Right deep 2-sweep")),
+        LEFT_SHALLOW_ONE_PASS("Left shallow 1-pass", SWEEP_LEFT_START,
+                ctx -> onePass(ctx, false, false, "Left shallow 1-pass")),
+        LEFT_DEEP_ONE_PASS("Left deep 1-pass", SWEEP_LEFT_START,
+                ctx -> onePass(ctx, false, true, "Left deep 1-pass")),
+        RIGHT_SHALLOW_ONE_PASS("Right shallow 1-pass", SWEEP_RIGHT_START,
+                ctx -> onePass(ctx, true, false, "Right shallow 1-pass")),
+        RIGHT_DEEP_ONE_PASS("Right deep 1-pass", SWEEP_RIGHT_START,
+                ctx -> onePass(ctx, true, true, "Right deep 1-pass")),
+        DISRUPTOR("Middle disruptor", DISRUPTOR_START, AutoRoutines::disruptor);
 
         /** Dashboard/DS-facing name. */
         public final String label;
@@ -1349,6 +1431,11 @@ public final class AutoRoutines {
     public static CatalystCommand trenchBump(AutoContext ctx, boolean right, boolean deep, String label) {
         configureField();
         return toCommand(trenchBumpSteps(right, deep), ctx).withName(label);
+    }
+
+    public static CatalystCommand onePass(AutoContext ctx, boolean right, boolean deep, String label) {
+        configureField();
+        return toCommand(onePassSteps(right, deep), ctx).withName(label);
     }
 
     public static CatalystCommand rightSpecial(AutoContext ctx) {
