@@ -41,6 +41,28 @@ class NumbersAimingTest {
     }
 
     @Test
+    void quarterTurnMotionLeadsInTheMeasuredFieldDirectionOnBothAlliances() {
+        double flight = ShotAim.effectiveTimeOfFlight(1.2);
+        for (boolean red : new boolean[] {false, true}) {
+            NumbersAiming a = aiming();
+            a.setTimeOfFlightTables(d -> 1.2, d -> 1.2);
+            double[] hub = red ? NumbersAiming.RED_HUB : NumbersAiming.BLUE_HUB;
+            double sign = red ? -1 : 1;
+            // At +90 degrees, robot-forward is field north and robot-left is field west.
+            // Red's +270-degree heading reverses both, independently of stick perspective.
+            a.updateMeasuredMotion(0, RobotManagerState.PREPARE_SCORE, red,
+                    hub[0] + sign * 3, hub[1], red ? 3 * Math.PI / 2 : Math.PI / 2, 0,
+                    sign * .3, sign * .5, -.5, .3);
+            HeadingTracker.Aim solved = a.shotAim().tracker().aim();
+            assertTrue(solved.converged());
+            // Add the actual inherited field motion back to the virtual goal: the ball lands
+            // at the hub, even though the driver is asking for motion in the opposite direction.
+            assertEquals(hub[0], solved.aimX() - sign * .3 * flight, 1e-12);
+            assertEquals(hub[1], solved.aimY() - sign * .5 * flight, 1e-12);
+        }
+    }
+
+    @Test
     void measuredStationaryShotsRetainTheHubRangeAndRearFacingOnBothAlliances() {
         for (boolean red : new boolean[] {false, true}) {
             NumbersAiming a = aiming();

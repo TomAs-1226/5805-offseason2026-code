@@ -335,16 +335,38 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    double maximum = i == 0 ? 0.6 : 0.9;
+                    double maximum = i == 0 ? 1.4 : 0.9;
                     assertEquals(new RoutineStep.AimedShot(0.6, maximum, i == 1),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
                     assertEquals(maximum, AutoRoutines.trenchBumpShotFinishSeconds(i, deep), EPS,
-                            "the timing model reserves first finish and the final volley minimum budget");
-                    assertTrue(finish.whenPoseIsFresh().maxSeconds() < 1.0,
-                            "the nominal finish budget stays below one second; final volley uses remaining time");
+                            "the metadata supplies the upper bound before runtime reserve clamping");
+                    assertEquals(i == 0, AutoRoutines.adaptiveFirstVolleyIndex(cycle) >= 0,
+                            "only the first two-pass finish adapts to the second admission");
                 }
             }
+        }
+    }
+
+    @Test
+    void firstVolleySpendsOnlySpareTimeAndNeverShortensItsOrdinaryMinimum() {
+        assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
+        assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(8), EPS);
+        assertEquals(.8, AutoRoutines.firstVolleyFinishSeconds(9.8), EPS);
+        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.0), EPS);
+        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
+        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
+        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
+        for (double elapsed = 0; elapsed <= 10; elapsed += .025) {
+            double finish = AutoRoutines.firstVolleyFinishSeconds(elapsed);
+            assertTrue(finish >= .6 && finish <= 1.4);
+            assertTrue(elapsed + finish <= 10.6 + EPS,
+                    "when the minimum fits, preserve .1 s for admission handoff");
+        }
+        for (boolean right : new boolean[] {false, true}) {
+            var single = AutoRoutines.onePassSteps(right, true);
+            assertEquals(-1, AutoRoutines.adaptiveFirstVolleyIndex(single),
+                    "one pass keeps its longer finish without reserving a nonexistent second cycle");
         }
     }
 

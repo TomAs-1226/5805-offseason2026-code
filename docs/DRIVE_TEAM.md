@@ -11,7 +11,10 @@ settings and manual aiming; it still checks hood/wheel readiness. Scoring transl
 
 LT + right-stick click adds 0.10 inch of temporary reach; LT + left-stick click adds 0.20 inch.
 Release the clicks and keep LT held: reach stays. Releasing LT stops rollers. Retract, defend,
-safe stow, homing, auto or restart restores default reach. Right CAN31 is the usable roller.
+safe stow, homing, auto or restart restores default reach. Both intake rollers are restored:
+left CAN50 and opposed right CAN31 on CAN S4. Collection includes bounded stall recovery;
+the 0.65-second scoring stroke stays above the 7-inch retraction floor and roller assistance
+continues while SCORE is active. A readiness pause stops the feeding assistance.
 
 Autos: Left/Right deep 1-pass, Left/Right deep 2-sweep, Left/Right trench disruptor,
 Center back-and-shoot and Do nothing. See AUTO_ROUTES.md for the matching placed starts.

@@ -576,6 +576,8 @@ public final class AutoRoutines {
      */
     private static final double BLIND_SHOT_SHORTEST_S = 0.6;
     private static final double BLIND_SHOT_LONGEST_S = 0.9;
+    private static final double FIRST_VOLLEY_MAX_S = 1.4;
+    private static final double FIRST_VOLLEY_HANDOFF_S = .1;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {
@@ -584,9 +586,15 @@ public final class AutoRoutines {
 
     static double trenchBumpShotFinishSeconds(int cycle, boolean deep) {
         // The real return owns the moving volley; this short finish preserves feed continuity.
-        // Keep the first admission budget unchanged; only the final finish gets more recovery
-        // time when the normal readiness gates interrupt feeding through a larger collection.
-        return cycle == 0 ? BLIND_SHOT_SHORTEST_S : BLIND_SHOT_LONGEST_S;
+        // First finish is an upper bound, clamped at its actual start to preserve admission.
+        return cycle == 0 ? FIRST_VOLLEY_MAX_S : BLIND_SHOT_LONGEST_S;
+    }
+
+    /** Keep the ordinary minimum, spending only spare time before second-pass admission. */
+    static double firstVolleyFinishSeconds(double elapsedSeconds) {
+        if (!Double.isFinite(elapsedSeconds) || elapsedSeconds < 0) return BLIND_SHOT_SHORTEST_S;
+        return Math.max(BLIND_SHOT_SHORTEST_S, Math.min(FIRST_VOLLEY_MAX_S,
+                SWEEP_2_LATEST_START_S - FIRST_VOLLEY_HANDOFF_S - elapsedSeconds));
     }
 
     /**
@@ -875,6 +883,9 @@ public final class AutoRoutines {
                 .beforeStarting(() -> {
                     startedAt[0] = org.wpilib.system.Timer.getTimestamp();
                     lost[0] = false;
+                    // Clear held driver intent before authored requests reissue collection/stow.
+                    ctx.robotManager().stopIntake();
+                    ctx.robotManager().stopEject();
                     // Each runOnce in a sequence costs a scheduler transition. These initial
                     // requests do not wait for motion: issue them in order before the first leg.
                     // Keep mid-cycle requests separate: warm-up must transition before travel
@@ -894,6 +905,7 @@ public final class AutoRoutines {
                     }
                     ctx.drive().driveFieldAbsolute(0, 0, 0);
                     ctx.robotManager().stopIntake();
+                    ctx.robotManager().stopEject();
                     ctx.robotManager().idleRequest();
                 });
     }
@@ -918,7 +930,10 @@ public final class AutoRoutines {
     private static List<Command> toCommands(
             List<RoutineStep> steps, AutoContext ctx, double[] startedAt, boolean[] lost) {
         List<Command> commands = new ArrayList<>();
-        for (RoutineStep step : steps) {
+        int adaptiveFirst = adaptiveFirstVolleyIndex(steps);
+        for (int index = 0; index < steps.size(); index++) {
+            RoutineStep step = steps.get(index);
+            boolean adaptFirst = index == adaptiveFirst;
             commands.add(unlessLost(
                     switch (step) {
                         case RoutineStep.DriveTo d -> driveCommand(d, ctx.drive(), ctx.red());
@@ -945,8 +960,10 @@ public final class AutoRoutines {
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
                         case RoutineStep.AimedShot a -> aimedShotCommand(a, ctx, startedAt);
                         case RoutineStep.AimedShotEither e -> Commands.either(
-                                        aimedShotCommand(e.whenPoseIsFresh(), ctx, startedAt),
-                                        aimedShotCommand(e.otherwise(), ctx, startedAt),
+                                        adaptFirst ? firstVolleyCommand(e.whenPoseIsFresh(), ctx, startedAt)
+                                                : aimedShotCommand(e.whenPoseIsFresh(), ctx, startedAt),
+                                        adaptFirst ? firstVolleyCommand(e.otherwise(), ctx, startedAt)
+                                                : aimedShotCommand(e.otherwise(), ctx, startedAt),
                                         () -> ctx.poseIsFresh() == null || ctx.poseIsFresh().getAsBoolean())
                                 .withName("Aimed shot, by the pose");
                         case RoutineStep.Power p -> Commands.runOnce(() -> {
@@ -958,6 +975,32 @@ public final class AutoRoutines {
                     }, lost));
         }
         return commands;
+    }
+
+    static int adaptiveFirstVolleyIndex(List<RoutineStep> steps) {
+        // Explicit sweep metadata plus its immediate follow-up admission excludes one-pass,
+        // legacy volleys and the nested second cycle from this first-volley policy.
+        for (int i = 0; i < steps.size(); i++) {
+            if (!(steps.get(i) instanceof RoutineStep.AimedShotEither shot)) continue;
+            var expected = new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, FIRST_VOLLEY_MAX_S);
+            if (!shot.whenPoseIsFresh().equals(expected) || !shot.otherwise().equals(expected)) continue;
+            for (int j = i + 1; j < steps.size(); j++) {
+                if (steps.get(j) instanceof RoutineStep.Request r && r.request() == RobotRequest.IDLE) continue;
+                if (steps.get(j) instanceof RoutineStep.OnlyIfBefore admission
+                        && Math.abs(admission.beforeSeconds() - SWEEP_2_LATEST_START_S) < 1e-9) return i;
+                break;
+            }
+        }
+        return -1;
+    }
+
+    private static Command firstVolleyCommand(RoutineStep.AimedShot shot, AutoContext ctx, double[] startedAt) {
+        return Commands.defer(() -> {
+            double elapsed = org.wpilib.system.Timer.getTimestamp() - startedAt[0];
+            double maximum = firstVolleyFinishSeconds(elapsed);
+            CatalystLog.log("Numbers/Auto/FirstVolleyMaxSeconds", maximum);
+            return aimedShotCommand(new RoutineStep.AimedShot(shot.minSeconds(), maximum), ctx, startedAt);
+        }, ctx.drive()).withName("First volley with second-pass reserve");
     }
 
     private static Command aimedShotCommand(RoutineStep.AimedShot a, AutoContext ctx, double[] startedAt) {

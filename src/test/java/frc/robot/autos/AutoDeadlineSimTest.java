@@ -43,6 +43,7 @@ class AutoDeadlineSimTest {
         Scheduler.getDefault().cancelAll();
         robot.robotManager.setAutoWarmup(() -> false);
         robot.robotManager.stopIntake();
+        robot.robotManager.stopEject();
         robot.robotManager.idleRequest();
         SimHooks.pauseTiming();
         aimEnded = false;
@@ -203,6 +204,91 @@ class AutoDeadlineSimTest {
         } finally {
             robot.drive.setDefaultCommand(previousDefault);
         }
+    }
+
+    @Test
+    void genericAutoClearsRetainedIntakeAndEjectThenReissuesItsAuthoredStartup() {
+        for (RobotRequest startup : List.of(RobotRequest.STOW_INTAKE, RobotRequest.START_INTAKE)) {
+            robot.robotManager.idleRequest();
+            robot.robotManager.startIntake();
+            robot.robotManager.requestEject();
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+            assertEquals(frc.robot.managers.HopperManagerState.EJECTING, robot.hopperManager.getState(),
+                    "establish an actual retained eject, not merely a mock request");
+            Command command = AutoRoutines.toCommand(List.of(new RoutineStep.Request(startup),
+                    new RoutineStep.WaitSeconds(30)), context());
+            run(command, .2);
+            if (startup == RobotRequest.STOW_INTAKE) {
+                assertEquals(frc.robot.managers.HopperManagerState.IDLE_STOWED, robot.hopperManager.getState(),
+                        "old intake/eject no longer outrank authored stow");
+            } else {
+                assertTrue(robot.hopperManager.isIntaking(), "authored START_INTAKE is reissued after cleanup");
+            }
+            // Deliberately dirty the eject while the auto coroutine is alive; its end boundary
+            // must clear this too, rather than relying solely on a teleop mode-change callback.
+            robot.robotManager.requestEject();
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+            assertEquals(frc.robot.managers.HopperManagerState.EJECTING, robot.hopperManager.getState());
+            Scheduler.getDefault().cancel(command);
+            for (int step = 0; step < 10 && Scheduler.getDefault().isScheduledOrRunning(command); step++) {
+                SimHooks.stepTimingAsync(.02);
+                Scheduler.getDefault().run();
+            }
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+            assertStopped(command);
+            assertNotEquals(frc.robot.managers.HopperManagerState.EJECTING, robot.hopperManager.getState());
+        }
+    }
+
+    private List<RoutineStep> adaptiveFirstThenSecond(double travelSeconds) {
+        var first = new RoutineStep.AimedShot(.6, 1.4);
+        return List.of(new RoutineStep.WaitSeconds(travelSeconds),
+                new RoutineStep.AimedShotEither(first, first),
+                new RoutineStep.OnlyIfBefore(10.7, List.of(new RoutineStep.AimedShot(.1, .1))));
+    }
+
+    @Test
+    void firstVolleyClampsAtActualArrivalAndStillHandsOverToTheSecond() {
+        for (boolean fresh : new boolean[] {false, true}) {
+            int[] shots = {0};
+            double[] firstMaximum = {Double.NaN};
+            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                    (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(max).beforeStarting(() -> {
+                        // The second command is constructed before the deferred first command;
+                        // count only actual scheduled execution, not callback construction.
+                        if (shots[0]++ == 0) {
+                            assertEquals(.6, min, 1e-9);
+                            firstMaximum[0] = max;
+                        }
+                    }), () -> fresh, () -> true, context().movingAim());
+            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.8), ctx);
+            double elapsed = run(command, 12);
+            assertTrue(firstMaximum[0] >= .6 && firstMaximum[0] <= .8 + 1e-9,
+                    "arrival and scheduler handoff consume reserve before the window is supplied: " + firstMaximum[0]);
+            assertEquals(2, shots[0], "late first arrival must still admit the complete next callback");
+            assertTrue(elapsed < 11.0, "no unused upper-bound wait is inserted: " + elapsed);
+            assertStopped(command);
+        }
+    }
+
+    @Test
+    void firstVolleyCanClearEarlyWithoutWaitingItsAvailableMaximum() {
+        int[] shots = {0};
+        double[] firstMaximum = {Double.NaN};
+        var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                // The ordinary shot callback reports completion once clear, after its min.
+                (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(min).beforeStarting(() -> {
+                    if (shots[0]++ == 0) firstMaximum[0] = max;
+                }), () -> true, () -> true, context().movingAim());
+        Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(0), ctx);
+        double elapsed = run(command, 3);
+        assertEquals(1.4, firstMaximum[0], 1e-9);
+        assertEquals(2, shots[0]);
+        assertTrue(elapsed >= .7 && elapsed < 1.2, "cleared first volley does not burn 1.4 s: " + elapsed);
+        assertStopped(command);
     }
 
     @Test

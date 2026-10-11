@@ -55,7 +55,7 @@ public class HopperManager {
   // Keep the existing dashboard keys: the interval now means the duration of that single sweep.
   // These are plain NT entries, not TunableNumbers (disabled on Numbers). Values are sampled at
   // the start so a live edit cannot reverse a sweep that is already pushing Fuel inward.
-  public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.8;
+  public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.65;
   private final LiveNumber compactionSweepSeconds =
       new LiveNumber("ShuffleSecondsPerStroke", DEFAULT_SCORE_SWEEP_SECONDS, 0.0, 3.0);
 

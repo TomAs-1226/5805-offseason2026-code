@@ -358,9 +358,14 @@ public final class ShooterConfig {
 
   public static final double LOW_HOPPER_FF_WINDOW_SECONDS = 0.1;
 
-  /** Bounded recovery assist, in addition to the existing native gains and feeder-current model. */
-  public static final double RECOVERY_ASSIST_AMPS_PER_RPS = 3.0;
-  public static final double RECOVERY_ASSIST_MAX_AMPS = 10.0;
+  /**
+   * Bounded shortfall assist, separate from the calibrated RPM and native gains. October 11 logs
+   * show 200--300 RPM impact deficits followed by roughly 0.4 s recovery pauses. Increase this
+   * assist modestly; it vanishes at target and retains every native supply/stator/peak limit.
+   * This improves the approach to speed, not the already current-limited part of a cold spin-up.
+   */
+  public static final double RECOVERY_ASSIST_AMPS_PER_RPS = 4.0;
+  public static final double RECOVERY_ASSIST_MAX_AMPS = 15.0;
 
   public static double recoveryAssistAmps(double measuredRpm, double targetRpm) {
     if (!Double.isFinite(measuredRpm) || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return 0.0;

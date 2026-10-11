@@ -90,15 +90,15 @@ class ShuffleTest {
 
   @Test
   void fasterNominalSweepRemainsOneInwardStrokeAndFreezesAcrossReadinessPauses() {
-    assertEquals(0.8, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 1e-9);
+    assertEquals(0.65, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 1e-9);
     var duration = NetworkTableInstance.getDefault()
         .getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke");
     duration.setDouble(HopperManager.DEFAULT_SCORE_SWEEP_SECONDS);
     deploy.measured = Deploy.MAX_LENGTH_INCHES;
     scoreAt(0.0);
     assertEquals(11.8, deploy.goal, 1e-9);
-    scoreAt(.4);
-    assertEquals(9.4, deploy.goal, 1e-9, "4.8in stroke advances at 6in/s without changing the endpoint");
+    scoreAt(.325);
+    assertEquals(9.4, deploy.goal, 1e-9, "half of the faster 4.8in stroke preserves the unchanged endpoint");
     assertTrue(intake.assisting);
     duration.setDouble(3.0); // A live edit must not alter the stroke already sampled.
     clock = 8.0;
@@ -110,8 +110,8 @@ class ShuffleTest {
     assertFalse(feeder.shooting);
     scoreAt(8.0);
     assertEquals(9.4, deploy.goal, 1e-9, "resuming neither jumps forward nor re-extends");
-    scoreAt(8.4);
-    assertEquals(7.0, deploy.goal, 1e-9, "finishes after .8s of active sweep time");
+    scoreAt(8.325);
+    assertEquals(7.0, deploy.goal, 1e-9, "finishes after .65s of active sweep time");
     scoreAt(30.0);
     assertEquals(7.0, deploy.goal, 1e-9, "one completed stroke stays at the bumper-clearance boundary");
     assertFalse(intake.assisting);

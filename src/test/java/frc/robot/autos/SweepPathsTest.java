@@ -714,11 +714,11 @@ class SweepPathsTest {
                     var authored = AutoRoutines.trenchBumpPaths(right, deep);
                     var paths = red ? authored.stream()
                             .map(points -> points.stream().map(AutoRoutines::flipped).toList()).toList() : authored;
-                    double first = drive("first out", paths.get(0), 1).seconds()
+                    double firstTravel = drive("first out", paths.get(0), 1).seconds()
                             + drive("first return delayed tuck", paths.get(1), -1, null, 2.76,
                                     paths.get(1).size() - 2).seconds()
-                            + drive("first shot marker", paths.get(2), 0).seconds()
-                            + AutoRoutines.trenchBumpShotFinishSeconds(0, deep);
+                            + drive("first shot marker", paths.get(2), 0).seconds();
+                    double first = firstTravel + AutoRoutines.firstVolleyFinishSeconds(firstTravel);
                     double second = drive("second out", paths.get(3), 2).seconds()
                             + drive("second return", paths.get(4), -1, null, 0,
                                     paths.get(4).size() - 2).seconds()
@@ -757,7 +757,8 @@ class SweepPathsTest {
                 timing.append(String.format(Locale.ROOT, "%-17s %.2f s, done at %.2f s%n", r.label, r.seconds(), clock));
                 if (i % 3 == 2) {
                     // Use the actual routine's moving-shot finish window.
-                    clock += AutoRoutines.trenchBumpShotFinishSeconds(i / 3, deep);
+                    clock += i == 2 ? AutoRoutines.firstVolleyFinishSeconds(clock)
+                            : AutoRoutines.trenchBumpShotFinishSeconds(i / 3, deep);
                 }
             }
             System.out.printf("[trench-bump %s] driving %.2f s%n%s", side, driving, timing);
@@ -771,8 +772,9 @@ class SweepPathsTest {
             // Assess the conditional routine actually scheduled, rather than claiming the deep
             // route always fits two volleys at the reduced moving-shot speed.
             double finish = AutoRoutines.trenchBumpShotFinishSeconds();
-            double firstFinish = AutoRoutines.trenchBumpShotFinishSeconds(0, deep);
-            double firstVolley = runs.subList(0, 3).stream().mapToDouble(Run::seconds).sum() + firstFinish;
+            double firstTravel = runs.subList(0, 3).stream().mapToDouble(Run::seconds).sum();
+            double firstFinish = AutoRoutines.firstVolleyFinishSeconds(firstTravel);
+            double firstVolley = firstTravel + firstFinish;
             double secondCycle = runs.subList(3, 6).stream().mapToDouble(Run::seconds).sum() + finish;
             assertTrue(secondCycle <= AutoRoutines.SWEEP_2_RESERVE_S,
                     "second-cycle admission reserves its complete drive and volley: " + secondCycle);
@@ -966,6 +968,12 @@ class SweepPathsTest {
                     phase.put("otherwiseMinSeconds", shot.otherwise().minSeconds());
                     phase.put("otherwiseMaxSeconds", shot.otherwise().maxSeconds());
                     phase.put("useRemainingAutoTime", shot.whenPoseIsFresh().useRemainingAutoTime());
+                    if (AutoRoutines.adaptiveFirstVolleyIndex(steps) >= 0
+                            && shot.whenPoseIsFresh().maxSeconds() == 1.4) {
+                        phase.put("adaptiveFinishBeforeSeconds", 10.6);
+                        phase.put("finishPolicy",
+                                "0.6 s minimum; at most 1.4 s, clamped at actual start for second-pass handoff");
+                    }
                     if (shot.whenPoseIsFresh().useRemainingAutoTime()) {
                         phase.put("finishBeforeSeconds", AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.FINAL_VOLLEY_CLEANUP_S);
                     }

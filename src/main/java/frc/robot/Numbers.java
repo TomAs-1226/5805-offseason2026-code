@@ -1297,9 +1297,12 @@ public final class Numbers {
             NumbersTunables.AIM_MAX_RATE_DEFAULT));
     shot.setExitBehindM(NumbersTunables.knob(aimExit.get(ShotAim.EXIT_BEHIND_M), 0.0, 0.5, ShotAim.EXIT_BEHIND_M));
 
-    Pose2d pose = drive.getPose();
+    // Phoenix updates asynchronously: rotate measured robot-relative motion using the heading
+    // from that same native frame, rather than combining separate pose and velocity snapshots.
+    var aimFrame = drivetrain.getState();
+    Pose2d pose = aimFrame.Pose;
     double[] asked = driverFieldVelocity();
-    ChassisVelocities measured = drive.getChassisSpeeds();
+    ChassisVelocities measured = aimFrame.Velocity;
     aiming.updateMeasuredMotion(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
         pose.getRotation().getRadians(), drive.getYawRateRadPerSec(), asked[0], asked[1],
         measured.vx, measured.vy);

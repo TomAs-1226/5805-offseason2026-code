@@ -65,7 +65,7 @@ class NumbersTuningTest {
       NumbersTuning tuning = new NumbersTuning(nt, null);
       var volts = nt.getEntry(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY);
       assertEquals(7.2, volts.getDouble(0));
-      assertEquals(.8, nt.getEntry(NumbersTunables.SWEEP_SECONDS).getDouble(0));
+      assertEquals(.65, nt.getEntry(NumbersTunables.SWEEP_SECONDS).getDouble(0));
       volts.setDouble(10);
       tuning.periodic(false, 0);
       assertEquals(9, volts.getDouble(0));
