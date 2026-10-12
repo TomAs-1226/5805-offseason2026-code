@@ -603,4 +603,94 @@ class AutoDeadlineSimTest {
         assertTrue(power.requested() != PowerState.AUTO_FIRST_SEGMENT);
         assertEquals(40.0, power.requested().driveSupplyA());
     }
+
+    @Test
+    void deepReturnStartsPrespinAndStowTogetherAndLeavesOnPartialClearanceWithoutAnotherWait() {
+        var nt = org.wpilib.networktables.NetworkTableInstance.getDefault()
+                .getTable("Catalyst/Numbers/Auto");
+        for (boolean red : new boolean[] {false, true}) {
+            var back = AutoRoutines.undercutPaths(false).get(1);
+            PathPoint entry = back.stream().filter(p -> p.gateM() > 0 && p.gateM() <= .12)
+                    .findFirst().orElseThrow();
+            PathPoint actual = red ? AutoRoutines.flipped(entry) : entry;
+            robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(actual.x(), actual.y(),
+                    org.wpilib.math.geometry.Rotation2d.fromDegrees(actual.headingDeg())));
+            boolean[] bumpClear = {false};
+            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> red,
+                    null, () -> true, () -> false, context().movingAim(), () -> bumpClear[0]);
+            String label = "Concurrent partial-clear return " + red;
+            nt.getEntry("Path").setString("");
+            Command command = AutoRoutines.toCommand(List.of(
+                    new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
+                    new RoutineStep.Request(RobotRequest.STOP_INTAKE),
+                    new RoutineStep.Request(RobotRequest.STOW_INTAKE),
+                    new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
+                    new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
+                    new RoutineStep.DrivePath(label, back, 7, back.size() - 2,
+                            RobotRequest.PREPARE_SCORE, back.size() - 2)), ctx);
+            run(command, .06);
+            assertEquals(label, nt.getEntry("Path").getString(""),
+                    "ordered return preparation must not consume separate scheduler handovers");
+            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
+            assertTrue(robot.hopperManager.operatorWantsStow());
+            assertEquals(frc.robot.managers.HopperManagerState.IDLE_STOWED, robot.hopperManager.getState());
+            assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
+            assertTrue(robot.shooter.getMechanism().getSetpoint() > 0, "real flywheel prespin while gate waits");
+            assertInstanceOf(com.ctre.phoenix6.controls.NeutralOut.class,
+                    robot.feeder.getMechanism().getMotor().getTalonFX().getAppliedControl());
+            run(command, .18);
+            assertTrue(nt.getEntry("HoldingAtGate").getBoolean(false));
+            assertFalse(nt.getEntry("IntakeBumpReady").getBoolean(true));
+            assertTrue(nt.getEntry("ProgressM").getDouble(Double.NaN)
+                    <= new PathFollower(back, PathFollower.Limits.DEFAULT).distanceAt(back.indexOf(entry)) + 1e-6,
+                    "closed clearance holds route progress at the entry; native pose settling is still allowed");
+            bumpClear[0] = true; // Both sides clear the bump, but exact full-stow remains FALSE.
+            run(command, .02);
+            assertFalse(nt.getEntry("HoldingAtGate").getBoolean(true));
+            double towardHome = (red ? 1 : -1) * nt.getEntry("RequestedVxMps").getDouble(0);
+            assertTrue(towardHome > .05, "partial clearance releases forward drive on the next path frame");
+            assertFalse(nt.getEntry("IntakeTucked").getBoolean(true), "no full-stow shortcut in the fixture");
+            assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
+            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
+            Scheduler.getDefault().cancel(command);
+            Scheduler.getDefault().run();
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+        }
+    }
+
+    @Test
+    void deepCollectionMarkerPrespinsWithoutStoppingRollersDeployingHoodOrFeeding() {
+        for (boolean red : new boolean[] {false, true}) {
+            var out = AutoRoutines.undercutPaths(false).get(0);
+            PathPoint marker = out.get(AutoRoutines.trenchBumpIntakeOutAt()[0]);
+            PathPoint actual = red ? AutoRoutines.flipped(marker) : marker;
+            robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(actual.x(), actual.y(),
+                    org.wpilib.math.geometry.Rotation2d.fromDegrees(actual.headingDeg())));
+            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> red,
+                    null, () -> true, () -> true, context().movingAim(), () -> true);
+            Command command = AutoRoutines.toCommand(List.of(
+                    new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
+                    new RoutineStep.DrivePath("Deep collection prespin", out, 7,
+                            AutoRoutines.trenchBumpIntakeOutAt()[0], RobotRequest.START_INTAKE)), ctx);
+            run(command, .24);
+            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
+            assertEquals(frc.robot.managers.HopperManagerState.INTAKING, robot.hopperManager.getState());
+            assertFalse(robot.hopperManager.operatorWantsStow());
+            assertTrue(robot.shooter.getMechanism().getSetpoint() > 0);
+            assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested(), "retain intake and drive allowances");
+            assertTrue(assertInstanceOf(com.ctre.phoenix6.controls.VoltageOut.class,
+                    robot.intake.getMechanism().getMotor().getTalonFX().getAppliedControl()).Output > 0);
+            var feederRequest = robot.feeder.getMechanism().getMotor().getTalonFX().getAppliedControl();
+            if (feederRequest instanceof com.ctre.phoenix6.controls.VoltageOut volts) {
+                assertEquals(-1.5, volts.Output, 1e-9, "prespin retains reverse intake, never forward staging");
+            } else {
+                assertInstanceOf(com.ctre.phoenix6.controls.NeutralOut.class, feederRequest);
+            }
+            Scheduler.getDefault().cancel(command);
+            Scheduler.getDefault().run();
+            robot.robotManager.periodic();
+            robot.hopperManager.periodic();
+        }
+    }
 }

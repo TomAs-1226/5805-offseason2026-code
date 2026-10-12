@@ -332,7 +332,7 @@ class PoseShotWaitTest {
       robot.holdScore(true);
       tick();
       assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
-      assertEquals(10.0, shooter.feedforward, 1e-9);
+      assertEquals(18.0, shooter.feedforward, 1e-9);
       assertFalse(feeder.shooting, "extra recovery torque never bypasses feeding readiness");
       shooter.measuredRpm = 1600;
       healthy = false; // Keep preparation while independently observing overspeed assistance.

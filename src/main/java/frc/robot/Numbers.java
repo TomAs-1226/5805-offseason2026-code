@@ -462,6 +462,7 @@ public final class Numbers {
     // leaves the managers running would otherwise slide the intake out with no button down.
     hopperManager.setOperatorWantsStow(intakeRestsIn);
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
+    hopperManager.setCollectionPrespin(() -> robotManager.getState() == RobotManagerState.WARMUP_SCORE);
     robotManager.setChassisInclination(() -> freshChassisAngle(true), () -> freshChassisAngle(false));
     robotManager.setMeasuredChassisSpeedMps(() -> {
       var speeds = drive.getChassisSpeeds();
@@ -1168,6 +1169,17 @@ public final class Numbers {
         hopperCanRange.isConnected(), fresh, distance.getValueAsDouble(), thresholdMeters);
   }
 
+  /** One cached range frame supplies both validity and occupancy for autonomous completion. */
+  private HopperFuelSensor.Occupancy hopperOccupancy() {
+    var distance = hopperCanRange.getDistance();
+    double latency = distance.getTimestamp().getLatency();
+    boolean fresh = distance.getStatus().isOK() && Double.isFinite(latency)
+        && latency >= 0.0 && latency <= 0.25;
+    double threshold = Math.clamp(fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8);
+    return HopperFuelSensor.occupancy(frc.robot.config.DSOptions.USE_CANRANGE.get(),
+        hopperCanRange.isConnected(), fresh, distance.getValueAsDouble(), threshold);
+  }
+
   private boolean fuelAboard() {
     return hopperRangeBelow(Math.clamp(
         fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8));
@@ -1191,20 +1203,33 @@ public final class Numbers {
   /**
    * An auto shot: the robot held where it is while the aim turns it onto the hub, for 581's SHOOT
    * window - {@code minSeconds}, then until the hopper has stopped shooting, {@code maxSeconds} at
-   * most. HopperManager.isShooting is true outside a shooting state, so a shot RobotManager has not
-   * yet started waits the full window.
+   * most. Early completion requires actual feeding and sustained valid empty-hopper readings;
+   * missing CANrange feedback and RPM/aim pauses keep the bounded volley available.
    */
   CatalystCommand aimedShot(double minSeconds, double maxSeconds) {
     double[] start = new double[1];
+    AutoVolleyCompletion completion = new AutoVolleyCompletion();
     return drive.run(() -> {
           if (!aiming.drive(drivetrain)) {
             drive.driveRobotCentric(0.0, 0.0, 0.0);
           }
         })
-        .beforeStarting(() -> start[0] = Timer.getTimestamp())
+        .beforeStarting(() -> {
+          start[0] = Timer.getTimestamp();
+          completion.reset();
+        })
         .untilTrue(() -> {
-          double t = Timer.getTimestamp() - start[0];
-          return t >= maxSeconds || (t >= minSeconds && !hopperManager.isShooting());
+          boolean feeding = switch (hopperManager.getState()) {
+            case SCORE, SCORE_AND_INTAKE, FEED, FEED_AND_INTAKE -> true;
+            default -> false;
+          };
+          // Desktop has no physical Fuel plant: retain its existing simulated occupancy window.
+          boolean simulated = RobotBase.isSimulation();
+          var occupancy = simulated
+              ? new HopperFuelSensor.Occupancy(true, hopperManager.isShotUnfinished())
+              : hopperOccupancy();
+          return completion.finished(Timer.getTimestamp(), start[0], minSeconds, maxSeconds,
+              feeding, occupancy.valid(), occupancy.present());
         })
         .withName("Aimed shot");
   }

@@ -2,6 +2,8 @@
 
 Prepared after the event. The robot is offline for maintenance; this update is not deployed and the latest failed run has not been retrieved. The last independently read clean robot commit is d22a76d.
 
+October 12: [parallel collection and return](AUTO_PARALLEL_RETURN_2026-10-12.md) adds earlier prespin, fewer return scheduler handovers and valid-empty volley completion.
+
 ## What changed
 
 Custom non-shooting autonomous paths now send cached Phoenix native wheel-velocity requests in the absolute Blue field frame. Before, `SwerveSubsystem.driveFieldAbsolute` sent open-loop voltage, so the nominal speed did not provide wheel-speed feedback under ramp load. Existing drive gains, supply/stator/slip limits, authored acceleration, path heading gates, and Pigeon freshness requirements remain. Shooting and zero/cleanup requests retain their existing behavior.

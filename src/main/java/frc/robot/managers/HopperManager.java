@@ -97,6 +97,13 @@ public class HopperManager {
   private double scoreSweepGoalInches;
   private double scoreSweepWaitingInches;
 
+  private BooleanSupplier collectionPrespin = () -> false;
+
+  /** Collection may run beside autonomous prespin, while its feeder must hold Fuel below the drum. */
+  public void setCollectionPrespin(BooleanSupplier prespin) {
+    collectionPrespin = java.util.Objects.requireNonNull(prespin);
+  }
+
   /**
    * Whether there is Fuel in the hopper (Numbers: the CANrange sees something nearer than the empty
    * floor). With Fuel aboard a stow the driver asks for stops at the shuffle's in-length instead of
@@ -497,6 +504,11 @@ public class HopperManager {
    * deploy is mid-travel, which 581 did not).
    */
   private boolean shouldFillBalls() {
+    if (RobotState.isAutonomous() && collectionPrespin.getAsBoolean()) {
+      // Staging into a spinning drum could launch without aim/RPM readiness. Every idle and
+      // collection caller keeps Fuel below the drum; SCORE owns forward feeding separately.
+      return false;
+    }
     if (towerSensorDebounced) {
       // The tower sensor shows we're already holding fuel at the shooter, so we can't fill more.
       return false;

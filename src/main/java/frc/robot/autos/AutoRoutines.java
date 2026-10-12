@@ -922,8 +922,8 @@ public final class AutoRoutines {
                     ctx.robotManager().stopEject();
                     // Each runOnce in a sequence costs a scheduler transition. These initial
                     // requests do not wait for motion: issue them in order before the first leg.
-                    // Keep mid-cycle requests separate: warm-up must transition before travel
-                    // power is restored, otherwise its next periodic would overwrite that power.
+                    // The exact bump-return preparation is batched separately at that leg's start;
+                    // synchronous warm-up afterTransition must precede restoring travel power.
                     for (RoutineStep step : startup) {
                         if (step instanceof RoutineStep.Request r) {
                             requestAction(r.request(), ctx.robotManager()).run();
@@ -966,6 +966,25 @@ public final class AutoRoutines {
         List<Command> commands = new ArrayList<>();
         int adaptiveFirst = adaptiveFirstVolleyIndex(steps);
         for (int index = 0; index < steps.size(); index++) {
+            if (hasReturnPreparationAt(steps, index)) {
+                int preparationAt = index;
+                RoutineStep.DrivePath back = (RoutineStep.DrivePath) steps.get(index + 4);
+                commands.add(unlessLost(pathCommand(back, ctx, lost).beforeStarting(() -> {
+                    // Preserve the authored order without four runOnce scheduler handovers.
+                    // warmupScoreRequest transitions and requests its power synchronously;
+                    // restoring AUTO here therefore leaves travel torque in place from frame one.
+                    for (int j = 0; j < 4; j++) {
+                        RoutineStep preparation = steps.get(preparationAt + j);
+                        if (preparation instanceof RoutineStep.Request r) {
+                            requestAction(r.request(), ctx.robotManager()).run();
+                        } else if (preparation instanceof RoutineStep.Power p && ctx.power() != null) {
+                            ctx.power().request(p.state());
+                        }
+                    }
+                }), lost));
+                index += 4;
+                continue;
+            }
             RoutineStep step = steps.get(index);
             boolean adaptFirst = index == adaptiveFirst;
             commands.add(unlessLost(
@@ -1009,6 +1028,30 @@ public final class AutoRoutines {
                     }, lost));
         }
         return commands;
+    }
+
+    /** Only a real moving-shot bump return has this nonblocking, ordered preparation group. */
+    static boolean hasReturnPreparationAt(List<RoutineStep> steps, int index) {
+        if (index < 0 || index + 4 >= steps.size()) return false;
+        return steps.get(index).equals(new RoutineStep.Request(RobotRequest.STOP_INTAKE))
+                && steps.get(index + 1).equals(new RoutineStep.Request(RobotRequest.STOW_INTAKE))
+                && steps.get(index + 2).equals(new RoutineStep.Request(RobotRequest.WARMUP_SCORE))
+                && steps.get(index + 3).equals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT))
+                && steps.get(index + 4) instanceof RoutineStep.DrivePath back
+                && back.request() == RobotRequest.PREPARE_SCORE && back.shootFromPoint() >= 0
+                && containsBumpCrossing(back.bluePoints());
+    }
+
+    /** Collection prespin belongs only to the registered deep outward legs and their safe markers. */
+    static boolean startsDeepCollectionWarmup(RoutineStep.DrivePath step) {
+        if (step.request() != RobotRequest.START_INTAKE) return false;
+        for (boolean right : new boolean[] {false, true}) {
+            var paths = trenchBumpPaths(right, true);
+            if (step.requestAtPoint() == INTAKE_OUT_AT_SWEEP_1 && step.bluePoints().equals(paths.get(0))) return true;
+            if (step.requestAtPoint() == INTAKE_OUT_AT_SWEEP_2_OVER_BUMP
+                    && step.bluePoints().equals(paths.get(3))) return true;
+        }
+        return false;
     }
 
     static int adaptiveFirstVolleyIndex(List<RoutineStep> steps) {
@@ -1158,6 +1201,7 @@ public final class AutoRoutines {
         boolean[] asked = new boolean[1];
         boolean bumpPath = containsBumpCrossing(step.bluePoints());
         int bumpEntry = bumpEntryGate(step.bluePoints());
+        boolean collectionPrespin = startsDeepCollectionWarmup(step);
         Unstick unstick = new Unstick();
         frc.robot.drive.AutoTravelDrive travel = new frc.robot.drive.AutoTravelDrive();
         return drive.run(() -> {
@@ -1227,6 +1271,13 @@ public final class AutoRoutines {
                             && out.progressM() >= follower[0].distanceAt(step.requestAtPoint())) {
                         asked[0] = true;
                         requestAction(step.request(), ctx.robotManager()).run();
+                        if (collectionPrespin) {
+                            // START first latches collection; WARMUP's resolved hopper idle keeps
+                            // that intent and the hood down. Restore the unchanged travel allowance
+                            // after its synchronous state power write, with no feed request or wait.
+                            ctx.robotManager().warmupScoreRequest();
+                            if (ctx.power() != null) ctx.power().request(PowerState.AUTO_FIRST_SEGMENT);
+                        }
                     }
                     double[] v = crossing.physicalCrossing() || traversal[0].controlsApproach()
                             ? new double[] {crossing.vx(), crossing.vy()}

@@ -77,6 +77,7 @@ class HopperIntakeTest {
   @BeforeEach
   void reset() throws InterruptedException {
     mode(RobotMode.TELEOPERATED, false);
+    hopper.setCollectionPrespin(() -> false);
     full = false;
     occupied = true;
     deploy.stowed = false;
@@ -314,5 +315,55 @@ class HopperIntakeTest {
     assertEquals(HopperManagerState.IDLE_DEPLOYED, hopper.getState());
     assertEquals("idle", conveyor.request);
     assertEquals("idle", feeder.request);
+  }
+
+  @Test
+  void autonomousCollectionPrespinBlocksForwardStagingButLeavesFloorAndNormalTeleopIntake() throws Exception {
+    mode(RobotMode.AUTONOMOUS, true);
+    clearOccupancyDebounce();
+    hopper.setDriverWantsIntake(true);
+    hopper.periodic();
+    Thread.sleep(550); // Establish the real collection timer that otherwise permits forward staging.
+    hopper.periodic();
+    assertEquals("stage", feeder.request, "prove the unguarded staging branch is actually reached");
+    hopper.setCollectionPrespin(() -> true);
+    hopper.periodic();
+    assertEquals(HopperManagerState.INTAKING, hopper.getState());
+    assertEquals("assist", conveyor.request);
+    assertEquals("reverse", feeder.request);
+    assertEquals("intake", intake.request);
+    hopper.setDriverWantsIntake(false);
+    full = true; // Idle's separate filling caller must also respect a still-spinning drum.
+    hopper.periodic();
+    assertEquals(HopperManagerState.IDLE_DEPLOYED, hopper.getState());
+    assertEquals("idle", feeder.request);
+    full = false;
+    hopper.setDriverWantsIntake(true);
+    hopper.periodic();
+    Thread.sleep(550);
+    mode(RobotMode.TELEOPERATED, true);
+    hopper.periodic();
+    assertEquals("stage", feeder.request, "autonomous prespin guard does not rewrite teleop collection");
+  }
+
+  @Test
+  void collectionPrespinKeepsFullAndStowedProtectionAndDoesNotBlockActualScoring() throws Exception {
+    mode(RobotMode.AUTONOMOUS, true);
+    hopper.setCollectionPrespin(() -> true);
+    hopper.setDriverWantsIntake(true);
+    full = true;
+    hopper.periodic();
+    assertEquals("idle", conveyor.request);
+    assertEquals("idle", feeder.request);
+    full = false;
+    deploy.stowed = true;
+    hopper.periodic();
+    assertEquals("idle", feeder.request);
+    deploy.stowed = false;
+    hopper.setDriverWantsIntake(false);
+    hopper.scoreRequest(false);
+    hopper.periodic();
+    assertEquals(HopperManagerState.SCORE, hopper.getState());
+    assertEquals("shoot", feeder.request, "readiness-approved SCORE owns feeding despite the prespin supplier");
   }
 }

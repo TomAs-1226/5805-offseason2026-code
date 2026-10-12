@@ -509,6 +509,58 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
+    void collectionPrespinUsesOnlyExistingDeepSafeOutwardMarkers() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                var paths = AutoRoutines.trenchBumpPaths(right, deep);
+                for (int leg : new int[] {0, 3}) {
+                    int marker = leg == 0 ? 1 : 2;
+                    var collect = new RoutineStep.DrivePath("unchanged outward leg", paths.get(leg), 7,
+                            marker, RobotRequest.START_INTAKE);
+                    assertEquals(deep, AutoRoutines.startsDeepCollectionWarmup(collect));
+                    assertFalse(AutoRoutines.startsDeepCollectionWarmup(new RoutineStep.DrivePath(
+                            "earlier unsafe marker", paths.get(leg), 7, marker - 1, RobotRequest.START_INTAKE)));
+                    assertFalse(AutoRoutines.startsDeepCollectionWarmup(new RoutineStep.DrivePath(
+                            "different request", paths.get(leg), 7, marker, RobotRequest.PREPARE_SCORE)));
+                }
+                for (int leg : new int[] {1, 4}) {
+                    assertFalse(AutoRoutines.startsDeepCollectionWarmup(new RoutineStep.DrivePath(
+                            "return", paths.get(leg), 7, 2, RobotRequest.START_INTAKE)));
+                }
+            }
+        }
+    }
+
+    @Test
+    void bothPassesBatchOnlyOrderedRetractionPrespinAndTravelBeforeTheRealReturn() {
+        for (boolean right : new boolean[] {false, true}) {
+            var first = AutoRoutines.trenchBumpSteps(right, true);
+            var second = ((RoutineStep.OnlyIfBefore) first.get(first.size() - 1)).steps();
+            for (var cycle : List.of(first, second, AutoRoutines.onePassSteps(right, true))) {
+                int groups = 0;
+                for (int i = 0; i < cycle.size(); i++) {
+                    if (!AutoRoutines.hasReturnPreparationAt(cycle, i)) continue;
+                    groups++;
+                    var altered = new java.util.ArrayList<>(cycle);
+                    altered.set(i, new RoutineStep.Request(RobotRequest.START_INTAKE));
+                    assertFalse(AutoRoutines.hasReturnPreparationAt(altered, i));
+                    altered.set(i, cycle.get(i));
+                    altered.set(i + 3, new RoutineStep.Power(PowerState.SCORING));
+                    assertFalse(AutoRoutines.hasReturnPreparationAt(altered, i),
+                            "the restored travel allowance must follow synchronous warmup");
+                }
+                assertEquals(1, groups, "one exact return group per actual collection pass");
+                assertFalse(AutoRoutines.hasReturnPreparationAt(cycle, -1));
+                assertFalse(AutoRoutines.hasReturnPreparationAt(cycle, cycle.size() - 1));
+            }
+        }
+        for (var other : List.of(AutoRoutines.leftNormalSteps(), AutoRoutines.rightNormalSteps(),
+                AutoRoutines.leftSpecialSteps(), AutoRoutines.rightSpecialSteps())) {
+            for (int i = 0; i < other.size(); i++) assertFalse(AutoRoutines.hasReturnPreparationAt(other, i));
+        }
+    }
+
+    @Test
     void bothSweepCyclesRestoreTravelPowerAfterWarmupBeforeRequestingTheShot() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
