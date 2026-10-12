@@ -74,7 +74,7 @@ class BumpTraversalTest {
         BumpTraversal guard = new BumpTraversal(points);
         guard.update(output(-3, 180, false, 1), crossing.centerX(), crossing.laneY(), 180, 9, true, 0);
         var crest = guard.update(output(-3, 180, false, 1), crossing.centerX(), crossing.laneY(), 180, 0, true, .1);
-        assertEquals(-3, crest.vx());
+        assertEquals(-AutoRoutines.BUMP_SPEED, crest.vx());
         assertFalse(crest.completionAllowed());
         assertFalse(crest.shotAllowed());
         var noFix = new BumpTraversal(points).update(output(0, 150, true, 100), 2.1, 5.464,
@@ -159,4 +159,40 @@ class BumpTraversalTest {
             assertTrue(3.5 + Math.abs(turn) * radius <= nativeSpeed + 1e-9);
         }
     }
+
+    @Test void safeLaneDriftGetsSmallCorrectionWithoutIncreasingTotalSpeedOrOpeningFeed() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean red : new boolean[] {false, true}) {
+                var blue = AutoRoutines.trenchBumpPaths(right, true).get(1);
+                var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
+                var c = BumpTraversal.find(points);
+                var guard = new BumpTraversal(points);
+                guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
+                    c.centerX(), c.laneY(), c.headingDeg(), 6, true, 0);
+                for (int i = 1; i <= 4; i++) {
+                    double offset = i == 1 ? .08 : i == 2 ? -.08 : i == 3 ? .02 : 0;
+                    var result = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
+                        c.centerX(), c.laneY() + offset, c.headingDeg(), 6, true, i * .02);
+                    assertEquals(-2 * offset, result.vy(), 1e-9);
+                    assertEquals(c.direction(), Math.signum(result.vx()));
+                    assertTrue(Math.hypot(result.vx(), result.vy()) <= BumpTraversal.LOADED_SPEED_MPS + 1e-9);
+                    assertFalse(result.shotAllowed());
+                    assertFalse(result.completionAllowed());
+                    assertEquals("CROSSING RAMP", guard.status());
+                }
+                var outside = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
+                    c.centerX(), c.laneY() + .11, c.headingDeg(), 6, true, .10);
+                assertEquals(0, outside.vx());
+                assertEquals(0, outside.vy());
+                assertEquals("OUTSIDE SAFE LANE", guard.status());
+                var restarting = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
+                    c.centerX(), c.laneY() + .08, c.headingDeg(), 6, true, .12);
+                assertTrue(Math.hypot(restarting.vx(), restarting.vy()) <= .02 * 3.5 + 1e-9,
+                    "lateral correction cannot exceed the fresh acceleration budget after a stop");
+                assertTrue(restarting.vy() < 0);
+                assertFalse(restarting.shotAllowed());
+            }
+        }
+    }
+
 }

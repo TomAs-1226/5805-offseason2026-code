@@ -492,9 +492,9 @@ class SweepPathsTest {
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
                     if (deep) {
-                        assertEquals(6.98, far.x(), 1e-9);
+                        assertEquals(6.94, far.x(), 1e-9);
                         assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
-                        assertEquals(6.98, mouthX, 1e-9,
+                        assertEquals(6.94, mouthX, 1e-9,
                                 "hub-side hunt preserves only partial outer-mouth contact with placed Fuel");
                     } else if (leg == 3) {
                         // The deeper second-pass candidate failed footprint and reserve checks.
@@ -577,8 +577,11 @@ class SweepPathsTest {
         assertEquals(2.2, shallow.get(3).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.6, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(0).get(2).maxSpeedMps(), 1e-9);
-        assertEquals(2.6, deep.get(0).get(3).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, deep.get(0).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.6, deep.get(0).get(4).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, deep.get(3).get(4).maxSpeedMps(), 1e-9,
+                "both hub-side corners brake before the outward component can overshoot the corridor");
+        assertEquals(2.6, deep.get(3).get(5).maxSpeedMps(), 1e-9);
         assertEquals(.50, Math.hypot(deep.get(0).get(4).x() - deep.get(0).get(3).x(),
                 deep.get(0).get(4).y() - deep.get(0).get(3).y()), 1e-9);
         for (List<List<PathPoint>> paths : List.of(shallow, deep)) {
@@ -863,7 +866,7 @@ class SweepPathsTest {
                     || routine == AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS;
             var steps = single ? AutoRoutines.onePassSteps(right, true) : AutoRoutines.trenchBumpSteps(right, true);
             Map<String, Object> entry = catalogEntry(routine.label, routine.startBlue,
-                    "Placed start. Both strips at own-side X6.98 hunt displaced balls; only partial placed Fuel contact. "
+                    "Placed start. Both strips at own-side X6.94 hunt displaced balls; only partial placed Fuel contact. "
                             + "The whole authored footprint is reserved below midfield minus .70m; partner dimensions/tracking remain unverified. "
                     + "Normal shot readiness and whole-body/tuck/gyro gates remain active. "
                     + "Authoring a path does not guarantee physical tracking or ball collection.");

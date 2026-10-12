@@ -24,6 +24,21 @@ final class BumpTraversal {
     private double latchedAt;
     private double commandedSpeed;
     private double lastUpdate = Double.NaN;
+    private String status = "NOT STARTED";
+
+    String status() { return status; }
+
+    private static final double LATERAL_KP = 2.0;
+    private static final double LATERAL_MAX_MPS = .20;
+
+    // Recenter only inside the same existing safe lane. Total request stays within its speed cap.
+    private Result crossingMotion(double forwardSpeed, double y) {
+        double lateralBudget = Math.min(LATERAL_MAX_MPS, forwardSpeed);
+        double vy = Math.clamp(LATERAL_KP * (crossing.laneY() - y), -lateralBudget, lateralBudget);
+        double vx = Math.sqrt(Math.max(0, forwardSpeed * forwardSpeed - vy * vy));
+        if (forwardSpeed == 0) vy = 0;
+        return new Result(crossing.direction() * vx, vy, crossing.headingDeg(), false, false, true);
+    }
 
     BumpTraversal(List<PathPoint> points) {
         crossing = find(points);
@@ -64,7 +79,7 @@ final class BumpTraversal {
             double inclinationDeg, boolean tucked, double now) {
         double dt = Double.isFinite(lastUpdate) ? Math.clamp(now - lastUpdate, 0, .1) : 0;
         lastUpdate = now;
-        if (crossing == null) return unchanged(out, true);
+        if (crossing == null) { status = "NOT A BUMP PATH"; return unchanged(out, true); }
         boolean fresh = Double.isFinite(inclinationDeg);
         boolean tilted = fresh && inclinationDeg >= 3;
         boolean lane = Double.isFinite(x) && Double.isFinite(y)
@@ -80,13 +95,16 @@ final class BumpTraversal {
             commandedSpeed = Math.hypot(out.vx(), out.vy());
         }
         if (!latched) {
+            status = !fresh ? "IMU NOT FRESH" : out.holdingAtGate() ? "ENTRY GATE CLOSED"
+                : !tucked ? "WAITING FOR INTAKE CLEARANCE" : !square ? "ALIGNING"
+                : !lane ? "APPROACHING LANE" : "APPROACHING RAMP";
             // A missed latch is never permission to complete a bump path on an active incline.
             return new Result(out.vx(), out.vy(), tilted && lane ? crossing.headingDeg() : out.headingDeg(),
                     fresh && !tilted, fresh && !tilted, false);
         }
         if (!fresh) {
             levelSince = Double.NaN;
-            return stopped(); // Unknown IMU cannot authorize forward-clearance recovery.
+            return stopped("IMU NOT FRESH"); // Unknown IMU cannot authorize forward-clearance recovery.
         }
         boolean bodyClear = crossing.direction() * (x - crossing.centerX())
                 >= RAMP_HALF_M + BODY_HALF_M + .05
@@ -96,7 +114,7 @@ final class BumpTraversal {
         if (!tilted && bodyClear && lane && tucked && square) {
             if (!Double.isFinite(levelSince)) levelSince = now;
             if (now - levelSince < LEVEL_SETTLE_SECONDS) {
-                if (expired || out.holdingAtGate()) return stopped();
+                if (expired || out.holdingAtGate()) return stopped(expired ? "CROSSING TIMEOUT" : "ENTRY GATE CLOSED");
                 // Confirm level without inserting a stop in an otherwise flowing crossing.
                 // Follow only the forward authored request; never resurrect expired recovery
                 // or keep pushing when the follower already requests a stationary endpoint.
@@ -104,11 +122,12 @@ final class BumpTraversal {
                         Math.max(0, crossing.direction() * out.vx()));
                 commandedSpeed = Math.min(speed,
                         commandedSpeed + PathFollower.Limits.DEFAULT.accelMps2() * dt);
-                return new Result(crossing.direction() * commandedSpeed, 0, crossing.headingDeg(),
-                        false, false, true);
+                status = "VERIFYING CLEARANCE";
+                return crossingMotion(commandedSpeed, y);
             }
             latched = false;
             recoveryStarted = Double.NaN;
+            status = "CLEAR";
             return unchanged(out, true);
         }
         levelSince = Double.NaN;
@@ -118,15 +137,19 @@ final class BumpTraversal {
                 && !Double.isFinite(recoveryStarted)) recoveryStarted = now;
         expired = now - latchedAt >= 2.0
                 || Double.isFinite(recoveryStarted) && now - recoveryStarted >= CLEARANCE_SECONDS;
-        if (expired || !lane || !square || !tucked || out.holdingAtGate()) return stopped();
+        if (expired || !lane || !square || !tucked || out.holdingAtGate()) {
+            return stopped(expired ? "CROSSING TIMEOUT" : !lane ? "OUTSIDE SAFE LANE"
+                : !square ? "NOT SQUARE" : !tucked ? "INTAKE CLEARANCE LOST" : "ENTRY GATE CLOSED");
+        }
         // A level crest still needs forward transit until the planned whole body is off the ramp.
         double speed = tilted ? LOADED_SPEED_MPS : AutoRoutines.BUMP_SPEED;
         commandedSpeed = Math.min(speed, commandedSpeed + PathFollower.Limits.DEFAULT.accelMps2() * dt);
-        return new Result(crossing.direction() * commandedSpeed, 0, crossing.headingDeg(),
-                false, false, true);
+        status = tilted ? "CROSSING RAMP" : "CLEARING RAMP";
+        return crossingMotion(commandedSpeed, y);
     }
 
-    private Result stopped() {
+    private Result stopped(String reason) {
+        status = reason;
         commandedSpeed = 0;
         return new Result(0, 0, crossing.headingDeg(), false, false, true);
     }

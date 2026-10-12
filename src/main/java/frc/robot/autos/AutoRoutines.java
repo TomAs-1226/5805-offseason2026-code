@@ -406,7 +406,7 @@ public final class AutoRoutines {
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
         /** Existing deep choices now hunt hub-side balls below the partner's midfield corridor. */
-        static final Sweep DEEP = new Sweep(6.98, -90, 2.00);
+        static final Sweep DEEP = new Sweep(6.94, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -432,7 +432,9 @@ public final class AutoRoutines {
                     new PathPoint(Math.min(farX - 0.55, 7.30), startY + 0.40, intakeDeg,
                             farX <= SHALLOW.farX ? 2.2 : SHALLOW_ENTRY_SPEED)
                             .gated(BUMP_GATE_M),
-                    new PathPoint(farX, startY, intakeDeg, SHALLOW_ENTRY_SPEED));
+                    // The hub-side strip has little spare X footprint at this 90-degree turn.
+                    // Shed outward velocity before the far corner instead of moving the corridor.
+                    new PathPoint(farX, startY, intakeDeg, farX < 7.0 ? 2.2 : SHALLOW_ENTRY_SPEED));
             // The deep turn also reverses the translation direction sharply. Higher approach
             // speed overshoots its heading gate and loses time reacquiring the entry plane.
             // Accelerate only after half a metre of the actual inward collection strip.
@@ -535,7 +537,10 @@ public final class AutoRoutines {
                 // above the far point reversed across its entry plane and rearmed it forever.
                 new PathPoint(undercut ? 6.55 : 6.85, undercut ? BUMP_Y : 5.70,
                         sweep.intakeDeg(), 2.2).gated(BUMP_GATE_M),
-                new PathPoint(sweep.farX(), SWEEP_2_START_Y, sweep.intakeDeg(), SHALLOW_ENTRY_SPEED),
+                // As on the first hub-side sweep, brake outward translation before turning
+                // down the strip. Keep the intake depth rather than borrowing partner clearance.
+                new PathPoint(sweep.farX(), SWEEP_2_START_Y, sweep.intakeDeg(),
+                        undercut ? 2.2 : SHALLOW_ENTRY_SPEED),
                 sweep.settledIntoSweep(SWEEP_2_START_Y),
                 sweep.end(SWEEP_2_START_Y));
     }
@@ -558,7 +563,7 @@ public final class AutoRoutines {
      */
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
-        if (deep) return sweepPaths(right, sweep, new Sweep(6.98, -90, 1.20), true);
+        if (deep) return sweepPaths(right, sweep, new Sweep(6.94, -90, 1.20), true);
         return sweepPaths(right, sweep, new Sweep(7.52, -105, 1.20), false);
     }
 
@@ -581,8 +586,12 @@ public final class AutoRoutines {
     private static List<PathPoint> sweepReturn(Sweep sweep, double startY, boolean undercut) {
         var back = trenchBumpLeftReturn(sweep, startY);
         if (!undercut) return back;
-        // Retreat below the partner corridor before rotating even the extended intake footprint.
-        return joined(List.of(back.get(0), new PathPoint(6.65, back.get(0).y(), -90, BUMP_SPEED)),
+        // Keep the mouth square until the whole deployed rotational envelope is below the partner
+        // corridor. Then spread the 90-degree yaw across two approach segments, rather than ask for
+        // all of it in the short final diagonal and spend the gate waiting for heading to settle.
+        return joined(List.of(back.get(0),
+                new PathPoint(6.75, back.get(0).y(), -90, BUMP_SPEED),
+                new PathPoint(6.65, back.get(0).y(), -135, BUMP_SPEED)),
                 back.subList(1, back.size()));
     }
 
@@ -1150,6 +1159,7 @@ public final class AutoRoutines {
         boolean bumpPath = containsBumpCrossing(step.bluePoints());
         int bumpEntry = bumpEntryGate(step.bluePoints());
         Unstick unstick = new Unstick();
+        frc.robot.drive.AutoTravelDrive travel = new frc.robot.drive.AutoTravelDrive();
         return drive.run(() -> {
                     if (retainTuck) {
                         retainDisruptorStow(ctx.robotManager());
@@ -1239,6 +1249,7 @@ public final class AutoRoutines {
                     CatalystLog.log("Numbers/Auto/ProgressM", out.progressM());
                     CatalystLog.log("Numbers/Auto/PathHeadingDeg", crossing.headingDeg());
                     CatalystLog.log("Numbers/Auto/PhysicalBumpCrossing", crossing.physicalCrossing());
+                    CatalystLog.log("Numbers/Auto/BumpStatus", traversal[0].status());
                     CatalystLog.log("Numbers/Auto/RequestedVxMps", v[0]);
                     CatalystLog.log("Numbers/Auto/RequestedVyMps", v[1]);
                     CatalystLog.log("Numbers/Auto/PathTurnRadps", turn);
@@ -1253,7 +1264,8 @@ public final class AutoRoutines {
                             // heading and then hand yaw back to a different led target next loop.
                             // Normal feeding guards remain closed; translation retains its shot cap.
                         }
-                        drive.driveFieldAbsolute(v[0], v[1], turn);
+                        if (shooting) drive.driveFieldAbsolute(v[0], v[1], turn);
+                        else travel.apply(drive.getDrivetrain(), v[0], v[1], turn);
                     }
                 })
                 .beforeStarting(() -> {

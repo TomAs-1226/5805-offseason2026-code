@@ -457,3 +457,8 @@ An actual autonomous idle-stow request now permits one short paired release befo
 Scoring floor and feeder requests increase from 10 to 10.5 V; staging/intaking/eject remain unchanged. Below-target flywheel assist increases from 4 A/RPS capped 15 A to 5 A/RPS capped 18 A, and still disappears at/above target. Saved shot table, RPM trim, hood angles, feeding readiness gates, and native current limits remain unchanged. This improves unsaturated recovery requests; it cannot accelerate the already current-limited portion of a cold spin-up. Loaded accuracy and battery sag need physical observation.
 
 Both deep collection strips move 2 cm toward our hub (Blue X=6.98 m) to restore the reserved partner corridor in the route-outline simulation. Chooser names, bump speed, two-pass sequence, and scoring deadlines remain.
+
+
+### Post-event auto bump return
+
+See AUTO_BUMP_RECOVERY_2026-10-11.md. Custom non-shooting auto travel now uses native wheel velocity rather than the library's open-loop field request, with unchanged gains/current limits. Earlier footprint-safe return yaw and bounded in-lane lateral recentering reduce avoidable alignment/route loss. Exact bump blockers are logged. Deep strips are X6.94 with restrained incoming corners; 3.0/3.5 m/s bump caps, 9.3-second reserve, 19.8-second deadline and shot tuning remain. The 3.2 m/s/1.85 m endpoint candidate was rejected by cycle timing checks. The robot is offline for maintenance; hardware validation and deployment remain outstanding.
