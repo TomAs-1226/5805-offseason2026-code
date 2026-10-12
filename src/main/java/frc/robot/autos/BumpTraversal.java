@@ -6,6 +6,8 @@ import java.util.List;
 /** Bounded physical-incline check for an authored, square, tucked bump crossing. */
 final class BumpTraversal {
     static final double LOADED_SPEED_MPS = 3.5;
+    static final double RUNUP_ACCEL_MPS2 = 5.0;
+    static final double RUNUP_SECONDS = .60;
     private static final double BODY_HALF_M = .432;
     private static final double RAMP_HALF_M = 44.4 * .0254 / 2;
     private static final double LANE_TOLERANCE_M = .10;
@@ -13,7 +15,7 @@ final class BumpTraversal {
     private static final double LEVEL_SETTLE_SECONDS = .10;
 
     record Crossing(double centerX, double laneY, double headingDeg, double direction,
-            double exitProgressM, double corridorMinX, double corridorMaxX) {}
+            double exitProgressM, double corridorMinX, double corridorMaxX, double entryProgressM, double entryX) {}
     record Result(double vx, double vy, double headingDeg, boolean completionAllowed,
             boolean shotAllowed, boolean physicalCrossing) {}
 
@@ -25,6 +27,12 @@ final class BumpTraversal {
     private double commandedSpeed;
     private double lastUpdate = Double.NaN;
     private String status = "NOT STARTED";
+    private double runupStarted = Double.NaN;
+    private boolean runupSpent;
+    private boolean approachOverride;
+
+    /** Includes bounded flat-ground handoff; suppress generic backing-off during the run-up. */
+    boolean controlsApproach() { return approachOverride; }
 
     String status() { return status; }
 
@@ -68,7 +76,8 @@ final class BumpTraversal {
                         maxX = Math.max(maxX, p.x());
                     }
                     return new Crossing(center, a.y(), a.headingDeg(), Math.signum(b.x() - a.x()),
-                            distance, minX - .10, maxX + .10);
+                            distance, minX - .10, maxX + .10,
+                            distance - Math.hypot(b.x() - a.x(), b.y() - a.y()), a.x());
                 }
             }
         }
@@ -77,7 +86,11 @@ final class BumpTraversal {
 
     Result update(PathFollower.Output out, double x, double y, double headingDeg,
             double inclinationDeg, boolean tucked, double now) {
-        double dt = Double.isFinite(lastUpdate) ? Math.clamp(now - lastUpdate, 0, .1) : 0;
+        boolean clock = Double.isFinite(now) && (!Double.isFinite(lastUpdate)
+                || now >= lastUpdate && now - lastUpdate <= .10);
+        double dt = clock && Double.isFinite(lastUpdate) ? now - lastUpdate : 0;
+        boolean previousApproach = approachOverride;
+        approachOverride = false;
         lastUpdate = now;
         if (crossing == null) { status = "NOT A BUMP PATH"; return unchanged(out, true); }
         boolean fresh = Double.isFinite(inclinationDeg);
@@ -92,9 +105,15 @@ final class BumpTraversal {
             latched = true;
             latchedAt = now;
             recoveryStarted = Double.NaN;
-            commandedSpeed = Math.hypot(out.vx(), out.vy());
+            // Carry the last valid run-up request onto the incline instead of dropping to the
+            // follower's slower acceleration clock exactly as the wheels hit the ramp.
+            commandedSpeed = Math.min(LOADED_SPEED_MPS, Math.max(Math.hypot(out.vx(), out.vy()),
+                    previousApproach && clock ? commandedSpeed : 0));
+            runupSpent = true;
         }
         if (!latched) {
+            Result approach = approach(out, x, y, fresh, tilted, lane, tucked, square, clock, previousApproach, dt, now);
+            if (approach != null) return approach;
             status = !fresh ? "IMU NOT FRESH" : out.holdingAtGate() ? "ENTRY GATE CLOSED"
                 : !tucked ? "WAITING FOR INTAKE CLEARANCE" : !square ? "ALIGNING"
                 : !lane ? "APPROACHING LANE" : "APPROACHING RAMP";
@@ -146,6 +165,72 @@ final class BumpTraversal {
         commandedSpeed = Math.min(speed, commandedSpeed + PathFollower.Limits.DEFAULT.accelMps2() * dt);
         status = tilted ? "CROSSING RAMP" : "CLEARING RAMP";
         return crossingMotion(commandedSpeed, y);
+    }
+
+    private Result approach(PathFollower.Output out, double x, double y, boolean fresh,
+            boolean tilted, boolean lane, boolean tucked, boolean square, boolean clock, boolean previous,
+            double dt, double now) {
+        double forward = crossing.direction() * out.vx();
+        boolean fullyClear = crossing.direction() * (x - crossing.centerX())
+                >= RAMP_HALF_M + BODY_HALF_M + .05 && out.progressM() >= crossing.exitProgressM();
+        if (fresh && !tilted && fullyClear) {
+            // Subsequent heading gates and collection markers belong to the follower. Keeping
+            // the old crossing heading here could pin the next 90-degree turn indefinitely.
+            runupSpent = true;
+            return null;
+        }
+        boolean valid = clock && fresh && !tilted && lane && tucked && square && !out.holdingAtGate()
+                && Double.isFinite(forward) && forward > 0;
+        boolean beyondEntry = out.progressM() >= crossing.entryProgressM()
+                && crossing.direction() * (x - crossing.entryX()) >= 0;
+        boolean beforeRampCenter = crossing.direction() * (x - crossing.centerX()) < -RAMP_HALF_M;
+        boolean eligible = valid && beyondEntry && beforeRampCenter;
+        if (!Double.isFinite(runupStarted) && eligible) {
+            runupStarted = now;
+            commandedSpeed = Math.min(LOADED_SPEED_MPS, Math.hypot(out.vx(), out.vy()));
+        }
+        if (!Double.isFinite(runupStarted)) return null;
+        if (clock && fresh && !tilted && lane && tucked && square && !out.holdingAtGate() && forward <= 0) {
+            // The author owns stop/reverse requests. Never keep a completed path alive or
+            // resurrect forward velocity for the sake of a run-up handoff.
+            runupSpent = true;
+            commandedSpeed = 0;
+            return null;
+        }
+        if (!valid) {
+            if (!runupSpent || previous) {
+                runupSpent = true;
+                commandedSpeed = 0;
+                approachOverride = true;
+                status = "RUN UP CANCELED";
+                return new Result(0, 0, out.headingDeg(), false, false, false);
+            }
+            return null;
+        }
+        if (!runupSpent && eligible && now - runupStarted < RUNUP_SECONDS) {
+            commandedSpeed = Math.min(LOADED_SPEED_MPS, commandedSpeed + RUNUP_ACCEL_MPS2 * dt);
+            approachOverride = true;
+            status = "RUN UP";
+            return approachMotion(y);
+        }
+        runupSpent = true;
+        double ordinaryTarget = Math.min(LOADED_SPEED_MPS, forward);
+        if (previous && Math.abs(commandedSpeed - ordinaryTarget) > 1e-9) {
+            commandedSpeed += Math.clamp(ordinaryTarget - commandedSpeed,
+                    -PathFollower.Limits.DEFAULT.decelMps2() * dt,
+                    PathFollower.Limits.DEFAULT.accelMps2() * dt);
+            if (Math.abs(commandedSpeed - ordinaryTarget) <= 1e-9) return null;
+            approachOverride = true;
+            status = "RUN UP HANDOFF";
+            return approachMotion(y);
+        }
+        return null;
+    }
+
+    private Result approachMotion(double y) {
+        Result motion = crossingMotion(commandedSpeed, y);
+        // Flat approach is distinct from a physically latched incline, and never opens feeding.
+        return new Result(motion.vx(), motion.vy(), motion.headingDeg(), false, false, false);
     }
 
     private Result stopped(String reason) {

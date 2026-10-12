@@ -1228,7 +1228,7 @@ public final class AutoRoutines {
                         asked[0] = true;
                         requestAction(step.request(), ctx.robotManager()).run();
                     }
-                    double[] v = crossing.physicalCrossing()
+                    double[] v = crossing.physicalCrossing() || traversal[0].controlsApproach()
                             ? new double[] {crossing.vx(), crossing.vy()}
                             : unstick.adjust(crossing.vx(), crossing.vy(), pose.getX(), pose.getY(), now,
                                 out.holdingAtGate(), follower[0].inGateCrossing(pose.getX(), pose.getY()));
@@ -1250,6 +1250,7 @@ public final class AutoRoutines {
                     CatalystLog.log("Numbers/Auto/PathHeadingDeg", crossing.headingDeg());
                     CatalystLog.log("Numbers/Auto/PhysicalBumpCrossing", crossing.physicalCrossing());
                     CatalystLog.log("Numbers/Auto/BumpStatus", traversal[0].status());
+                    CatalystLog.log("Numbers/Auto/BumpRunUp", traversal[0].controlsApproach());
                     CatalystLog.log("Numbers/Auto/RequestedVxMps", v[0]);
                     CatalystLog.log("Numbers/Auto/RequestedVyMps", v[1]);
                     CatalystLog.log("Numbers/Auto/PathTurnRadps", turn);

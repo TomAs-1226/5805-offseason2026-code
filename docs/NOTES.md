@@ -462,3 +462,8 @@ Both deep collection strips move 2 cm toward our hub (Blue X=6.98 m) to restore 
 ### Post-event auto bump return
 
 See AUTO_BUMP_RECOVERY_2026-10-11.md. Custom non-shooting auto travel now uses native wheel velocity rather than the library's open-loop field request, with unchanged gains/current limits. Earlier footprint-safe return yaw and bounded in-lane lateral recentering reduce avoidable alignment/route loss. Exact bump blockers are logged. Deep strips are X6.94 with restrained incoming corners; 3.0/3.5 m/s bump caps, 9.3-second reserve, 19.8-second deadline and shot tuning remain. The 3.2 m/s/1.85 m endpoint candidate was rejected by cycle timing checks. The robot is offline for maintenance; hardware validation and deployment remain outstanding.
+
+
+### Faster bump entry
+
+Added one bounded post-gate run-up (5.0 m/s² command acceleration, existing 3.5 m/s cap, 0.60 s budget) with fresh level IMU, safe lane, square heading and partial intake clearance. No current-limit, shot, endpoint or reserve changes. The burst carries into a legitimate incline and relinquishes the subsequent turn after body clearance. Initial native simulations exposed a second-collection heading handoff deadlock; it was fixed with whole-body clearance and target-matched ownership release, retaining original two-pass and scoring assertions. Software/native verification is recorded separately; robot remains offline and undeployed.

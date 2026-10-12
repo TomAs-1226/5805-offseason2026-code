@@ -14,6 +14,14 @@ Both deep collection strips are at canonical Blue X=6.94 m. Their first and seco
 
 The preceding c72b88f update is included: a bounded paired carriage release-and-retry during actual stow, scoring floor/feeder requests of 10.5 V, and below-target shooter recovery assist of 5 A/RPS capped at 18 A. Shot tables, saved RPM/hood tuning, speed-readiness gates, and native current limits are unchanged. Cold flywheel acceleration that is already current-limited cannot improve merely by adding assist.
 
+## Faster entry run-up
+
+After the actual square entry gate and the straight segment's entry position/progress, the ramp controller now permits one 0.60 s run-up. Command acceleration rises from 3.5 to 5.0 m/s², capped at the existing 3.5 m/s limit. It needs fresh level IMU data, valid partial carriage clearance, the existing safe lane, square heading and a positive authored forward request. It cannot start before the gate, on an unexpected incline outside the mapped ramp, or while the author asks to stop/reverse.
+
+The last valid approach request carries onto a detected physical incline so the speed target does not drop exactly at wheel contact. Timeout or cancellation spends the one-shot budget. Flat-ground handoff returns at ordinary acceleration/deceleration; after whole-body clearance, the next turn and collection marker belong to the follower. `BumpRunUp` reports active approach control; `PhysicalBumpCrossing` continues to distinguish a physically latched incline. Feeding stays blocked during the approach.
+
+Neither the authored 3.0 m/s traversal cap, 2.10 m return endpoint, current limits, two-pass reserve nor shot tuning changes. Actual acceleration, traction and loaded entry speed need measurement after maintenance.
+
 ## First robot session after maintenance
 
 1. With the robot powered off, confirm the carriage can retract freely and both intake roller pulleys/transmission are sound.
