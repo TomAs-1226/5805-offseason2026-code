@@ -472,3 +472,14 @@ Added one bounded post-gate run-up (5.0 m/s² command acceleration, existing 3.5
 ### Two-pass scoring agitation - October 12
 
 See TWO_PASS_AGITATION_2026-10-12.md. The previous one-stroke scoring profile is superseded by halfway-in, a feedback-confirmed quarter-inch reset, and a 1.5x faster inward finish to the same safe endpoint. Existing saved reference time and shot calibration remain. Readiness pauses freeze phase/timers, and actual release/disable/overrides reset. Missing movement or untrusted paired feedback prevents an outward retry. Robot remains offline; target/native verification is separate from physical ball-flow proof.
+
+
+### Intake-facing response and Catalyst ARES proposal - October 12
+
+Thomas reports LB intake-facing turns too slowly; both possible added cameras are LL4s. The candidate
+changes only FACE tracking/default cap and its explicit-request timing, retaining driver/aim priority,
+normal passive-assist ramps, the intake pivot and existing physical/shot protections. Native response
+traces and regression evidence are saved with the build record; actual loaded turning needs robot checks.
+See ARES_PLAN_2026-10-12.md for Autonomous Routing and Environmental Sensing: source-verified
+multicamera plumbing, staged perception/navigation, readiness gaps and measurable feasibility checks.
+The runtime camera roster stays rear-only, and no ARES motion/perception mode is activated.

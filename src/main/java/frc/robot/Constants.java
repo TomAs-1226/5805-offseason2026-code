@@ -500,11 +500,16 @@ public final class Constants {
     public static final double TRIGGER_PRESSED = 0.3;
     /**
      * Intake and face: the heading gain and the fastest it may swing the robot, rad/s. Faster than the
-     * hold (it follows a stick, it does not only correct), slower than a spin: half a turn takes about
-     * a second. Live under Driver/FaceTravelKp and Driver/FaceTravelMaxRateRadps.
+     * hold (it follows a stick, it does not only correct). October 12: stronger tracking and a
+     * bounded faster turn request; actual motion remains limited by the native modules and traction.
+     * Live under Driver/FaceTravelKp and Driver/FaceTravelMaxRateRadps.
      */
-    public static final double FACE_TRAVEL_KP = 5.0;
-    public static final double FACE_TRAVEL_MAX_RATE_RADPS = 4.0;
+    public static final double FACE_TRAVEL_KP = 7.5;
+    public static final double FACE_TRAVEL_MAX_RATE_RADPS = 5.0;
+    /** Explicit LB facing ramps in faster; passive hold/bump keep their original shared-control ramp. */
+    public static final double FACE_TRAVEL_RAMP_SECONDS = 0.12;
+    /** Rate damping for fast FACE braking; zero/invalid feedback never becomes a damping command. */
+    public static final double FACE_TRAVEL_YAW_DAMPING = 0.20;
     /**
      * How far the left stick must be pushed, as a share of the speed cap, before its direction is
      * taken as where to face. Nearer the centre the direction is the deadband's edge and noise.

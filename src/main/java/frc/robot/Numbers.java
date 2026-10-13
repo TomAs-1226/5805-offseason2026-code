@@ -203,6 +203,7 @@ public final class Numbers {
    * rules into the one velocity teleop sends (updateSharedControl, teleopDrive).
    */
   private final SharedControl shared = new SharedControl(new SharedControl.Config());
+  private final double defaultHeadingRampSeconds = shared.config().rampSeconds;
   /** The acceleration limit on the blended velocity. */
   private final VelocityLimiter limiter = new VelocityLimiter();
   private final frc.robot.drive.ReversalAnchor reversalAnchor = new frc.robot.drive.ReversalAnchor();
@@ -914,6 +915,7 @@ public final class Numbers {
 
   /** The shared control forgets what it held: when teleop's command starts, and when the heading is reset. */
   void resetSharedControl() {
+    shared.config().rampSeconds = defaultHeadingRampSeconds;
     shared.reset();
     reversalAnchor.reset();
     var speeds = drive.getChassisSpeeds();
@@ -1031,6 +1033,7 @@ public final class Numbers {
       headings.add(SharedControl.HeadingProposal.to("BUMP", FieldAssist.bumpHeading(heading), aimKpValue(),
           aimMaxRateValue(), "squaring to the bump"));
     }
+    double faceYawRate = faceTravelHeld ? freshFaceYawRate() : Double.NaN;
     if (faceTravelHeld) {
       // Intake and face, held: the intake end (the robot's front) turns to wherever the left stick
       // points, the way a character in a third-person game faces the way it runs. It is the driver's
@@ -1041,12 +1044,11 @@ public final class Numbers {
         faceTravelTarget = Math.atan2(asked[1], asked[0]);
       }
       if (Double.isFinite(faceTravelTarget)) {
-        headings.add(SharedControl.HeadingProposal.to("FACE", faceTravelTarget,
+        headings.add(frc.robot.drive.IntakeFacing.proposal(faceTravelTarget, heading,
             NumbersTunables.knob(faceTravelKp.get(Constants.Driving.FACE_TRAVEL_KP), 0.0, 15.0,
                 Constants.Driving.FACE_TRAVEL_KP),
             NumbersTunables.knob(faceTravelMaxRate.get(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS), 0.5, 10.0,
-                Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS),
-            "facing the way it drives"));
+                Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS), faceYawRate, mode == FieldAssist.Mode.BUMP));
       }
     }
     if (level.smooths() && Math.hypot(asked[0], asked[1]) > 0.0) {
@@ -1062,6 +1064,9 @@ public final class Numbers {
           "centring on the trench"));
     }
 
+    shared.config().rampSeconds = frc.robot.drive.IntakeFacing.rampSeconds(
+        faceTravelHeld, faceTravelTarget, turn != 0.0, aimActive,
+        mode == FieldAssist.Mode.BUMP, defaultHeadingRampSeconds);
     SharedControl.Decision d = shared.decide(now,
         new SharedControl.Driver(asked[0], asked[1], omega, turn != 0.0), heading,
         Math.toRadians(pigeon.getYawRate()), headings, translation);
@@ -1148,7 +1153,27 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", launchLimit);
     CatalystLog.log("Numbers/Shared/AskedSpeedMps", Math.hypot(asked[0], asked[1]));
     CatalystLog.log("Numbers/Shared/FaceTravel", faceTravelHeld);
+    CatalystLog.log("Numbers/Shared/FaceTargetDeg", faceTravelHeld ? Math.toDegrees(faceTravelTarget) : Double.NaN);
+    CatalystLog.log("Numbers/Shared/HeadingRampSeconds", shared.config().rampSeconds);
+    CatalystLog.log("Numbers/Shared/FaceRequestedRateRadps", d.headingOwner().equals("FACE") ? d.omega() : 0.0);
+    CatalystLog.log("Numbers/Shared/FaceRateFeedbackTrusted", Double.isFinite(faceYawRate));
     CatalystLog.log("Numbers/Shared/PivotForwardM", pivot);
+  }
+
+  /** No blocking CAN read: damping uses fresh cached gyro rate, or native simulated motion. */
+  private double freshFaceYawRate() {
+    if (RobotBase.isSimulation()) {
+      var nativeState = drivetrain.getState();
+      double age = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp;
+      double rate = nativeState.Velocity.omega;
+      return Double.isFinite(age) && age >= 0 && age <= .10 && Double.isFinite(rate) ? rate : Double.NaN;
+    }
+    var signal = drivetrain.getPigeon2().getAngularVelocityZWorld();
+    double age = signal.getTimestamp().getLatency();
+    double rate = signal.getValueAsDouble();
+    return signal.getStatus().isOK() && signal.getTimestamp().isValid()
+        && Double.isFinite(age) && age >= 0 && age <= .10 && Double.isFinite(rate)
+        ? Math.toRadians(rate) : Double.NaN;
   }
 
   private double aimKpValue() {
