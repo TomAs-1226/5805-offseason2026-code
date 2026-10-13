@@ -51,10 +51,9 @@ public class HopperManager {
   private final TunableNumber compactionDelaySeconds =
       new TunableNumber("HopperManager/CompactionDelay", 0.25);
 
-  // One continuous inward sweep per shot, then hold; no outward strokes.
-  // Keep the existing dashboard keys: the interval now means the duration of that single sweep.
-  // These are plain NT entries, not TunableNumbers (disabled on Numbers). Values are sampled at
-  // the start so a live edit cannot reverse a sweep that is already pushing Fuel inward.
+  // Two inward passes with a small confirmed reset, then hold. The saved duration remains the
+  // full-stroke reference at first-pass speed; the second pass runs at 1.5 times that target pace.
+  // These plain NT values are captured once so a live edit cannot reshape an active shot.
   public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.65;
   private final LiveNumber compactionSweepSeconds =
       new LiveNumber("ShuffleSecondsPerStroke", DEFAULT_SCORE_SWEEP_SECONDS, 0.0, 3.0);
@@ -96,6 +95,7 @@ public class HopperManager {
   private double scoreSweepLastRanAt = Double.NaN;
   private double scoreSweepGoalInches;
   private double scoreSweepWaitingInches;
+  private ScoreAgitation scoreAgitation;
 
   private BooleanSupplier collectionPrespin = () -> false;
 
@@ -393,7 +393,7 @@ public class HopperManager {
         if (newState == HopperManagerState.SCORE) scoreSweepFeedingStarted = true;
         if (!scoreSweepStarted) {
           // Wait where the intake actually is. Extending to INTAKE or snapping to the old 9.3-inch
-          // wait pose would add another stroke before the single slow inward sweep.
+          // wait pose would add another stroke before the two-pass sequence.
           scoreSweepWaitingInches = deploy.getLengthInches();
           deployPose = DeployPose.SCORE_COMPACTION_WAITING;
           holdScoreSweepWaitingPosition();
@@ -655,6 +655,7 @@ public class HopperManager {
   public void resetScoreCompaction() {
     boolean wasStarted = scoreSweepStarted;
     scoreSweepStarted = false;
+    scoreAgitation = null;
     scoreSweepFeedingStarted = false;
     prepareCompactionAllowed = false;
     scoreSweepLastRanAt = Double.NaN;
@@ -809,29 +810,31 @@ public class HopperManager {
     deployPose = DeployPose.SCORE_COMPACTION;
     deploy.setLengthInches(scoreSweepLengthInches(timestamp.getAsDouble(), measured));
     if (scoreSweepGoalInches > scoreSweepEndInches) intake.retractAssist();
-    // Keep feeding Fuel inward after the one stroke finishes; readiness pauses still idle
+    // Keep feeding Fuel inward after both strokes finish; readiness pauses still idle
     // these rollers in PREPARE_SCORE, and the rack remains at its existing safe endpoint.
     else if (state == HopperManagerState.SCORE) intake.shoot();
     else intake.idle();
   }
 
-  /** One bounded inward target ramp, held at its endpoint until the actual shot ends. */
+  /** Active-time profile: halfway in, confirmed small reopen, faster second pass, then hold. */
   private double scoreSweepLengthInches(double now, double measuredInches) {
+    double delta = 0;
     if (!scoreSweepStarted) {
-      // A smaller length means inward in the calibrated Deploy API. Avoid an outward reset when
-      // already inside the requested endpoint, while always respecting the bumper-clearance floor.
       scoreSweepEndInches = Math.min(stowTargetInches(true, false),
           Math.clamp(measuredInches, Deploy.STOW_LENGTH_INCHES, Deploy.DEPLOYED_LENGTH_INCHES));
       scoreSweepStartInches = Math.clamp(measuredInches, scoreSweepEndInches, Deploy.DEPLOYED_LENGTH_INCHES);
       scoreSweepDuration = compactionSweepSeconds.get();
       scoreSweepElapsed = 0.0;
+      scoreAgitation = new ScoreAgitation(scoreSweepStartInches, scoreSweepEndInches, scoreSweepDuration);
       scoreSweepStarted = true;
-    } else if (Double.isFinite(scoreSweepLastRanAt)) {
-      scoreSweepElapsed += Math.max(0.0, now - scoreSweepLastRanAt);
+    } else if (Double.isFinite(now) && Double.isFinite(scoreSweepLastRanAt)) {
+      delta = Math.max(0.0, now - scoreSweepLastRanAt);
+      scoreSweepElapsed += delta;
     }
-    scoreSweepLastRanAt = now;
-    double progress = scoreSweepDuration > 0.0 ? Math.clamp(scoreSweepElapsed / scoreSweepDuration, 0.0, 1.0) : 1.0;
-    scoreSweepGoalInches = scoreSweepStartInches + (scoreSweepEndInches - scoreSweepStartInches) * progress;
+    scoreSweepLastRanAt = Double.isFinite(now) ? now : Double.NaN;
+    var feedback = deploy.getPositionFeedback();
+    scoreSweepGoalInches = scoreAgitation.update(delta,
+        feedback.leaderInches(), feedback.followerInches(), feedback.trusted());
     return scoreSweepGoalInches;
   }
 
@@ -874,8 +877,11 @@ public class HopperManager {
     CatalystLog.log("HopperManager/SweepElapsedSeconds", scoreSweepElapsed);
     CatalystLog.log("HopperManager/SweepDurationSeconds", scoreSweepDuration);
     CatalystLog.log("HopperManager/SweepGoalInches", scoreSweepGoalInches);
-    CatalystLog.log("HopperManager/SweepTargetSpeedInchesPerSecond", scoreSweepStarted && scoreSweepDuration > 0
-        ? (scoreSweepStartInches - scoreSweepEndInches) / scoreSweepDuration : 0.0);
+    CatalystLog.log("HopperManager/SweepTargetSpeedInchesPerSecond",
+        scoreAgitation == null || !Double.isFinite(scoreSweepLastRanAt) ? 0.0 : scoreAgitation.targetSpeedInchesPerSecond());
+    CatalystLog.log("HopperManager/AgitationPhase", scoreAgitation == null ? "INACTIVE" : scoreAgitation.phase().name());
+    CatalystLog.log("HopperManager/AgitationReopenConfirmed", scoreAgitation != null && scoreAgitation.reopened());
+    CatalystLog.log("HopperManager/AgitationSkippedReason", scoreAgitation == null ? "" : scoreAgitation.skippedReason());
     CatalystLog.log("HopperManager/DeployPose", deployPose.name());
     CatalystLog.log("Numbers/Intake/ReachLevel", intakeReach.level());
     CatalystLog.log("Numbers/Intake/ReachExtraInches", intakeReach.extraInches());

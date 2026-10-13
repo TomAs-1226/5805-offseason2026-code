@@ -1,5 +1,14 @@
 # Deltas, defects, and deliberate divergences
 
+## October 12 two-pass scoring agitation
+
+The older one-stroke agitation descriptions below are superseded by
+[the two-pass profile](TWO_PASS_AGITATION_2026-10-12.md): halfway inward, one confirmed
+0.25-inch outward reset, then a 1.5x faster finish to the same saved safe endpoint.
+The existing persistent duration key now sets first-pass reference pace (source default 0.65 s);
+saved values remain. Readiness pauses hold progress. No library, shot-calibration or motor-limit change.
+Robot remains offline and this prepared change requires deployment and actual loaded-motion checks.
+
 ## October 10 Q7 follow-up
 
 - Q7 saved locally; tracked shuttle blocked by lost pose, auto by persistent chassis inclination.

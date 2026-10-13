@@ -54,9 +54,13 @@ final class RetractionAdvisory {
   Result result() { return result; }
 
   static boolean bumpReady(double now, boolean calibrated, boolean homed, Side left, Side right) {
-    return calibrated && homed && Double.isFinite(now) && usable(now, left) && usable(now, right)
-        && Math.abs(left.capturedAt() - right.capturedAt()) <= MAX_SAMPLE_SKEW_SECONDS
+    return calibrated && homed && pairedFresh(now, left, right)
         && plausibleForBump(left.inches()) && plausibleForBump(right.inches());
+  }
+
+  static boolean pairedFresh(double now, Side left, Side right) {
+    return Double.isFinite(now) && usable(now, left) && usable(now, right)
+        && Math.abs(left.capturedAt() - right.capturedAt()) <= MAX_SAMPLE_SKEW_SECONDS;
   }
 
   private static boolean plausibleForBump(double inches) {

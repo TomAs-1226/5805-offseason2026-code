@@ -660,13 +660,34 @@ class AutoDeadlineSimTest {
     }
 
     @Test
-    void deepCollectionMarkerPrespinsWithoutStoppingRollersDeployingHoodOrFeeding() {
+    void deepCollectionMarkerPrespinsWithoutStoppingRollersDeployingHoodOrFeeding() throws Exception {
         for (boolean red : new boolean[] {false, true}) {
             var out = AutoRoutines.undercutPaths(false).get(0);
-            PathPoint marker = out.get(AutoRoutines.trenchBumpIntakeOutAt()[0]);
+            int markerIndex = AutoRoutines.trenchBumpIntakeOutAt()[0];
+            PathPoint marker = out.get(markerIndex);
             PathPoint actual = red ? AutoRoutines.flipped(marker) : marker;
-            robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(actual.x(), actual.y(),
-                    org.wpilib.math.geometry.Rotation2d.fromDegrees(actual.headingDeg())));
+            PathPoint next = red ? AutoRoutines.flipped(out.get(markerIndex + 1)) : out.get(markerIndex + 1);
+            // Native pose publishes asynchronously. Start 5 cm beyond the real safe marker,
+            // not on its strict progress boundary, and fence the reset before running commands.
+            robot.drive.driveFieldAbsolute(0, 0, 0);
+            assertNativeDriveStopped();
+            double dx = next.x() - actual.x(), dy = next.y() - actual.y();
+            double length = Math.hypot(dx, dy);
+            assertTrue(length > .05);
+            var resetPose = new org.wpilib.math.geometry.Pose2d(actual.x() + .05 * dx / length,
+                    actual.y() + .05 * dy / length,
+                    org.wpilib.math.geometry.Rotation2d.fromDegrees(actual.headingDeg()));
+            robot.drive.resetPose(resetPose);
+            for (int attempt = 0; attempt < 20; attempt++) {
+                var observed = robot.drive.getPose();
+                if (observed.getTranslation().getDistance(resetPose.getTranslation()) <= .01
+                        && Math.abs(observed.getRotation().minus(resetPose.getRotation()).getDegrees()) <= 1) break;
+                SimHooks.stepTimingAsync(.005);
+                Thread.sleep(5);
+            }
+            assertTrue(robot.drive.getPose().getTranslation().getDistance(resetPose.getTranslation()) <= .01,
+                    "native pose must reflect the reset before testing the real collection marker");
+            assertEquals(0, robot.drive.getPose().getRotation().minus(resetPose.getRotation()).getDegrees(), 1);
             var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> red,
                     null, () -> true, () -> true, context().movingAim(), () -> true);
             Command command = AutoRoutines.toCommand(List.of(
@@ -674,7 +695,12 @@ class AutoDeadlineSimTest {
                     new RoutineStep.DrivePath("Deep collection prespin", out, 7,
                             AutoRoutines.trenchBumpIntakeOutAt()[0], RobotRequest.START_INTAKE)), ctx);
             run(command, .24);
-            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
+            var autoNt = org.wpilib.networktables.NetworkTableInstance.getDefault().getTable("Catalyst/Numbers/Auto");
+            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState(),
+                    () -> "red=" + red + " pose=" + robot.drive.getPose()
+                            + " progress=" + autoNt.getEntry("ProgressM").getDouble(-1)
+                            + " bump=" + autoNt.getEntry("BumpStatus").getString("")
+                            + " lost=" + autoNt.getEntry("Lost").getString(""));
             assertEquals(frc.robot.managers.HopperManagerState.INTAKING, robot.hopperManager.getState());
             assertFalse(robot.hopperManager.operatorWantsStow());
             assertTrue(robot.shooter.getMechanism().getSetpoint() > 0);

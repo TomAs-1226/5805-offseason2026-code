@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.networktables.NetworkTableInstance;
 
-/** Actual hopper requests on a deterministic clock: one slow sweep, including gate pauses. */
+/** Actual hopper requests on a deterministic clock: a bounded two-pass profile, including gate pauses and unavailable-feedback fallback. */
 class ShuffleTest {
   private static double clock;
   private static RecordingDeploy deploy;
@@ -33,6 +33,11 @@ class ShuffleTest {
   private static class RecordingDeploy extends Deploy {
     double measured = 9.3;
     double goal;
+    boolean feedbackTrusted;
+    double leaderFeedback, followerFeedback;
+    @Override public PositionFeedback getPositionFeedback() {
+      return new PositionFeedback(leaderFeedback, followerFeedback, feedbackTrusted);
+    }
     @Override public double getLengthInches() { return measured; }
     @Override public boolean isFullyStowed() { return measured <= Deploy.STOW_LENGTH_INCHES; }
     @Override public void setLengthInches(double inches) { goal = inches; }
@@ -77,6 +82,8 @@ class ShuffleTest {
     hopper.setDriverWantsEject(false);
     hopper.idleRequest();
     deploy.measured = 9.3;
+    deploy.feedbackTrusted = false;
+    deploy.leaderFeedback = deploy.followerFeedback = 9.3;
     deploy.goal = Double.NaN;
     NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleInInches").setDouble(7.0);
     NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(3.0);
@@ -89,7 +96,7 @@ class ShuffleTest {
   }
 
   @Test
-  void fasterNominalSweepRemainsOneInwardStrokeAndFreezesAcrossReadinessPauses() {
+  void untrustedFeedbackSkipsReopenAndFasterNominalSweepFreezesAcrossReadinessPauses() {
     assertEquals(0.65, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 1e-9);
     var duration = NetworkTableInstance.getDefault()
         .getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke");
@@ -115,7 +122,7 @@ class ShuffleTest {
     scoreAt(30.0);
     assertEquals(7.0, deploy.goal, 1e-9, "one completed stroke stays at the bumper-clearance boundary");
     assertFalse(intake.assisting);
-    assertTrue(intake.shooting, "normal SCORE keeps pushing Fuel inward after the single stroke");
+    assertTrue(intake.shooting, "normal SCORE keeps pushing Fuel inward after the sequence");
     clock = 31.0;
     hopper.prepareScoreRequest(true);
     hopper.periodic();
@@ -207,7 +214,7 @@ class ShuffleTest {
   }
 
   @Test
-  void oneSlowInwardSweepThenHoldsForTheWholeShot() {
+  void untrustedPositionsKeepTheFallbackInwardOnlyAndThenHoldForTheWholeShot() {
     scoreAt(0.0);
     assertEquals(9.3, deploy.goal, 1e-9, "start at the measured length with no extra wait");
     scoreAt(1.5);
@@ -216,7 +223,7 @@ class ShuffleTest {
     double previous = deploy.goal;
     for (int i = 0; i <= 800; i++) {
       scoreAt(1.5 + i * 0.02);
-      assertTrue(deploy.goal <= previous + 1e-9, "a held shot never commands an outward stroke");
+      assertTrue(deploy.goal <= previous + 1e-9, "without trusted paired feedback the release is skipped");
       assertTrue(deploy.goal >= 7.0, "retain the Fuel-safe endpoint, not the 5-inch stow");
       previous = deploy.goal;
     }
@@ -387,5 +394,61 @@ class ShuffleTest {
     scoreAt(0.0);
     scoreAt(3.5);
     assertEquals(7.0, deploy.goal, 1e-9);
+  }
+
+  private void pairedPosition(double inches) {
+    deploy.measured = inches;
+    deploy.leaderFeedback = deploy.followerFeedback = inches;
+    deploy.feedbackTrusted = true;
+  }
+
+  @Test
+  void confirmedTwoPassShotReopensOnlyQuarterInchAndKeepsTheFloorFeeding() {
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(.65);
+    pairedPosition(11.8);
+    scoreAt(0);
+    pairedPosition(9.4);
+    scoreAt(.325);
+    assertEquals(9.4, deploy.goal, 1e-9);
+    assertTrue(intake.assisting);
+    scoreAt(.385);
+    assertEquals(9.525, deploy.goal, 1e-9);
+    assertTrue(feeder.shooting, "the carriage reset never pauses a ready shot");
+    assertTrue(intake.assisting, "rollers retain inward assist during the outward carriage reset");
+    scoreAt(.445);
+    assertEquals(9.65, deploy.goal, 1e-9);
+    pairedPosition(9.65);
+    scoreAt(.465);
+    scoreAt(.565);
+    assertEquals(9.65 - (4.8 / .65) * 1.5 * .1, deploy.goal, 1e-9);
+    scoreAt(.8);
+    assertEquals(7, deploy.goal, 1e-9);
+    assertTrue(intake.shooting, "normal endpoint assist remains after both passes");
+    scoreAt(20);
+    assertEquals(7, deploy.goal, 1e-9, "holding shoot never repeats the outward reset");
+  }
+
+  @Test
+  void aReadinessPauseDuringReopenHoldsItsTargetAndNeverRestartsTheSequence() {
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(.65);
+    pairedPosition(11.8);
+    scoreAt(0);
+    pairedPosition(9.4);
+    scoreAt(.325);
+    scoreAt(.385);
+    hopper.prepareScoreRequest(true);
+    clock = 10;
+    hopper.periodic();
+    assertEquals(9.525, deploy.goal, 1e-9);
+    assertFalse(intake.assisting);
+    assertFalse(feeder.shooting);
+    scoreAt(10);
+    assertEquals(9.525, deploy.goal, 1e-9);
+    scoreAt(10.06);
+    assertEquals(9.65, deploy.goal, 1e-9);
+    pairedPosition(9.65);
+    scoreAt(10.08);
+    scoreAt(10.5);
+    assertEquals(7, deploy.goal, 1e-9);
   }
 }

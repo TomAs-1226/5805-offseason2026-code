@@ -626,6 +626,21 @@ public class Deploy {
         cachedRetractionSide(motors.getLeader()), cachedRetractionSide(motors.getFollower()));
   }
 
+  /** Cached calibrated position evidence, not the mechanism's looser 0.25-inch arrival flag. */
+  public record PositionFeedback(double leaderInches, double followerInches, boolean trusted) {}
+
+  public PositionFeedback getPositionFeedback() {
+    var motors = mechanism.getDifferentialMechanism();
+    var leader = cachedRetractionSide(motors.getLeader());
+    var follower = cachedRetractionSide(motors.getFollower());
+    boolean trusted = hand == null && calibrated && mechanism.isHomed()
+        && RetractionAdvisory.pairedFresh(com.ctre.phoenix6.Utils.getCurrentTimeSeconds(), leader, follower)
+        && leader.inches() >= MIN_LENGTH_INCHES - .25 && follower.inches() >= MIN_LENGTH_INCHES - .25
+        && leader.inches() <= MAX_OPERATIONAL_LENGTH_INCHES + .25
+        && follower.inches() <= MAX_OPERATIONAL_LENGTH_INCHES + .25;
+    return new PositionFeedback(leader.inches(), follower.inches(), trusted);
+  }
+
   /** Whether it stalled extending and is being held there before it tries again. */
   public boolean stalledExtending() {
     return stallLimitInches < MAX_OPERATIONAL_LENGTH_INCHES;

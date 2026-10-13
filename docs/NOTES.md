@@ -467,3 +467,8 @@ See AUTO_BUMP_RECOVERY_2026-10-11.md. Custom non-shooting auto travel now uses n
 ### Faster bump entry
 
 Added one bounded post-gate run-up (5.0 m/s² command acceleration, existing 3.5 m/s cap, 0.60 s budget) with fresh level IMU, safe lane, square heading and partial intake clearance. No current-limit, shot, endpoint or reserve changes. The burst carries into a legitimate incline and relinquishes the subsequent turn after body clearance. Initial native simulations exposed a second-collection heading handoff deadlock; it was fixed with whole-body clearance and target-matched ownership release, retaining original two-pass and scoring assertions. Software/native verification is recorded separately; robot remains offline and undeployed.
+
+
+### Two-pass scoring agitation - October 12
+
+See TWO_PASS_AGITATION_2026-10-12.md. The previous one-stroke scoring profile is superseded by halfway-in, a feedback-confirmed quarter-inch reset, and a 1.5x faster inward finish to the same safe endpoint. Existing saved reference time and shot calibration remain. Readiness pauses freeze phase/timers, and actual release/disable/overrides reset. Missing movement or untrusted paired feedback prevents an outward retry. Robot remains offline; target/native verification is separate from physical ball-flow proof.

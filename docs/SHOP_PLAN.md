@@ -1,5 +1,12 @@
 # Shop plan: last session before the competition
 
+October 12 agitation update supersedes all older one-stroke timing notes below.
+Use [Two-pass scoring agitation](TWO_PASS_AGITATION_2026-10-12.md): halfway inward,
+confirmed 0.25-inch reset, then 1.5x faster inward finish. The saved ShuffleSecondsPerStroke
+key is retained as first-pass reference pace (source default 0.65 s); it is not total completion time.
+The 7-inch normal safe endpoint remains. Confirm actual paired motion and ball flow after maintenance;
+the offline build is not deployed.
+
 October 10 follow-up: use [Game-day checks](GAMEDAY_2026-10-10.md) for the current test order.
 Offline changes raise collection to 8 V, restore disabled brake, add separate near/far/shuttle
 RPM trims and held Y shuttle, correct dashboard chooser routing in Console, tighten vision
