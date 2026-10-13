@@ -33,13 +33,13 @@ class AutoRoutinesTest {
                 var strip = paths.get(leg);
                 var far = strip.get(strip.size() - 3);
                 var end = strip.get(strip.size() - 1);
-                assertEquals(6.94, far.x(), EPS);
-                assertEquals(6.94, end.x(), EPS);
+                assertEquals(7.24, far.x(), EPS);
+                assertEquals(7.24, end.x(), EPS);
                 assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
                 assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
             }
             var second = paths.get(3);
-            assertEquals(6.55, second.get(3).x(), EPS);
+            assertEquals(6.85, second.get(3).x(), EPS);
             assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464,
                     second.get(3).y(), EPS);
             var steps = AutoRoutines.undercutSteps(right);
@@ -61,17 +61,17 @@ class AutoRoutinesTest {
         double radius = Math.hypot(.864 / 2 + .17
                 + (frc.robot.deploy.Deploy.MAX_OPERATIONAL_LENGTH_INCHES
                     - frc.robot.deploy.Deploy.MAX_LENGTH_INCHES) * .0254, .902 / 2);
-        double corridor = frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .70;
+        double corridor = frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .40;
         for (boolean right : new boolean[] {false, true}) {
             var paths = AutoRoutines.trenchBumpPaths(right, true);
             for (int leg : new int[] {1, 4}) {
                 var back = paths.get(leg);
                 assertEquals(right ? 90 : -90, back.get(0).headingDeg(), EPS);
-                assertEquals(6.75, back.get(1).x(), EPS);
+                assertEquals(7.05, back.get(1).x(), EPS);
                 assertEquals(back.get(0).headingDeg(), back.get(1).headingDeg(), EPS,
                         "retain collection heading until the full rotation envelope is clear");
                 assertTrue(back.get(1).x() + radius < corridor);
-                assertEquals(6.65, back.get(2).x(), EPS);
+                assertEquals(6.95, back.get(2).x(), EPS);
                 assertEquals(right ? 135 : -135, back.get(2).headingDeg(), EPS);
                 int gate = AutoRoutines.bumpEntryGate(back);
                 assertEquals(6.45, back.get(gate).x(), EPS);

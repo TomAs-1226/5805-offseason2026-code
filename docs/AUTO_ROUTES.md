@@ -1,5 +1,10 @@
 # Current Numbers autonomous routes
 
+October 12 center-reach follow-up: [current deep collection](AUTO_CENTER_REACH_2026-10-12.md)
+uses X7.24 m on both strips, 0.30 m closer to midfield, with a 0.40 m full-footprint buffer.
+This supersedes the wider undercut geometry described in the historical sections below.
+
+
 Choose the exact name in Driver Station, or select **Selected on dashboard** there and choose it
 in Console. Eight distinct routes are offered. The library also advertises an inert **Do Nothing**
 alias for **Do nothing**. Leave, Shoot and leave, all shallow choices and the historical 581

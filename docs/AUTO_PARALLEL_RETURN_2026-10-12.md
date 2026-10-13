@@ -32,9 +32,9 @@ are required before moving-shot aim and feeding can take over.
 
 ## Two passes and shot completion
 
-The existing deep geometry is retained: canonical Blue collection X=6.94 m, 2.00 m first strip and
+The existing deep geometry is retained: canonical Blue collection X=7.24 m, 2.00 m first strip and
 1.20 m second strip, reflected for Right and rotated for Red. The complete deployed footprint stays
-outside the partner's reserved midfield corridor. Both return paths cross the mapped bump and
+at least 0.40 m below midfield. This is the closer-center follow-up to the original 0.70 m undercut buffer. Both return paths cross the mapped bump and
 reach the 2.10 m clear-shot endpoint. Collection prespin and fewer scheduler handovers recover time
 without increasing the turn/corridor speed caps that previously caused overshoot.
 

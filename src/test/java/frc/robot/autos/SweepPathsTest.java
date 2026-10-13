@@ -492,10 +492,10 @@ class SweepPathsTest {
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
                     if (deep) {
-                        assertEquals(6.94, far.x(), 1e-9);
+                        assertEquals(7.24, far.x(), 1e-9);
                         assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
-                        assertEquals(6.94, mouthX, 1e-9,
-                                "hub-side hunt preserves only partial outer-mouth contact with placed Fuel");
+                        assertEquals(7.24, mouthX, 1e-9,
+                                "centerward hunt retains the square intake mouth at the new depth");
                     } else if (leg == 3) {
                         // The deeper second-pass candidate failed footprint and reserve checks.
                         // Retain the original short strip rather than weakening those protections.
@@ -823,7 +823,7 @@ class SweepPathsTest {
                         for (Sample s : canonical.samples()) {
                             double[][] quad = outline(s, true); // Conservative even during incomplete stow.
                             for (double[] corner : quad) {
-                                assertTrue(corner[0] <= L / 2 - .70,
+                                assertTrue(corner[0] <= L / 2 - .40,
                                         "partner corridor breached: " + run.label() + " t=" + s.t() + " x=" + corner[0]);
                             }
                             boolean mouthTouches = false;
@@ -834,7 +834,7 @@ class SweepPathsTest {
                             if (mouthTouches) fuelContact += s.speed() * DT;
                         }
                         if (leg == 0 || leg == 3) assertTrue(fuelContact > 1.0,
-                                "both strips keep partial placed Fuel mouth contact: " + fuelContact);
+                                "both centerward strips contact placed Fuel: " + fuelContact);
                     }
                     double firstTravel = runs.subList(0, 3).stream().mapToDouble(Run::seconds).sum();
                     double first = firstTravel + AutoRoutines.firstVolleyFinishSeconds(firstTravel);
@@ -866,15 +866,15 @@ class SweepPathsTest {
                     || routine == AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS;
             var steps = single ? AutoRoutines.onePassSteps(right, true) : AutoRoutines.trenchBumpSteps(right, true);
             Map<String, Object> entry = catalogEntry(routine.label, routine.startBlue,
-                    "Placed start. Both strips at own-side X6.94 hunt displaced balls; only partial placed Fuel contact. "
-                            + "The whole authored footprint is reserved below midfield minus .70m; partner dimensions/tracking remain unverified. "
+                    "Placed start. Both strips at own-side X7.24 reach 0.30m closer to midfield with deeper outer-Fuel contact. "
+                            + "The whole authored footprint is kept below midfield minus .40m; partner dimensions/tracking remain unverified. "
                     + "Normal shot readiness and whole-body/tuck/gyro gates remain active. "
                     + "Authoring a path does not guarantee physical tracking or ball collection.");
             List<Map<String, Object>> paths = new ArrayList<>();
             entry.put("phases", catalogPhases(steps, new String[] {"initial setup"}, paths, "always"));
             entry.put("paths", paths);
             entry.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
-            entry.put("partnerCorridorBoundaryOwnXM", L / 2 - .70);
+            entry.put("partnerCorridorBoundaryOwnXM", L / 2 - .40);
             if (!single) entry.put("secondPassReserveSeconds", AutoRoutines.SWEEP_2_RESERVE_S);
             autos.add(entry);
         }
