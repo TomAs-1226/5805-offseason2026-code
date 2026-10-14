@@ -14,6 +14,7 @@ import frc.robot.power.PowerState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.wpilib.command3.Command;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
@@ -303,20 +304,40 @@ public final class AutoRoutines {
     public static CatalystCommand centerBackAndShoot(AutoContext ctx, BooleanSupplier freshFix) {
         configureField();
         PathFollower[] follower = new PathFollower[1];
+        PathMotionGuard[] motionGuard = new PathMotionGuard[1];
+        boolean navigationGuarded = ctx.navigationPose() != null || ctx.navigationUsable() != null;
         double[] beganAndLast = new double[2];
         boolean[] arrived = {false};
         boolean[] valid = {true};
         BooleanSupplier tucked = () -> ctx.intakeStowed() != null
                 && ctx.intakeStowed().getAsBoolean();
         CatalystCommand retreat = ctx.drive().run(() -> {
+            double now = org.wpilib.system.Timer.getTimestamp();
+            Pose2d pose = ctx.navigationPose() == null ? ctx.drive().getPose() : ctx.navigationPose().get();
+            if (navigationGuarded) {
+                boolean usable = ctx.navigationUsable() == null || ctx.navigationUsable().getAsBoolean();
+                var motion = motionGuard[0].update(now, pose, usable);
+                CatalystLog.log("Numbers/Auto/NavigationMotion", motion.name());
+                CatalystLog.log("Numbers/Auto/NavigationMotionWhy", motionGuard[0].reason());
+                if (motion == PathMotionGuard.Decision.HOLD || motion == PathMotionGuard.Decision.BLOCKED) {
+                    follower[0].pauseMotion();
+                    arrived[0] = false;
+                    valid[0] = false;
+                    beganAndLast[1] = now;
+                    if (ctx.movingAim() != null) ctx.movingAim().end();
+                    ctx.robotManager().idleRequest();
+                    ctx.robotManager().warmupScoreRequest();
+                    ctx.drive().driveFieldAbsolute(0, 0, 0);
+                    return;
+                }
+                if (motion == PathMotionGuard.Decision.RESUME) valid[0] = true;
+            }
             if (arrived[0]) {
                 // Latch a momentary accepted fix until the command coroutine observes completion.
                 ctx.drive().driveFieldAbsolute(0, 0, 0);
                 return;
             }
-            double now = org.wpilib.system.Timer.getTimestamp();
-            Pose2d pose = ctx.drive().getPose();
-            if (!Double.isFinite(pose.getX()) || !Double.isFinite(pose.getY())
+            if (pose == null || !Double.isFinite(pose.getX()) || !Double.isFinite(pose.getY())
                     || !Double.isFinite(pose.getRotation().getRadians())) {
                 valid[0] = false;
                 arrived[0] = true;
@@ -325,6 +346,7 @@ public final class AutoRoutines {
             }
             var out = follower[0].update(pose.getX(), pose.getY(), pose.getRotation().getDegrees(),
                     Math.clamp(now - beganAndLast[1], .001, .05));
+            if (navigationGuarded) motionGuard[0].projected(pose, out.progressM());
             beganAndLast[1] = now;
             double speed = Math.hypot(out.vx(), out.vy());
             double scale = speed > CENTER_MAX_SPEED_MPS ? CENTER_MAX_SPEED_MPS / speed : 1;
@@ -337,8 +359,12 @@ public final class AutoRoutines {
                     arrived[0] ? 0 : Math.clamp(PATH_HEADING_KP * error,
                             -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS));
         }).beforeStarting(() -> {
-            follower[0] = new PathFollower(centerRetreatPath(ctx.drive().getPose(),
-                    ctx.red().getAsBoolean()), PathFollower.Limits.DEFAULT);
+            Pose2d start = ctx.navigationPose() == null ? ctx.drive().getPose() : ctx.navigationPose().get();
+            if (start == null || !Double.isFinite(start.getX()) || !Double.isFinite(start.getY())
+                    || !Double.isFinite(start.getRotation().getRadians())) start = ctx.drive().getPose();
+            var points = centerRetreatPath(start, ctx.red().getAsBoolean());
+            follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
+            motionGuard[0] = new PathMotionGuard(points);
             beganAndLast[0] = beganAndLast[1] = org.wpilib.system.Timer.getTimestamp();
             arrived[0] = false;
             valid[0] = true;
@@ -1196,6 +1222,9 @@ public final class AutoRoutines {
         BooleanSupplier red = ctx.red();
         PathFollower[] follower = new PathFollower[1];
         BumpTraversal[] traversal = new BumpTraversal[1];
+        PathMotionGuard[] motionGuard = new PathMotionGuard[1];
+        boolean navigationGuarded = ctx.navigationPose() != null || ctx.navigationUsable() != null;
+        boolean[] navigationHeld = {false};
         double[] last = new double[1];
         PathArrival arrival = new PathArrival();
         boolean[] asked = new boolean[1];
@@ -1205,6 +1234,38 @@ public final class AutoRoutines {
         Unstick unstick = new Unstick();
         frc.robot.drive.AutoTravelDrive travel = new frc.robot.drive.AutoTravelDrive();
         return drive.run(() -> {
+                    double now = org.wpilib.system.Timer.getTimestamp();
+                    Pose2d pose = ctx.navigationPose() == null ? drive.getPose() : ctx.navigationPose().get();
+                    if (navigationGuarded) {
+                        boolean usable = ctx.navigationUsable() == null || ctx.navigationUsable().getAsBoolean();
+                        PathMotionGuard.Decision motion = motionGuard[0].update(now, pose, usable);
+                        CatalystLog.log("Numbers/Auto/NavigationMotion", motion.name());
+                        CatalystLog.log("Numbers/Auto/NavigationMotionWhy", motionGuard[0].reason());
+                        if (motion != PathMotionGuard.Decision.TRACK) {
+                            if (motion != PathMotionGuard.Decision.RESUME) {
+                                // Preserve cleared gates and the bump's original timeout, but never
+                                // carry old speed or a partially confirmed level interval through a fault.
+                                follower[0].pauseMotion();
+                                traversal[0].pauseMotion(now);
+                                if (!navigationHeld[0]) {
+                                    asked[0] = false;
+                                    unstick.reset();
+                                }
+                                navigationHeld[0] = true;
+                                arrival.reset();
+                                last[0] = now;
+                                if (ctx.movingAim() != null) ctx.movingAim().end();
+                                ctx.robotManager().idleRequest();
+                                if (step.shootFromPoint() >= 0) {
+                                    ctx.robotManager().warmupScoreRequest();
+                                    if (ctx.power() != null) ctx.power().request(PowerState.AUTO_FIRST_SEGMENT);
+                                }
+                                drive.driveFieldAbsolute(0, 0, 0);
+                                return;
+                            }
+                            navigationHeld[0] = false;
+                        }
+                    }
                     if (retainTuck) {
                         retainDisruptorStow(ctx.robotManager());
                         // IDLE can overwrite startup travel power on its first transition.
@@ -1222,10 +1283,8 @@ public final class AutoRoutines {
                         drive.driveFieldAbsolute(0, 0, 0);
                         return;
                     }
-                    double now = org.wpilib.system.Timer.getTimestamp();
                     double dt = Math.clamp(now - last[0], 0.0, 0.1);
                     last[0] = now;
-                    Pose2d pose = drive.getPose();
                     // Into a trench only with the intake tucked in: out, it reaches past the bumper,
                     // and after a shot it is still on its way back.
                     boolean tucked = ctx.intakeStowed() == null || ctx.intakeStowed().getAsBoolean();
@@ -1234,6 +1293,7 @@ public final class AutoRoutines {
                     PathFollower.Output out = follower[0].update(
                             pose.getX(), pose.getY(), pose.getRotation().getDegrees(), dt,
                             gate -> !retainTuck && gate == bumpEntry ? bumpReady : tucked);
+                    if (navigationGuarded) motionGuard[0].projected(pose, out.progressM());
                     CatalystLog.log("Numbers/Auto/IntakeTucked", tucked);
                     CatalystLog.log("Numbers/Auto/IntakeBumpReady", bumpReady);
                     double inclination = ctx.robotManager().chassisInclinationDeg();
@@ -1327,6 +1387,8 @@ public final class AutoRoutines {
                             .toList();
                     follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
                     traversal[0] = new BumpTraversal(points);
+                    motionGuard[0] = new PathMotionGuard(points);
+                    navigationHeld[0] = false;
                     last[0] = org.wpilib.system.Timer.getTimestamp();
                     arrival.reset();
                     asked[0] = false;
@@ -1511,7 +1573,17 @@ public final class AutoRoutines {
             BooleanSupplier poseIsFresh,
             BooleanSupplier intakeStowed,
             MovingAim movingAim,
-            BooleanSupplier intakeBumpReady) {
+            BooleanSupplier intakeBumpReady,
+            Supplier<Pose2d> navigationPose,
+            BooleanSupplier navigationUsable) {
+
+        /** Compatibility: existing callers retain the native drivetrain navigation path. */
+        public AutoContext(SwerveSubsystem drive, RobotManager robotManager, PowerManager power,
+                BooleanSupplier red, AimedShot aimedShot, BooleanSupplier poseIsFresh,
+                BooleanSupplier intakeStowed, MovingAim movingAim, BooleanSupplier intakeBumpReady) {
+            this(drive, robotManager, power, red, aimedShot, poseIsFresh, intakeStowed,
+                    movingAim, intakeBumpReady, null, null);
+        }
 
         /** Compatibility: callers without a separate bump clearance retain exact stow everywhere. */
         public AutoContext(SwerveSubsystem drive, RobotManager robotManager, PowerManager power,

@@ -79,8 +79,14 @@ class NumbersManualShotSimTest {
             assertEquals("NEW TAG FIX", robot.robotManager.blockedBy());
             assertNoShootingRequest(robot);
             assertTrue(nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0) > ShooterConfig.IDLE_RPM);
+            double resumeDeadline = org.wpilib.system.Timer.getTimestamp() + .4;
+            while (!nt.getEntry("/Catalyst/Numbers/Shared/HeadingOwner").getString("").equals("AIM")
+                    && org.wpilib.system.Timer.getTimestamp() < resumeDeadline) {
+                run(robot, 1);
+                assertNoShootingRequest(robot);
+            }
             assertEquals("AIM", nt.getEntry("/Catalyst/Numbers/Shared/HeadingOwner").getString(""),
-                    "release resumes automatic aim while transport still waits for real post-turn vision");
+                    "release resumes aim while feed waits; motion=" + robot.physics.motion() + "; localization=" + robot.localization.why());
             pad(0, 0);
             run(robot, 2);
             assertFalse(robot.robotManager.normalScoreHeld());

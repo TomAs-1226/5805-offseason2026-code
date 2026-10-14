@@ -505,6 +505,7 @@ public final class Numbers {
         // Beta16 onboard acceleration reports HAL Error3 each loop. Use the fresh Pigeon
         // acceleration below; Physics Core derives yaw acceleration without the optional pair.
         .accelerationSource(this::freshPhysicsAcceleration)
+        .withMotionObserver(true)
         .build();
     // Physics Core computes limits; applying them is this class's decision, in periodic(). The
     // chassis-only stability model ignores the deploy and the hood moving the centre of mass - a
@@ -525,9 +526,10 @@ public final class Numbers {
     hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList());
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
-    robotManager.setLocalization(localization::healthy, localization::trustworthy);
+    robotManager.setLocalization(() -> localization.healthy() && motionUsable(),
+        () -> localization.trustworthy() && motionUsable());
     robotManager.setNormalScoreSteeringGuards(manualShotSteering::turning, manualShotSteering::needsFix);
-    aiming.setPoseUsable(localization::healthy);
+    aiming.setPoseUsable(() -> localization.healthy() && motionUsable());
     // The warm-up 581's robot does by itself - a full hopper in our zone spins the shooter up, and the
     // aim then turns the robot and caps its speed with no button held - only at assist level FULL.
     // Below that the shooter, the heading and the speed wait for the driver's shoot button.
@@ -558,7 +560,7 @@ public final class Numbers {
               public void end() {
                 autoShotVelocity = null;
               }
-            }, deploy::isBumpReady), () -> {
+            }, deploy::isBumpReady, () -> physics.motion().pose(), () -> motionUsable()), () -> {
               double age = localization.secondsSinceFix(Timer.getTimestamp());
               return localization.healthy() && localization.trustworthy()
                   && Double.isFinite(age) && age >= 0 && age < .25;
@@ -628,10 +630,6 @@ public final class Numbers {
     // the robot publishes nothing. Tick it here only then; the moment the Driver Station picks a
     // mode, that mode owns the scheduler, so nothing is ever ticked twice in a loop. The same goes
     // for Systemcore's own status, which the op mode publishes once a loop.
-    if (RobotState.getOpModeId() == 0) {
-      Scheduler.getDefault().run();
-      SystemCoreStatus.getInstance().publish();
-    }
 
     seedHeadingForAlliance();
 
@@ -648,9 +646,29 @@ public final class Numbers {
     // Phoenix updates asynchronously: module/chassis samples must come from the same native frame,
     // otherwise a turn between separate getState calls can manufacture per-wheel slip.
     var physicsFrame = drivetrain.getState();
-    physics.update(new frc.lib.catalyst.physics.PhysicsSample(Timer.getTimestamp(), physicsFrame.Pose,
-        physicsFrame.Velocity, physicsFrame.ModuleVelocities, freshPhysicsAcceleration(),
-        RobotBase.isSimulation() ? physicsFrame.Velocity.omega : drive.getYawRateRadPerSec()));
+    double nativeAge = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - physicsFrame.Timestamp;
+    double sampleTime = Timer.getTimestamp() - nativeAge;
+    boolean nativeFresh = drivetrain.isOdometryValid() && Double.isFinite(nativeAge)
+        && nativeAge >= 0 && nativeAge <= .035;
+    if (nativeFresh && physicsFrame.Timestamp > lastNativeMotionTimestamp) {
+      lastNativeMotionTimestamp = physicsFrame.Timestamp;
+      physics.update(new frc.lib.catalyst.physics.PhysicsSample(sampleTime, physicsFrame.Pose,
+          physicsFrame.Velocity, physicsFrame.ModuleVelocities,
+          RobotBase.isSimulation() ? simulatedPhysicsAcceleration(physicsFrame.Pose, physicsFrame.Velocity, sampleTime)
+              : freshPhysicsAcceleration(physicsFrame.Timestamp),
+          RobotBase.isSimulation() ? physicsFrame.Velocity.omega : drive.getYawRateRadPerSec()));
+    } else if (!nativeFresh) {
+      physicsAccelerationFresh = false;
+      physics.invalidateMotion(Timer.getTimestamp(), "native odometry stale or invalid");
+    } // The same raw native Timestamp is not a second motion measurement.
+    observeIdealSimMotion();
+    // The fallback scheduler consumes this loop's motion, not a stale certificate from the
+    // previous loop. An active op mode remains the sole owner of its scheduler as before.
+    if (RobotState.getOpModeId() == 0) {
+      Scheduler.getDefault().run();
+      SystemCoreStatus.getInstance().publish();
+    }
+    CatalystLog.log("Numbers/Localization/NativeFrameAgeSeconds", nativeAge);
     brownout.update();
     // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
     boolean overdriving = overdrive.update(overdriveHeld, RobotState.isTeleop() && RobotState.isEnabled(),
@@ -815,6 +833,7 @@ public final class Numbers {
     } else if (seeingATag || !localization.healthy() || autos.startsBlind(name)) {
       if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
         drive.resetPose(start.get());
+        physics.seedMotionAtRest(start.get());
         posePlaced = true;
         from = seeingATag ? "START POSE (the heading was not the routine's)" : "START POSE";
       } else {
@@ -1111,7 +1130,7 @@ public final class Numbers {
     boolean reanchored = reversalAnchor.update(limiter,
         RobotState.isTeleopEnabled() && !aiming.shotAim().active() && level.smooths(),
         wantX, wantY, measuredX, measuredY, nativeAge,
-        drivetrain.isOdometryValid() && !physics.analyze().isDisturbed(), drive.getMaxSpeedMPS(),
+        drivetrain.isOdometryValid() && motionUsable() && !physics.analyze().isDisturbed(), drive.getMaxSpeedMPS(),
         measuredState.Timestamp);
     double[] sending = limiter.velocity();
     double changeX = wantX - sending[0];
@@ -1270,15 +1289,81 @@ public final class Numbers {
   }
 
   /** Missing/stale accelerometer data is unknown, rather than a fabricated zero acceleration. */
+  /** Motion status is a cached measurement, never a perpetual certificate of validity. */
+  private boolean motionUsable() {
+    var motion = physics.motion();
+    double age = Timer.getTimestamp() - motion.timestampSeconds();
+    return motion.usable() && Double.isFinite(age) && age >= 0 && age <= .10;
+  }
+
+  private double lastNativeMotionTimestamp = Double.NEGATIVE_INFINITY;
+  // Test fixtures can remove ideal absolute observations to exercise wheelspin/no-tag faults.
+  boolean useIdealSimMotionTruth = true;
+  private Pose2d lastSimPhysicsPose;
+  private Translation2d lastSimPhysicsVelocity;
+  private double lastSimPhysicsTimestamp = Double.NaN;
+
+  /** Native simulation has no accelerometer plant: use its actual plant velocity derivative. */
+  private Translation2d simulatedPhysicsAcceleration(Pose2d pose, ChassisVelocities velocity, double timestamp) {
+    Translation2d current = new Translation2d(velocity.vx, velocity.vy).rotateBy(pose.getRotation());
+    double dt = timestamp - lastSimPhysicsTimestamp;
+    Translation2d acceleration = lastSimPhysicsVelocity != null && dt > 0 && dt <= .10
+        ? current.minus(lastSimPhysicsVelocity).div(dt).rotateBy(pose.getRotation().unaryMinus()) : null;
+    lastSimPhysicsPose = pose;
+    lastSimPhysicsVelocity = current;
+    lastSimPhysicsTimestamp = timestamp;
+    physicsAccelerationFresh = acceleration != null;
+    return acceleration;
+  }
+
   private Translation2d freshPhysicsAcceleration() {
-    Translation2d acceleration = pigeon.getAcceleration().orElse(null);
-    double ageX = pigeon.getPigeon().getAccelerationX().getTimestamp().getLatency();
-    double ageY = pigeon.getPigeon().getAccelerationY().getTimestamp().getLatency();
-    physicsAccelerationFresh = acceleration != null && Double.isFinite(acceleration.getX())
-        && Double.isFinite(acceleration.getY()) && (RobotBase.isSimulation()
-            || (Double.isFinite(ageX) && ageX >= 0 && ageX <= .25
-                && Double.isFinite(ageY) && ageY >= 0 && ageY <= .25));
+    return freshPhysicsAcceleration(drivetrain.getState().Timestamp);
+  }
+
+  private Translation2d freshPhysicsAcceleration(double nativeTimestamp) {
+    Translation2d acceleration = pigeon.getLevelLinearAcceleration(.035, .02).orElse(null);
+    // IMU signals agreeing with each other is insufficient: compare them with the native wheel
+    // frame on Phoenix's SAME clock. These getters use the already-refreshed cache, no CAN wait.
+    var device = pigeon.getPigeon();
+    double[] times = {
+        device.getAccelerationX(false).getTimestamp().getTime(),
+        device.getAccelerationY(false).getTimestamp().getTime(),
+        device.getAccelerationZ(false).getTimestamp().getTime(),
+        device.getGravityVectorX(false).getTimestamp().getTime(),
+        device.getGravityVectorY(false).getTimestamp().getTime(),
+        device.getGravityVectorZ(false).getTimestamp().getTime()};
+    double oldest = nativeTimestamp, newest = nativeTimestamp;
+    for (double time : times) {
+      if (!Double.isFinite(time)) { acceleration = null; break; }
+      oldest = Math.min(oldest, time);
+      newest = Math.max(newest, time);
+    }
+    physicsAccelerationFresh = acceleration != null && Double.isFinite(nativeTimestamp)
+        && newest - oldest <= .02;
     return physicsAccelerationFresh ? acceleration : null;
+  }
+
+  /** Independent ideal plant observations belong before any simulated command consumes motion. */
+  private void observeIdealSimMotion() {
+    if (RobotBase.isSimulation() && useIdealSimMotionTruth) {
+      // The desktop native model has no slip/contact plant. Its coherent plant frame is ideal
+      // simulated truth, through the SAME independent-observation seams as real external sensors.
+      // Fault tests inject measurements without this adapter, rather than fake a fix every loop.
+      double capture = lastSimPhysicsTimestamp;
+      double age = Timer.getTimestamp() - capture;
+      if (lastSimPhysicsPose != null && Double.isFinite(age) && age >= 0 && age <= .035) {
+        boolean acceptedVelocity = physics.observe(new frc.lib.catalyst.physics.observation.VelocityObservation(
+            lastSimPhysicsVelocity, capture, .01, "SIM_NATIVE_IDEAL"));
+        if (!acceptedVelocity) return; // A duplicate/stale/rejected observation cannot rebase position.
+        if (lastSimPhysicsPose.getTranslation().getDistance(physics.motion().pose().getTranslation()) > .25) {
+          // Known ideal plant truth repairs a large shadow error through the same validated
+          // reanchor seam as real vision. This never labels real wheel odometry as independent.
+          physics.resetMotion(lastSimPhysicsPose);
+        }
+        physics.observe(PoseObservation.of(lastSimPhysicsPose, capture, "SIM_NATIVE_IDEAL"));
+        localization.recordFix(capture, 0.0);
+      }
+    }
   }
 
   /**
@@ -1287,17 +1372,17 @@ public final class Numbers {
    */
   private void updateLocalization() {
     double now = Timer.getTimestamp();
-    pigeon.getAcceleration().ifPresent(a -> steadiness.add(a.getX(), a.getY()));
-    Pose2d pose = drive.getPose();
+    if (physicsAccelerationFresh) {
+      Translation2d a = physics.state().fieldAcceleration();
+      steadiness.add(a.getX(), a.getY());
+    }
+    Pose2d pose = physics.motion().pose();
     boolean onField = pose.getX() >= -0.5 && pose.getX() <= Constants.FIELD_LENGTH_M + 0.5
         && pose.getY() >= -0.5 && pose.getY() <= Constants.FIELD_WIDTH_M + 0.5;
     // Simulation has no cameras and its pose is the truth: a perfect fix every loop, so simulation
     // runs the pipelines the field does. UseTagLimelights off still reads LOST, which is how a test
     // verifies normal shooting waits for a usable pose.
     boolean groundTruth = RobotBase.isSimulation();
-    if (groundTruth) {
-      localization.recordFix(now, 0.0);
-    }
     if (groundTruth || vision.isSeeded()) {
       posePlaced = true;
     }
@@ -1306,12 +1391,15 @@ public final class Numbers {
     var physicsHealth = physics.health();
     var physicsQuality = physics.quality();
     analysis.lastCollision().ifPresent(event -> localization.recordDisturbance(event.timestampSeconds()));
-    ChassisVelocities measured = drive.getChassisSpeeds();
+    var motion = physics.motion();
+    if (motion.requiresAbsoluteFix()) localization.recordDisturbance(motion.faultTimestampSeconds());
+    Translation2d measured = motion.fieldVelocity();
+    boolean unsafeMotion = !motionUsable();
     // Normal commanded acceleration is a transient shot-steadiness gate, not evidence that the
     // absolute pose was lost. Invalidate anchors on unexplained motion/traction loss instead.
     LocalizationStatus.Level level = localization.update(now,
         frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), groundTruth || vision.isSeeded(), onField,
-        analysis.isDisturbed(), pose.getX(), pose.getY(), Math.hypot(measured.vx, measured.vy),
+        analysis.isDisturbed() || unsafeMotion, pose.getX(), pose.getY(), measured.getNorm(),
         physicsAccelerationFresh && physicsHealth.isHealthy() && physicsHealth.sampleAgeSeconds() >= 0.0
             && physicsHealth.sampleAgeSeconds() <= .25,
         physicsQuality.translationStdDevMeters());
@@ -1352,26 +1440,26 @@ public final class Numbers {
 
     // Phoenix updates asynchronously: rotate measured robot-relative motion using the heading
     // from that same native frame, rather than combining separate pose and velocity snapshots.
-    var aimFrame = drivetrain.getState();
-    Pose2d pose = aimFrame.Pose;
+    var motion = physics.motion();
+    Pose2d pose = motion.pose();
     double[] asked = driverFieldVelocity();
-    ChassisVelocities measured = aimFrame.Velocity;
+    Translation2d measured = motion.fieldVelocity().rotateBy(pose.getRotation().unaryMinus());
     aiming.updateMeasuredMotion(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
         pose.getRotation().getRadians(), drive.getYawRateRadPerSec(), asked[0], asked[1],
-        measured.vx, measured.vy);
+        measured.getX(), measured.getY());
     // From a pose nothing has placed, no distance: RobotManager keeps its own (2.79 m to the hub),
     // which is the shot to make from a known spot when the robot does not know where it is.
     double scoring = aiming.scoringDistanceM();
     // Teleop prespin keeps the last usable calculated shot (or the existing boot default) while
     // tags/odometry are untrusted.
-    if (posePlaced && Double.isFinite(scoring)
+    if (posePlaced && motionUsable() && Double.isFinite(scoring)
         && (!RobotState.isTeleop() || localization.healthy())) {
       robotManager.setScoringDistanceMeters(scoring);
     }
     double feeding = aiming.feedingDistanceM();
     // Keep the last usable shuttle prespin range through lost/unhealthy pose. HEALTHY includes
     // independently checked, bounded odometry carry; no camera heartbeat is required here.
-    if (posePlaced && localization.healthy() && Double.isFinite(feeding)) {
+    if (posePlaced && motionUsable() && localization.healthy() && Double.isFinite(feeding)) {
       robotManager.setFeedingDistanceMeters(feeding);
     }
   }
@@ -1633,7 +1721,10 @@ public final class Numbers {
 
     // View: reset heading - forward becomes where the robot faces now. It also clears what the shared
     // control holds: a held heading is a number in the old frame.
-    driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(this::resetSharedControl)));
+    driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(() -> {
+      physics.resetMotion(drive.getPose());
+      resetSharedControl();
+    })));
     if (driving) {
       // X: X-brake while held. Teleop's one drive command is the drivetrain's default, so it is back
       // the moment this ends.
@@ -1797,8 +1888,10 @@ public final class Numbers {
     headingSeededForRed = red;
     if (red != was) {
       Pose2d pose = drive.getPose();
-      drive.resetPose(new Pose2d(pose.getTranslation(),
-          pose.getRotation().plus(org.wpilib.math.geometry.Rotation2d.fromDegrees(180.0))));
+      Pose2d next = new Pose2d(pose.getTranslation(),
+          pose.getRotation().plus(org.wpilib.math.geometry.Rotation2d.fromDegrees(180.0)));
+      drive.resetPose(next);
+      physics.resetMotion(next);
     }
   }
 
@@ -2086,6 +2179,7 @@ public final class Numbers {
               return;
             }
             drive.resetPose(next);
+            physics.resetMotion(next);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
             localization.recordFix(timestamp, 0.0);
             acceptedShotFixCaptureSeconds = timestamp;

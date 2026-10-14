@@ -154,6 +154,9 @@ public final class PathFollower {
         gateCleared = -1;
     }
 
+    /** Stop motion during unknown navigation without forgetting progress or cleared entry gates. */
+    void pauseMotion() { commanded = 0.0; }
+
     /**
      * The last gate the robot went through lined up. A gate is passed by being lined up at it, not by
      * the progress getting past it: held at one, the pose sits on the gate's own point, and the first

@@ -483,3 +483,15 @@ traces and regression evidence are saved with the build record; actual loaded tu
 See ARES_PLAN_2026-10-12.md for Autonomous Routing and Environmental Sensing: source-verified
 multicamera plumbing, staged perception/navigation, readiness gaps and measurable feasibility checks.
 The runtime camera roster stays rear-only, and no ARES motion/perception mode is activated.
+
+
+### Persistent motion integrity after bump/beach failures - October 14
+
+Thomas reports false travel on a bump or when stuck. The old Physics Core native pose pass-through,
+transient-only common-slip detection, two-second wheel-trust restoration and gravity-inclusive
+Pigeon input are confirmed source gaps. Numbers opts into the new bounded motion observer and
+uses its shared pose/velocity/status for path projection and normal score/shuttle gates. Freshness,
+native/IMU epoch alignment, delayed-fix rules, continuous level checks and checkpoint-preserving
+bounded repair are regression-tested. Working shot calibration, wheel radius, IDs, current limits,
+auto paths and manual driver settings are preserved. See MOTION_INTEGRITY_2026-10-14.md for
+source/observability limits and controlled shop checks. Robot is offline; this is not field proof.

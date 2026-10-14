@@ -36,6 +36,16 @@ final class BumpTraversal {
 
     String status() { return status; }
 
+    /** Unknown motion breaks level confirmation, never the original crossing's elapsed-time bounds. */
+    void pauseMotion(double now) {
+        commandedSpeed = 0;
+        levelSince = Double.NaN;
+        approachOverride = false;
+        runupSpent = true;
+        lastUpdate = Double.isFinite(now) ? now : Double.NaN;
+        status = "NAVIGATION MOTION UNUSABLE";
+    }
+
     private static final double LATERAL_KP = 2.0;
     private static final double LATERAL_MAX_MPS = .20;
 

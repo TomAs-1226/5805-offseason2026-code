@@ -131,6 +131,11 @@ class TrenchBumpAutoSimTest {
       shotSeconds += state.equals("SCORE") ? t - lastT : 0;
       lastT = t;
       if (loops % 10 == 0 || (state.contains("SCORE") && loops % 3 == 0)) {
+        var motion = robot.physics.motion();
+        System.out.printf("[motion auto] t=%.3f mode=%s usable=%s why=%s err=%.3f nativeAge=%.4f nav=%s%n",
+                t, motion.mode(), motion.usable(), motion.reason(), motion.disagreementMps(),
+                com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - robot.drivetrain.getState().Timestamp,
+                autoTopics.getEntry("NavigationMotion").getString("?") + ":" + autoTopics.getEntry("NavigationMotionWhy").getString(""));
         System.out.printf("[auto sim] t=%5.2f  (%.2f, %.2f) heading %6.1f  %s / %s%n", t, pose.getX(), pose.getY(),
             pose.getRotation().getDegrees(), robot.robotManager.getState(), robot.hopperManager.getState() + " " + robot.robotManager.blockedBy());
       }
