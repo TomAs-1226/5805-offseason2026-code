@@ -9,6 +9,63 @@ class PathMotionPauseTest {
         return new PathFollower.Output(vx, 0, heading, false, progress, 0, false, false);
     }
 
+    @Test void validArrivalStaysTerminalBeforeNavigationHoldWhileTheWaiterUnwinds() {
+        var path = List.of(new PathPoint(0, 0, 0, 2), new PathPoint(.5, 0, 0, 2).gated(.10),
+                new PathPoint(1, 0, 0, 2));
+        var follower = new PathFollower(path, PathFollower.Limits.DEFAULT);
+        var navigation = new PathMotionGuard(path);
+        var arrival = new AutoRoutines.PathArrival();
+        org.wpilib.math.geometry.Pose2d[] pose = {new org.wpilib.math.geometry.Pose2d(.5, 0,
+                org.wpilib.math.geometry.Rotation2d.ZERO)};
+        boolean[] usable = {false};
+        double[] now = {0};
+        int[] navigationReads = {0}, projections = {0}, stops = {0};
+        Runnable stop = () -> stops[0]++;
+        Runnable activeFrame = () -> {
+            navigationReads[0]++;
+            var decision = navigation.update(now[0], pose[0], usable[0]);
+            if (decision != PathMotionGuard.Decision.TRACK && decision != PathMotionGuard.Decision.RESUME) {
+                follower.pauseMotion();
+                stop.run();
+                return;
+            }
+            var out = follower.update(pose[0].getX(), pose[0].getY(), 0, .02, true);
+            navigation.projected(pose[0], out.progressM());
+            projections[0]++;
+            arrival.observe(out);
+        };
+
+        arrival.runFrame(activeFrame, stop);
+        assertFalse(arrival.reached(), "unusable motion never projects or manufactures arrival");
+        assertEquals(0, projections[0]);
+        usable[0] = true;
+        now[0] = .02;
+        arrival.runFrame(activeFrame, stop); // Open the actual square entry gate first.
+        assertFalse(arrival.reached());
+        pose[0] = new org.wpilib.math.geometry.Pose2d(1, 0, org.wpilib.math.geometry.Rotation2d.ZERO);
+        now[0] = .04;
+        arrival.runFrame(activeFrame, stop);
+        assertTrue(arrival.reached(), "the real follower reached its endpoint from valid motion");
+        assertEquals(2, projections[0]);
+
+        usable[0] = false;
+        now[0] = .06;
+        assertEquals(PathMotionGuard.Decision.HOLD, navigation.update(now[0], pose[0], false));
+        int previousReads = navigationReads[0], previousStops = stops[0];
+        arrival.runFrame(activeFrame, stop); // Drive child gets one more tick before race cancellation.
+        assertEquals(previousReads, navigationReads[0], "terminal check precedes even reading the navigator");
+        assertEquals(2, projections[0]);
+        assertEquals(previousStops + 1, stops[0], "the unwind tick sends only a stop");
+        assertTrue(arrival.reached(), "cleanup must not turn valid completion into false Lost");
+
+        arrival.reset(); // The next leg must establish its own completion evidence.
+        now[0] = .08;
+        arrival.runFrame(activeFrame, stop);
+        assertEquals(previousReads + 1, navigationReads[0]);
+        assertFalse(arrival.reached());
+        assertEquals(2, projections[0]);
+    }
+
     @Test void speedOnlyPauseKeepsPassedGatesAndRearmsAfterARealPushBehindEntry() {
         var path = List.of(new PathPoint(0, 0, 0, 3), new PathPoint(2, 0, 0, 3).gated(.10),
                 new PathPoint(5, 0, 0, 3));

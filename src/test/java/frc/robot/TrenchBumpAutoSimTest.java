@@ -147,6 +147,10 @@ class TrenchBumpAutoSimTest {
         firstShotAt, secondShotAt, finishedAt, furthestX);
     System.out.println("[auto sim] RobotManager states at the shot: " + statesAtShot);
     System.out.printf("[auto sim] actual SCORE duration %.3f s%n", shotSeconds);
+    System.out.println("[auto sim] final native=" + robot.drive.getPose()
+        + " shadow=" + robot.physics.motion() + " wheel=" + robot.physics.gyroWheelEstimate()
+        + " nav=" + autoTopics.getEntry("NavigationMotion").getString("")
+        + ":" + autoTopics.getEntry("NavigationMotionWhy").getString(""));
     System.out.println("[auto sim] final path=" + lastPath
         + ", lost=" + autoTopics.getEntry("Lost").getString("")
         + ", skipped=" + autoTopics.getEntry("Skipped").getString("")

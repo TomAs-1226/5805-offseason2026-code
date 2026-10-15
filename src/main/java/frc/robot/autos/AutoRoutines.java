@@ -1233,7 +1233,8 @@ public final class AutoRoutines {
         boolean collectionPrespin = startsDeepCollectionWarmup(step);
         Unstick unstick = new Unstick();
         frc.robot.drive.AutoTravelDrive travel = new frc.robot.drive.AutoTravelDrive();
-        return drive.run(() -> {
+        Runnable stop = () -> drive.driveFieldAbsolute(0, 0, 0);
+        Runnable activeFrame = () -> {
                     double now = org.wpilib.system.Timer.getTimestamp();
                     Pose2d pose = ctx.navigationPose() == null ? drive.getPose() : ctx.navigationPose().get();
                     if (navigationGuarded) {
@@ -1252,7 +1253,6 @@ public final class AutoRoutines {
                                     unstick.reset();
                                 }
                                 navigationHeld[0] = true;
-                                arrival.reset();
                                 last[0] = now;
                                 if (ctx.movingAim() != null) ctx.movingAim().end();
                                 ctx.robotManager().idleRequest();
@@ -1275,13 +1275,6 @@ public final class AutoRoutines {
                             drive.driveFieldAbsolute(0, 0, 0);
                             return;
                         }
-                    }
-                    // The race's waiting child can finish before its parent cancels this loop.
-                    // Once the real follower reaches the endpoint, don't resume driving or let
-                    // one more odometry sample turn successful completion into a false Lost.
-                    if (arrival.reached()) {
-                        drive.driveFieldAbsolute(0, 0, 0);
-                        return;
                     }
                     double dt = Math.clamp(now - last[0], 0.0, 0.1);
                     last[0] = now;
@@ -1379,7 +1372,8 @@ public final class AutoRoutines {
                         if (shooting) drive.driveFieldAbsolute(v[0], v[1], turn);
                         else travel.apply(drive.getDrivetrain(), v[0], v[1], turn);
                     }
-                })
+                };
+        return drive.run(() -> arrival.runFrame(activeFrame, stop))
                 .beforeStarting(() -> {
                     boolean flip = red.getAsBoolean();
                     List<PathPoint> points = step.bluePoints().stream()
@@ -1415,6 +1409,14 @@ public final class AutoRoutines {
     /** Completion belongs to the leg, rather than its last sample during race cancellation. */
     static final class PathArrival {
         private boolean reached;
+
+        /** Terminal completion is checked before navigation or any other active-frame mutation. */
+        void runFrame(Runnable activeFrame, Runnable stop) {
+            // The race waiter can finish a tick before cancellation reaches the driving child.
+            // A new sensor fault cannot revoke an endpoint already reached using valid evidence.
+            if (reached) stop.run();
+            else activeFrame.run();
+        }
 
         void observe(PathFollower.Output output) {
             reached |= output.arrived();

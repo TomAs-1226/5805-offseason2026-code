@@ -97,12 +97,22 @@ final class BumpTraversal {
     Result update(PathFollower.Output out, double x, double y, double headingDeg,
             double inclinationDeg, boolean tucked, double now) {
         boolean clock = Double.isFinite(now) && (!Double.isFinite(lastUpdate)
-                || now >= lastUpdate && now - lastUpdate <= .10);
-        double dt = clock && Double.isFinite(lastUpdate) ? now - lastUpdate : 0;
+                || now >= lastUpdate);
+        // Inclination and navigation freshness come from their measured sensor timestamps.
+        // A delayed controller tick only caps integration; elapsed safety deadlines stay real-time.
+        double dt = clock && Double.isFinite(lastUpdate) ? Math.min(now - lastUpdate, .10) : 0;
         boolean previousApproach = approachOverride;
         approachOverride = false;
-        lastUpdate = now;
+        if (clock) lastUpdate = now;
         if (crossing == null) { status = "NOT A BUMP PATH"; return unchanged(out, true); }
+        if (!clock) {
+            levelSince = Double.NaN;
+            runupSpent = true;
+            commandedSpeed = 0;
+            approachOverride = !latched && previousApproach;
+            status = "CLOCK INVALID";
+            return new Result(0, 0, crossing.headingDeg(), false, false, latched);
+        }
         boolean fresh = Double.isFinite(inclinationDeg);
         boolean tilted = fresh && inclinationDeg >= 3;
         boolean lane = Double.isFinite(x) && Double.isFinite(y)

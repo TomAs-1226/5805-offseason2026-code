@@ -78,14 +78,61 @@ class BumpRunUpTest {
     var path=points(false,false,1);var c=BumpTraversal.find(path);
     for(int fault=0;fault<6;fault++) {
       var guard=new BumpTraversal(path);tick(guard,c,0,1.4);tick(guard,c,.02,1.4);
-      double badTime=fault==5?.20:.04;
+      double badTime=fault==5?.01:.04;
       var stopped=guard.update(output(c,1.4,c.entryProgressM(),fault==0),
           c.entryX(),c.laneY()+(fault==1?.11:0),c.headingDeg()+(fault==2?11:0),
           fault==3?Double.NaN:0,fault!=4,badTime);
       assertEquals(0,speed(stopped),1e-9);assertFalse(stopped.shotAllowed());
-      var retry=tick(guard,c,badTime+.02,1.4);
+      var retry=tick(guard,c,fault==5?.04:badTime+.02,1.4);
       assertEquals(PathFollower.Limits.DEFAULT.accelMps2()*.02,speed(retry),1e-9);
       assertEquals("RUN UP HANDOFF",guard.status(),"faults resume ordinary acceleration, not another burst");
+    }
+  }
+
+  @Test void currentDataAfterControllerDelayKeepsMomentumButCapsIntegrationAndOriginalBurstDuration() {
+    for(boolean right:new boolean[]{false,true}) for(boolean red:new boolean[]{false,true})
+      for(int leg:new int[]{1,3,4}) {
+        var path=points(right,red,leg);var c=BumpTraversal.find(path);var guard=new BumpTraversal(path);
+        tick(guard,c,0,1.4);
+        assertEquals(1.5,speed(tick(guard,c,.02,1.4)),1e-9);
+        var delayed=tick(guard,c,.14,1.4);
+        assertEquals(2.0,speed(delayed),1e-9,"120ms delay uses at most100ms acceleration integration");
+        assertEquals(c.direction(),Math.signum(delayed.vx()));
+        assertEquals("RUN UP",guard.status());
+        assertFalse(delayed.shotAllowed());assertFalse(delayed.completionAllowed());
+        assertTrue(speed(delayed)<=BumpTraversal.LOADED_SPEED_MPS);
+
+        var elapsed=tick(guard,c,.62,1.4);
+        assertEquals("RUN UP HANDOFF",guard.status(),"the .60s burst expires by actual time, not capped dt");
+        assertEquals(1.7,speed(elapsed),1e-9);
+        var later=tick(guard,c,1.20,1.4);
+        assertEquals(1.4,speed(later),1e-9);
+        assertFalse(guard.controlsApproach(),"a controller delay cannot renew the fast burst");
+      }
+  }
+
+  @Test void nonfiniteClockStopsAndCannotRenewTheBurstOrForgetTheLastValidTime() {
+    var path=points(false,false,1);var c=BumpTraversal.find(path);
+    for(double invalid:new double[]{Double.NaN,Double.POSITIVE_INFINITY,Double.NEGATIVE_INFINITY}) {
+      var guard=new BumpTraversal(path);tick(guard,c,0,1.4);tick(guard,c,.02,1.4);
+      var stopped=tick(guard,c,invalid,1.4);
+      assertEquals(0,speed(stopped),1e-9);assertEquals("CLOCK INVALID",guard.status());
+      assertFalse(stopped.shotAllowed());assertFalse(stopped.completionAllowed());
+      var retry=tick(guard,c,.04,1.4);
+      assertEquals(.02*PathFollower.Limits.DEFAULT.accelMps2(),speed(retry),1e-9);
+      assertEquals("RUN UP HANDOFF",guard.status());
+    }
+  }
+
+  @Test void delayedControllerStillStopsForUnknownImuOrLostEntryPrerequisites() {
+    var path=points(false,false,1);var c=BumpTraversal.find(path);
+    for(int fault=0;fault<3;fault++) {
+      var guard=new BumpTraversal(path);tick(guard,c,0,1.4);tick(guard,c,.02,1.4);
+      var stopped=guard.update(output(c,1.4,c.entryProgressM(),fault==1),
+          c.entryX(),c.laneY(),c.headingDeg(),fault==0?Double.NaN:0,fault!=2,.14);
+      assertEquals(0,speed(stopped),1e-9);
+      assertFalse(stopped.shotAllowed());assertFalse(stopped.completionAllowed());
+      assertEquals("RUN UP CANCELED",guard.status());
     }
   }
 

@@ -97,6 +97,22 @@ class NumbersLocalizationSimTest {
     assertEquals(Level.TRUSTED, robot.localization.level(), diagnostic(robot));
   }
 
+  /** Require real new evidence after asynchronous fixture placement, never a fixed tick count. */
+  private static void awaitFreshPlacement(Numbers robot, double after) throws InterruptedException {
+    double began = Timer.getTimestamp();
+    while (Timer.getTimestamp() - began < .6) {
+      run(robot, 1);
+      var motion = robot.physics.motion();
+      double now = Timer.getTimestamp();
+      double age = now - motion.timestampSeconds();
+      double fixAge = robot.localization.secondsSinceFix(now);
+      if (motion.usable() && age >= 0 && age <= .10 && robot.localization.healthy()
+          && fixAge >= 0 && fixAge < 1 && now - fixAge > after) return;
+    }
+    org.junit.jupiter.api.Assertions.fail("placement requires fresh usable motion and new accepted fix: " + diagnostic(robot)
+        + " fixAge=" + robot.localization.secondsSinceFix(Timer.getTimestamp()) + " after=" + after);
+  }
+
   @Test
   void shuttleRangeUpdatesOnCheckedCarryButFreezesWhenPoseIsLost() throws Exception {
     assertTrue(HAL.initialize());
@@ -241,17 +257,17 @@ class NumbersLocalizationSimTest {
     useTags.setBoolean(true);
     Pose2d offTheMark = new Pose2d(elsewhere.getTranslation(), start.getRotation());
     placeAtRest(robot, offTheMark);
-    run(robot, 3);
+    awaitFreshPlacement(robot, Timer.getTimestamp());
     robot.autonomous("Left deep 2-sweep", true,
         () -> activeRobot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_DEEP));
-    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(elsewhere.getTranslation()), 0.05);
+    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(elsewhere.getTranslation()), 0.05, diagnostic(robot));
     assertEquals("VISION", nt("/Catalyst/Numbers/Auto/PoseFrom"));
 
     // A heading a quarter turn from the routine's - a robot switched on where it was set down - is a
     // camera pose worked out from the wrong heading: the mark wins.
     placeAtRest(robot, new Pose2d(elsewhere.getTranslation(),
         start.getRotation().plus(Rotation2d.fromDegrees(90.0))));
-    run(robot, 3);
+    awaitFreshPlacement(robot, Timer.getTimestamp());
     robot.autonomous("Left deep 2-sweep", true,
         () -> activeRobot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_DEEP));
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);

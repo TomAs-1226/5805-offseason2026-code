@@ -506,6 +506,7 @@ public final class Numbers {
         // acceleration below; Physics Core derives yaw acceleration without the optional pair.
         .accelerationSource(this::freshPhysicsAcceleration)
         .withMotionObserver(true)
+        .withGyroWheelOdometry(drivetrain.getModuleLocations()) // Diagnostic trial; control remains off pending qualification.
         .build();
     // Physics Core computes limits; applying them is this class's decision, in periodic(). The
     // chassis-only stability model ignores the deploy and the hood moving the centre of mass - a
@@ -645,7 +646,7 @@ public final class Numbers {
     // driver goes.
     // Phoenix updates asynchronously: module/chassis samples must come from the same native frame,
     // otherwise a turn between separate getState calls can manufacture per-wheel slip.
-    var physicsFrame = drivetrain.getState();
+    var physicsFrame = drivetrain.getStateCopy(); // Snapshot; getState() shares a mutable native cache.
     double nativeAge = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - physicsFrame.Timestamp;
     double sampleTime = Timer.getTimestamp() - nativeAge;
     boolean nativeFresh = drivetrain.isOdometryValid() && Double.isFinite(nativeAge)
@@ -656,7 +657,8 @@ public final class Numbers {
           physicsFrame.Velocity, physicsFrame.ModuleVelocities,
           RobotBase.isSimulation() ? simulatedPhysicsAcceleration(physicsFrame.Pose, physicsFrame.Velocity, sampleTime)
               : freshPhysicsAcceleration(physicsFrame.Timestamp),
-          RobotBase.isSimulation() ? physicsFrame.Velocity.omega : drive.getYawRateRadPerSec()));
+          RobotBase.isSimulation() ? physicsFrame.Velocity.omega : drive.getYawRateRadPerSec()),
+          physicsFrame.RawHeading, physicsFrame.ModulePositions);
     } else if (!nativeFresh) {
       physicsAccelerationFresh = false;
       physics.invalidateMotion(Timer.getTimestamp(), "native odometry stale or invalid");
@@ -668,6 +670,14 @@ public final class Numbers {
       Scheduler.getDefault().run();
       SystemCoreStatus.getInstance().publish();
     }
+    CatalystLog.log("Numbers/Localization/GyroWheel/ControlsMotion", physics.gyroWheelOdometryControlsMotion());
+    physics.gyroWheelEstimate().ifPresent(wheels -> {
+      CatalystLog.log("Numbers/Localization/GyroWheel/Valid", wheels.valid());
+      CatalystLog.log("Numbers/Localization/GyroWheel/Inliers", (long) wheels.inliers());
+      CatalystLog.log("Numbers/Localization/GyroWheel/RejectedModule", (long) wheels.rejectedModule());
+      CatalystLog.log("Numbers/Localization/GyroWheel/ResidualMeters", wheels.residualMeters());
+      CatalystLog.log("Numbers/Localization/GyroWheel/Why", wheels.reason());
+    });
     CatalystLog.log("Numbers/Localization/NativeFrameAgeSeconds", nativeAge);
     brownout.update();
     // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
@@ -2158,12 +2168,20 @@ public final class Numbers {
             double disagreement = pose.getTranslation().getDistance(then.getTranslation());
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
-            physics.observe(PoseObservation.of(pose, timestamp, "vision"));
-            // Freshness follows frame capture time, not the arrival of a delayed queue.
-            localization.recordFix(timestamp, disagreement);
+            // The independent shadow pose uses capture-time correction weighted by the actual
+            // camera uncertainty. Its gyro heading is never replaced by a single tag frame.
+            double agreement = acceptedShadowVisionAgreement(physics,
+                new PoseObservation(pose, timestamp,
+                    Math.hypot(stdDevs.get(0, 0), stdDevs.get(1, 0)) / Math.sqrt(2), "vision"),
+                disagreement);
+            if (!Double.isFinite(agreement)) {
+              CatalystLog.log("Numbers/Localization/RejectedShadowFix", timestamp);
+              return; // Native fusion still ran; rejected shadow evidence cannot certify its aim.
+            }
+            // Both estimates agree at capture time; weighting must not erase the original error.
+            localization.recordFix(timestamp, agreement);
             acceptedShotFixCaptureSeconds = timestamp;
-            acceptedShotFixAgrees = Double.isFinite(disagreement)
-                && disagreement <= localization.config().trustedAgreementM;
+            acceptedShotFixAgrees = agreement <= localization.config().trustedAgreementM;
           }
 
           // Seeding and re-anchoring replace the pose outright - heading included only while
@@ -2197,6 +2215,18 @@ public final class Numbers {
         .rejectDuringSpin(Math.toRadians(100.0))
         .cameraHotCelsius(Constants.Vision.CAMERA_HOT_CELSIUS)
         .build();
+  }
+
+  /** Native fusion and the actual aiming pose must agree with the SAME accepted capture. */
+  static double acceptedShadowVisionAgreement(PhysicsCore core, PoseObservation observation,
+      double nativeDisagreementMeters) {
+    if (!Double.isFinite(nativeDisagreementMeters) || nativeDisagreementMeters < 0
+        || !core.observe(observation)) return Double.NaN;
+    if (!core.gyroWheelOdometryControlsMotion()) return nativeDisagreementMeters;
+    var accepted = core.lastAcceptedShadowPoseFix();
+    if (accepted.isEmpty() || accepted.get().timestampSeconds() != observation.timestampSeconds())
+      return Double.NaN;
+    return Math.max(nativeDisagreementMeters, accepted.get().innovationMeters());
   }
 
   /** Explicit fused MegaTag2 policy; a primary 2D tag/tx never supplies the robot's shot bearing. */

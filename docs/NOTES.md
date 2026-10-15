@@ -495,3 +495,42 @@ native/IMU epoch alignment, delayed-fix rules, continuous level checks and check
 bounded repair are regression-tested. Working shot calibration, wheel radius, IDs, current limits,
 auto paths and manual driver settings are preserved. See MOTION_INTEGRITY_2026-10-14.md for
 source/observability limits and controlled shop checks. Robot is offline; this is not field proof.
+
+
+### Gyro-wheel consensus and controller-gap bump continuity - October 14
+
+Numbers now supplies matched raw gyro/cumulative module positions to optional Physics Core shadow
+odometry. Three-module consensus rejects one wheel outlier; SE(2) travel, persistent correction and
+capture-time weighted camera translation complement the separate common-wheelspin observer.
+Raw slip/shot protections remain conservative. Bump run-up caps integration dt but preserves actual
+elapsed budgets instead of canceling on a long controller interval with otherwise fresh data.
+No geometry, current limits or working shot calibration changed. See MOTION_INTEGRITY_2026-10-14.md.
+Offline checks and the prepared build are separate from real bump/IMU validation and deployment.
+
+
+Independent review also caught interval-mean speed substituted for endpoint velocity (corrected),
+native-only camera freshness certifying a disagreeing shadow aim pose (same accepted capture and
+larger pre-correction residual now required), and a terminal-arrival/HOLD race reporting false Lost
+while cancellation unwound (terminal frame guard added). Tests retain actual motion/shot/path gates.
+
+
+## Qualification status: diagnostic only on Numbers
+
+The new gyro-wheel position model is NOT enabled for autonomous navigation or aiming. Its
+constant-translation and constant-yaw native characterization passed, but changing-steering
+two-pass scenarios repeatedly rejected clean simulated intervals and missed their shot endpoints.
+The ending-angle approximation can exceed its consensus tolerance during rapid steering, and a
+native packet timestamp alone does not document identical per-signal latency compensation.
+Increasing thresholds to make that pass would weaken slip rejection without measured evidence.
+
+Numbers therefore records the trial estimate while the existing guarded native/IMU observer owns
+control. Diagnostic rejection or camera history cannot stop motion or certify its aiming pose.
+`ControlsMotion=false` confirms this under `Numbers/Localization/GyroWheel`. To qualify a future
+version, reconstruct changing-steering intervals at measured sensor times (or accumulate at native
+odometry rate), test reversals/combined translation+yaw and both full routes, then validate measured
+Pigeon axes and lever arm on hardware. Library callers must explicitly request
+`.withGyroWheelOdometryControl(true)` after qualification; configuring module geometry alone does
+not grant control. Same-capture shadow camera certification applies when that control is enabled.
+
+The active snapshot, bump-clock and terminal-arrival fixes remain independent of this trial.
+`getStateCopy()` replaces the mutable native cache reference for coherent physics sampling.

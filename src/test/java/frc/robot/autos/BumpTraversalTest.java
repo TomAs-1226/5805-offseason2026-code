@@ -142,6 +142,50 @@ class BumpTraversalTest {
     }
 
     @Test
+    void freshDelayedCrossingCapsAccelerationButRetainsItsActualTimeDeadline() {
+        for (boolean red : new boolean[] {false, true}) {
+            var blue = AutoRoutines.trenchBumpPaths(false, true).get(1);
+            var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
+            var c = BumpTraversal.find(points);
+            var guard = new BumpTraversal(points);
+            guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
+                    c.centerX(), c.laneY(), c.headingDeg(), 8, true, 0);
+            var delayed = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
+                    c.centerX(), c.laneY(), c.headingDeg(), 8, true, .12);
+            assertEquals(3.35, Math.abs(delayed.vx()), 1e-9);
+            assertEquals(c.direction(), Math.signum(delayed.vx()));
+            assertFalse(delayed.completionAllowed());
+            assertFalse(delayed.shotAllowed());
+            var expired = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
+                    c.centerX(), c.laneY(), c.headingDeg(), 8, true, 2.0);
+            assertEquals(0, expired.vx());
+            assertEquals("CROSSING TIMEOUT", guard.status());
+            assertFalse(expired.completionAllowed());
+        }
+    }
+
+    @Test
+    void invalidControllerClockStopsALatchedCrossingWithoutResettingItsDeadline() {
+        var points = AutoRoutines.trenchBumpPaths(false, true).get(1);
+        var c = BumpTraversal.find(points);
+        for (double invalid : new double[] {.01, Double.NaN, Double.POSITIVE_INFINITY}) {
+            var guard = new BumpTraversal(points);
+            guard.update(output(-3, 180, false, 0), c.centerX(), c.laneY(), 180, 8, true, 0);
+            guard.update(output(-3, 180, false, 0), c.centerX(), c.laneY(), 180, 8, true, .02);
+            var stopped = guard.update(output(-3, 180, false, 0),
+                    c.centerX(), c.laneY(), 180, 8, true, invalid);
+            assertEquals(0, stopped.vx());
+            assertEquals("CLOCK INVALID", guard.status());
+            assertFalse(stopped.completionAllowed());
+            assertFalse(stopped.shotAllowed());
+            var expired = guard.update(output(-3, 180, false, 0),
+                    c.centerX(), c.laneY(), 180, 8, true, 2.0);
+            assertEquals(0, expired.vx());
+            assertEquals("CROSSING TIMEOUT", guard.status());
+        }
+    }
+
+    @Test
     void flatAndNonBumpPathsAreUnchangedAndDynamicPowerLeavesModuleHeadroom() {
         var paths = AutoRoutines.trenchBumpPaths(false, false);
         var original = output(-2, 150, true, 100);

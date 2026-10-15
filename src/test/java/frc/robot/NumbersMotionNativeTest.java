@@ -19,6 +19,8 @@ class NumbersMotionNativeTest {
         Numbers robot = null;
         try {
             robot = new Numbers();
+      org.junit.jupiter.api.Assertions.assertFalse(robot.physics.gyroWheelOdometryControlsMotion(),
+          "unqualified changing-steering estimator stays diagnostic-only on Numbers");
             robot.drive.resetPose(new Pose2d(2, 4, Rotation2d.ZERO));
             robot.physics.seedMotionAtRest(new Pose2d(2, 4, Rotation2d.ZERO));
             Thread.sleep(100);
