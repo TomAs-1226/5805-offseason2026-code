@@ -1,5 +1,9 @@
 # Motion integrity after the bump failures - October 14, 2026
 
+Update: see LOCALIZATION_RECOVERY_2026-10-15.md. Finite steering integration now replaces the
+ending-angle approximation below. Camera-sequence recovery is implemented; a single pose remains
+insufficient. This document retains the earlier diagnosis/qualification record.
+
 Numbers now opts into a bounded Physics Core motion observer. The working shot calibration,
 wheel radius, motor IDs, current limits, auto geometry and driver speed settings are preserved.
 The gyro-wheel position model described below is diagnostic-only; the bounded native/IMU observer

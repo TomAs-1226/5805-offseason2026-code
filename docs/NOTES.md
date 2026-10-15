@@ -534,3 +534,18 @@ not grant control. Same-capture shadow camera certification applies when that co
 
 The active snapshot, bump-clock and terminal-arrival fixes remain independent of this trial.
 `getStateCopy()` replaces the mutable native cache reference for coherent physics sampling.
+
+
+### Automatic motion recovery and finite steering intervals — October 15
+
+See LOCALIZATION_RECOVERY_2026-10-15.md. Numbers enables optional camera-trajectory recovery after
+latched motion faults. Held-out post-event camera captures must produce a bounded current velocity
+estimate and agree with fresh native position/velocity before recovery; normal pose observations,
+wheel stopping and timeouts remain insufficient. Invalid intervals, gaps, resets and impacts discard
+the evidence window. Native heading/pose remain under their existing ownership. The optional
+gyro-wheel model now integrates finite steering intervals but stays diagnostic-only. Working shot
+calibration, routes, caps, IDs and Pigeon mount are unchanged. SOCAL_STRATEGY_REVIEW_2026-10-15.md
+separates official alliance results from Match13 model estimates. Robot offline; shop qualification
+and deployment remain outstanding. This supersedes the earlier statement that recovery necessarily
+requires a separately installed physical velocity sensor: a qualified camera sequence can now
+provide bounded translation-velocity evidence while cameras are visible.

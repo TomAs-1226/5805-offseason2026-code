@@ -41,8 +41,13 @@ class NumbersGyroWheelNativeTest {
             var travel = new AutoTravelDrive();
             Phase translation = sample(drive, travel, "translation", 1, 0);
             Phase yaw = sample(drive, travel, "yaw", 0, 1.5);
+            Phase steering = sample(drive, travel, "changing-steering", .8, .8);
             travel.apply(drive, 0, 0, 0);
             assertAll(
+                    () -> assertTrue(steering.eligible >= 20 && steering.maximumTranslationSpeed > .3
+                            && steering.rawYawTravel > .1,"changing steering must actually exercise motion: " + steering),
+                    () -> assertTrue(steering.acceptedFraction() >= .90,
+                            "changing steering interval qualification: " + steering),
                     () -> assertTrue(translation.eligible >= 20, "too few coherent translation frames: " + translation),
                     () -> assertTrue(yaw.eligible >= 20, "too few coherent yaw frames: " + yaw),
                     () -> assertTrue(translation.maximumTranslationSpeed > .3,
@@ -69,7 +74,11 @@ class NumbersGyroWheelNativeTest {
         int eligible = 0, accepted = 0, gaps = 0, stale = 0, logged = 0;
         double maximumTranslationSpeed = 0, maximumYawSpeed = 0, rawYawTravel = 0;
         while (System.nanoTime() - started < 1_800_000_000L) {
-            request.apply(drive, vx, 0, omega);
+            double phaseTime = (System.nanoTime() - started) * 1e-9;
+            boolean changing = label.equals("changing-steering");
+            request.apply(drive, changing ? vx * Math.cos(1.3 * phaseTime) : vx,
+                    changing ? vx * Math.sin(1.3 * phaseTime) : 0,
+                    changing ? omega * Math.sin(1.5 * phaseTime) : omega);
             double now = Utils.getCurrentTimeSeconds();
             double simDt = now - previousSimulationTime;
             if (simDt > 0) drive.updateSimState(simDt, 12);

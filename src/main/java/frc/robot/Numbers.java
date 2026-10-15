@@ -506,6 +506,8 @@ public final class Numbers {
         // acceleration below; Physics Core derives yaw acceleration without the optional pair.
         .accelerationSource(this::freshPhysicsAcceleration)
         .withMotionObserver(true)
+        .withVisionRecovery(true)
+        .recoveryMaxSpeedMps(drive.getMaxSpeedMPS())
         .withGyroWheelOdometry(drivetrain.getModuleLocations()) // Diagnostic trial; control remains off pending qualification.
         .build();
     // Physics Core computes limits; applying them is this class's decision, in periodic(). The
@@ -670,6 +672,10 @@ public final class Numbers {
       Scheduler.getDefault().run();
       SystemCoreStatus.getInstance().publish();
     }
+    CatalystLog.log("Numbers/Localization/Recovery/Enabled", physics.visionRecoveryEnabled());
+    CatalystLog.log("Numbers/Localization/Recovery/Count", physics.visionRecoveryCount());
+    CatalystLog.log("Numbers/Localization/Recovery/Samples", (long) physics.visionRecoverySamples());
+    CatalystLog.log("Numbers/Localization/Recovery/Why", physics.visionRecoveryReason());
     CatalystLog.log("Numbers/Localization/GyroWheel/ControlsMotion", physics.gyroWheelOdometryControlsMotion());
     physics.gyroWheelEstimate().ifPresent(wheels -> {
       CatalystLog.log("Numbers/Localization/GyroWheel/Valid", wheels.valid());
@@ -2170,10 +2176,12 @@ public final class Numbers {
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
             // The independent shadow pose uses capture-time correction weighted by the actual
             // camera uncertainty. Its gyro heading is never replaced by a single tag frame.
-            double agreement = acceptedShadowVisionAgreement(physics,
-                new PoseObservation(pose, timestamp,
-                    Math.hypot(stdDevs.get(0, 0), stdDevs.get(1, 0)) / Math.sqrt(2), "vision"),
-                disagreement);
+            var cameraObservation = new PoseObservation(pose, timestamp,
+                Math.hypot(stdDevs.get(0, 0), stdDevs.get(1, 0)) / Math.sqrt(2), "vision");
+            // Only the actual qualified camera path supplies recovery evidence. The ideal SIM
+            // adapter and ordinary confidence observations cannot populate this window.
+            physics.observeRecoveryPose(cameraObservation);
+            double agreement = acceptedShadowVisionAgreement(physics, cameraObservation, disagreement);
             if (!Double.isFinite(agreement)) {
               CatalystLog.log("Numbers/Localization/RejectedShadowFix", timestamp);
               return; // Native fusion still ran; rejected shadow evidence cannot certify its aim.
