@@ -106,7 +106,8 @@ class SweepPathsTest {
         double vy = 0;
         List<Sample> samples = new ArrayList<>();
         samples.add(new Sample(0, x, y, heading, 0));
-        int intakeFrom = Integer.MAX_VALUE;
+        int intakeFrom = intakeOutAtPoint == 0 ? 0 : Integer.MAX_VALUE;
+        int bumpEntry = AutoRoutines.bumpEntryGate(points);
         boolean shoved = false;
         double tuckGateStarted = Double.NaN;
         for (double t = DT; t < 12.0; t += DT) {
@@ -120,7 +121,9 @@ class SweepPathsTest {
             }
             boolean tucked = firstTuckGateDelay == 0 || Double.isFinite(tuckGateStarted)
                     && t - tuckGateStarted >= firstTuckGateDelay;
-            PathFollower.Output out = follower.update(x, y, heading, DT, tucked);
+            PathFollower.Output out = follower.update(x, y, heading, DT,
+                    gate -> gate == bumpEntry || tucked,
+                    gate -> gate != bumpEntry);
             if (firstTuckGateDelay > 0 && !Double.isFinite(tuckGateStarted) && out.holdingAtGate()) {
                 tuckGateStarted = t;
             }
@@ -158,11 +161,11 @@ class SweepPathsTest {
         int[] intakeAt = AutoRoutines.trenchBumpIntakeOutAt();
         return List.of(
                 drive("Sweep 1 out", p.get(0), intakeAt[0]),
-                // The operational tuck is confirmed before the return gate opens.
-                drive("Sweep 1 back", p.get(1), -1, null, 0, p.get(1).size() - 2),
+                // Both physical returns keep the intake deployed through the open bump.
+                drive("Sweep 1 back", p.get(1), 0, null, 0, p.get(1).size() - 2),
                 drive("Sweep 1 shooting", p.get(2), 0),
                 drive("Sweep 2 out", p.get(3), intakeAt[1]),
-                drive("Sweep 2 back", p.get(4), -1, null, 0, p.get(4).size() - 2),
+                drive("Sweep 2 back", p.get(4), 0, null, 0, p.get(4).size() - 2),
                 drive("Sweep 2 shooting", p.get(5), 0));
     }
 
@@ -257,7 +260,7 @@ class SweepPathsTest {
                 for (double[] c : quad) {
                     // G403: nothing of the robot goes over the centre line in auto.
                     assertTrue(c[0] < L / 2 - 0.05, String.format(
-                            "%s is at the centre line at t=%.2f: a corner at x=%.2f", run.label, s.t(), c[0]));
+                            "%s is at the centre line at t=%.2f: a corner at x=%.6f (bound %.6f), pose=%s", run.label, s.t(), c[0], L / 2 - .05, s));
                 }
             }
             for (Box box : SOLID) {
@@ -273,20 +276,9 @@ class SweepPathsTest {
                 assertTrue(offSquare < 4.0, String.format(
                         "%s is turning under the trench at t=%.2f: heading %.1f", run.label, s.t(), s.headingDeg()));
             }
-            double bodyMinX = Double.POSITIVE_INFINITY;
-            double bodyMaxX = Double.NEGATIVE_INFINITY;
-            for (double[] corner : quad) {
-                bodyMinX = Math.min(bodyMinX, corner[0]);
-                bodyMaxX = Math.max(bodyMaxX, corner[0]);
-            }
-            boolean touchingBump = bodyMaxX > LINE_X - BUMP_HALF_X
-                    && bodyMinX < LINE_X + BUMP_HALF_X && !underTrench;
-            if (touchingBump) {
-                // Square to it either way: end-on, or sideways with the intake toward the trench.
-                double offSquare = Math.abs(Math.IEEEremainder(s.headingDeg(), 90.0));
-                assertTrue(offSquare < 6.0, String.format(
-                        "%s is not square to the bump at t=%.2f: heading %.1f", run.label, s.t(), s.headingDeg()));
-            }
+            // An open bump crossing may be sideways or oblique. The complete deployed
+            // rectangle is already checked against the hub/barriers above; no square-yaw
+            // assumption can substitute for that footprint check.
             if (Math.abs(s.x() - LINE_X) < BUMP_HALF_X && !underTrench) {
                 assertTrue(s.speed() <= AutoRoutines.BUMP_SPEED + 0.10,
                         run.label + " exceeds the bounded ramp traversal cap: " + s.speed());
@@ -308,16 +300,16 @@ class SweepPathsTest {
     }
 
     @Test
-    void shovedTowardTheBarrierBeforeTheBumpItSquaresUpBeforeClimbing() {
+    void shovedTowardTheBarrierBeforeTheBumpItCorrectsPositionWithIntakeDeployed() {
         List<PathPoint> back = AutoRoutines.trenchBumpPaths(false, false).get(1);
         // Knocked 0.7 m toward the trench side and turned, on its way to the bump: in front of the
         // barrier, where coming straight back onto the path would cross the bump's corner at an angle.
-        Run hit = drive("Sweep 1 back, shoved before the bump", back, -1, new Shove(0.5, 0.0, 0.7, 30));
+        Run hit = drive("Sweep 1 back, shoved before the bump", back, 0, new Shove(0.5, 0.0, 0.7, 30));
         assertArrivesAndTouchesNothing(hit, 7.0);
     }
 
     @Test
-    void shovedAtTheTrenchMouthItLinesUpBeforeGoingIn() {
+    void shovedAtSecondDepartureItRecoversBeforeTheFuelStrip() {
         List<PathPoint> out = AutoRoutines.trenchBumpPaths(false, false).get(3);
         int intakeAt = AutoRoutines.trenchBumpIntakeOutAt()[1];
         // Knocked off the trench's line as it sets off from in front of the mouth.
@@ -325,7 +317,7 @@ class SweepPathsTest {
         double when = 0.1;
         for (Shove shove : List.of(
                 new Shove(when, 0.15, -0.40, 20), new Shove(when, 0.10, 0.08, -20), new Shove(when, -0.5, -0.6, 40))) {
-            Run hit = drive("Sweep 2 out, shoved at the trench mouth " + shove, out, intakeAt, shove);
+            Run hit = drive("Sweep 2 out, shoved at departure " + shove, out, intakeAt, shove);
             assertArrivesAndTouchesNothing(hit, 9.0);
         }
     }
@@ -406,7 +398,7 @@ class SweepPathsTest {
                 .filter(RoutineStep.DrivePathEither.class::isInstance).map(RoutineStep.DrivePathEither.class::cast)
                 .findFirst().orElseThrow();
         boolean trenchIsGated = out.whenPoseIsFresh().bluePoints().stream().anyMatch(p -> p.gateM() > 0 && p.gateM() <= 0.15);
-        assertTrue(trenchIsGated, "the way out by the trench has a gate at its mouth");
+        assertTrue(trenchIsGated, "the second open bump departure retains its position gate");
         PathPoint a = out.whenPoseIsFresh().bluePoints().get(out.whenPoseIsFresh().bluePoints().size() - 1);
         PathPoint b = out.otherwise().bluePoints().get(out.otherwise().bluePoints().size() - 1);
         assertEquals(a.x(), b.x(), 1e-9, "both ways out end at the same place");
@@ -497,8 +489,8 @@ class SweepPathsTest {
                         assertEquals(7.24, mouthX, 1e-9,
                                 "centerward hunt retains the square intake mouth at the new depth");
                     } else if (leg == 3) {
-                        // The deeper second-pass candidate failed footprint and reserve checks.
-                        // Retain the original short strip rather than weakening those protections.
+                        // The flowing approach preserves the original short collection strip
+                        // while retaining the full deployed envelope inside the unchanged bounds.
                         assertEquals(7.52, far.x(), 1e-9);
                         assertEquals(right ? 105 : -105, far.headingDeg(), 1e-9);
                         var end = points.get(points.size() - 1);
@@ -547,10 +539,10 @@ class SweepPathsTest {
                 // rearms a cleared gate when the robot returns behind its incoming entry plane.
                 // Every subsequent linear leg must remain forward of that plane, even on the
                 // intentionally backward Fuel sweep; checking all vertices checks those legs too.
-                int gateIndex = 3;
+                int gateIndex = points.size() - 4;
                 PathPoint gate = points.get(gateIndex);
                 PathPoint before = points.get(gateIndex - 1);
-                assertTrue(gate.gateM() > .15, "this is the Fuel heading gate, not the tucked crossing gate");
+                assertTrue(gate.gateM() > .15, "this is the Fuel heading gate, after the deployed crossing position gate");
                 double dx = gate.x() - before.x();
                 double dy = gate.y() - before.y();
                 double length = Math.hypot(dx, dy);
@@ -575,13 +567,13 @@ class SweepPathsTest {
         assertEquals(.50, Math.hypot(shallow.get(0).get(4).x() - shallow.get(0).get(3).x(),
                 shallow.get(0).get(4).y() - shallow.get(0).get(3).y()), 1e-9);
         assertEquals(2.2, shallow.get(3).get(3).maxSpeedMps(), 1e-9);
-        assertEquals(2.6, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(0).get(2).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(0).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.6, deep.get(0).get(4).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(3).get(4).maxSpeedMps(), 1e-9,
                 "both hub-side corners brake before the outward component can overshoot the corridor");
-        assertEquals(2.6, deep.get(3).get(5).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, deep.get(3).get(5).maxSpeedMps(), 1e-9);
         assertEquals(.50, Math.hypot(deep.get(0).get(4).x() - deep.get(0).get(3).x(),
                 deep.get(0).get(4).y() - deep.get(0).get(3).y()), 1e-9);
         for (List<List<PathPoint>> paths : List.of(shallow, deep)) {
@@ -630,7 +622,7 @@ class SweepPathsTest {
                     var start = points.get(points.size() - 2);
                     var end = points.get(points.size() - 1);
                     assertTrue(Math.hypot(start.x() - end.x(), start.y() - end.y()) >= 1.25 - 1e-9);
-                    var run = drive("moving return", points, -1, null, 0, points.size() - 2);
+                    var run = drive("moving return", points, 0, null, 0, points.size() - 2);
                     double firstMovingAt = run.samples.stream().filter(s -> s.x <= start.x())
                             .findFirst().orElseThrow().t;
                     double movingSeconds = run.seconds() - firstMovingAt;
@@ -647,12 +639,12 @@ class SweepPathsTest {
     }
 
     @Test
-    void onePassCurrentFirstRouteRetainsDeadlineMarginWithObservedTuckWait() {
+    void onePassCurrentFirstRouteHasNoBumpTuckWaitAndRetainsDeadlineMargin() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
                 var paths = AutoRoutines.trenchBumpPaths(right, deep);
                 double total = drive("one-pass out", paths.get(0), 1).seconds()
-                        + drive("one-pass moving return", paths.get(1), -1, null, 2.76,
+                        + drive("one-pass moving return", paths.get(1), 0, null, 2.76,
                                 paths.get(1).size() - 2).seconds() + 3.25;
                 assertTrue(total < 19.0, "one pass retains a full second of time margin: " + total);
             }
@@ -712,7 +704,7 @@ class SweepPathsTest {
     }
 
     @Test
-    void observedFirstTuckWaitStillReservesACompleteSecondPass() {
+    void unavailableTuckSensorDoesNotDelayEitherPassOrConsumeItsReserve() {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
                 for (boolean red : new boolean[] {false, true}) {
@@ -720,25 +712,108 @@ class SweepPathsTest {
                     var paths = red ? authored.stream()
                             .map(points -> points.stream().map(AutoRoutines::flipped).toList()).toList() : authored;
                     double firstTravel = drive("first out", paths.get(0), 1).seconds()
-                            + drive("first return delayed tuck", paths.get(1), -1, null, 2.76,
+                            + drive("first return with unavailable tuck", paths.get(1), 0, null, 2.76,
                                     paths.get(1).size() - 2).seconds()
                             + drive("first shot marker", paths.get(2), 0).seconds();
                     double first = firstTravel + AutoRoutines.firstVolleyFinishSeconds(firstTravel);
-                    double second = drive("second out", paths.get(3), 2).seconds()
-                            + drive("second return", paths.get(4), -1, null, 0,
+                    double second = drive("second out", paths.get(3), 0).seconds()
+                            + drive("second return", paths.get(4), 0, null, 0,
                                     paths.get(4).size() - 2).seconds()
                             + drive("second shot marker", paths.get(5), 0).seconds()
                             + AutoRoutines.trenchBumpShotFinishSeconds(1, deep);
-                    System.out.printf("[delayed tuck right=%s deep=%s red=%s] first %.2f second %.2f finish %.2f%n",
+                    System.out.printf("[deployed crossing right=%s deep=%s red=%s] first %.2f second %.2f finish %.2f%n",
                             right, deep, red, first, second, first + second);
                     var steps = AutoRoutines.trenchBumpSteps(right, deep);
                     var admission = (RoutineStep.OnlyIfBefore) steps.get(steps.size() - 1);
                     assertTrue(second <= AutoRoutines.SWEEP_2_RESERVE_S, "complete second cycle must fit its reserve");
                     boolean admitted = first < admission.beforeSeconds();
-                    System.out.printf("[delayed tuck] second admitted=%s%n", admitted);
-                    assertTrue(admitted, "observed first tuck wait must still admit the second");
+                    System.out.printf("[deployed crossing] second admitted=%s%n", admitted);
+                    assertTrue(admitted, "an unavailable tuck sensor must not delay admission of the second");
                     assertTrue(first + second < AutoRoutines.AUTO_DEADLINE_S,
                             "both passes must fit before the actual abort");
+                }
+            }
+        }
+    }
+
+    @Test
+    void flowingSecondDepartureKeepsTheFullDeployedBodyClearAfterShoves() {
+        AutoRoutines.centerStart(false);
+        assertEquals(0, AutoRoutines.trenchBumpIntakeOutAt()[1]);
+        assertEquals(0, AutoRoutines.trenchBumpIntakeOutAt()[2]);
+        for (boolean deep : new boolean[] {false, true}) {
+            var left = AutoRoutines.trenchBumpPaths(false, deep).get(3);
+            assertEquals(8, left.size());
+            assertEquals(6.15, left.get(2).x(), 1e-9, "retain the full bump exit before turning");
+            assertEquals(5.464, left.get(2).y(), 1e-9);
+            assertEquals(150, left.get(2).headingDeg(), 1e-9);
+            assertEquals(6.30, left.get(3).x(), 1e-9);
+            assertEquals(6.95, left.get(3).y(), 1e-9);
+            assertEquals(150, left.get(3).headingDeg(), 1e-9);
+            assertEquals(deep ? 7.24 : 7.52, left.get(5).x(), 1e-9,
+                    "the flowing approach preserves the previous collection depth");
+            assertEquals(left.get(5).x() - .40, left.get(4).x(), 1e-9);
+            assertEquals(6.45, left.get(4).y(), 1e-9);
+            assertTrue(left.get(4).gateM() > .15, "collection heading gate follows the raised approach");
+            for (int i = 3; i <= 6; i++) assertEquals(2.2, left.get(i).maxSpeedMps(), 1e-9,
+                    "shed outward speed before the strip and retain the cap until half a metre inward");
+            for (boolean right : new boolean[] {false, true}) {
+                var blue = right ? AutoRoutines.mirrored(left) : left;
+                for (boolean red : new boolean[] {false, true}) {
+                    var world = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
+                    for (Shove shove : new Shove[] {null,
+                            new Shove(.10, .15, -.40, 20), new Shove(.10, .10, .08, -20),
+                            new Shove(.10, -.50, -.60, 40)}) {
+                        Run run = drive("flowing second departure", world, 0, shove, 1000);
+                        var canonical = red ? new Run(run.label(), blue, run.samples().stream()
+                                .map(a -> new Sample(a.t(), L - a.x(), W - a.y(),
+                                        Math.IEEEremainder(a.headingDeg() + 180, 360), a.speed())).toList(), 0) : run;
+                        assertArrivesAndTouchesNothing(canonical, 7, deep);
+                        double fuelContact = 0;
+                        for (Sample a : canonical.samples()) {
+                            double[][] quad = outline(a, true);
+                            for (double[] c : quad) assertTrue(
+                                    (deep ? L / 2 - .40 : L / 2 - .05) - c[0] >= .02,
+                                    "retain extra tracking margin inside the unchanged boundary: " + a);
+                            boolean mouthInFuel = false;
+                            for (int i = 0; i < 2; i++) mouthInFuel |= quad[i][0] > FUEL.x0 && quad[i][0] < FUEL.x1
+                                    && quad[i][1] > FUEL.y0 && quad[i][1] < FUEL.y1;
+                            if (mouthInFuel) fuelContact += a.speed() * DT;
+                        }
+                        assertTrue(fuelContact > 1, "the flowing approach still sweeps placed Fuel: " + fuelContact);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void bothReturnsAndSecondDepartureKeepDeployedFootprintWithoutATuckWait() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean deep : new boolean[] {false, true}) {
+                for (boolean red : new boolean[] {false, true}) {
+                    var blue = AutoRoutines.trenchBumpPaths(right, deep);
+                    var paths = red ? blue.stream().map(p -> p.stream()
+                            .map(AutoRoutines::flipped).toList()).toList() : blue;
+                    for (int leg : new int[] {1, 3, 4}) {
+                        var points = paths.get(leg);
+                        int shot = leg == 3 ? -1 : points.size() - 2;
+                        Run available = drive("deployed leg " + leg, points, 0, null, 0, shot);
+                        Run unavailable = drive("deployed leg " + leg, points, 0, null, 1000, shot);
+                        assertEquals(available.seconds(), unavailable.seconds(), 1e-9,
+                                "open bump never waits for a tuck confirmation");
+                        assertEquals(0, unavailable.intakeFrom(), "deployed from departure");
+                        Run canonical = red ? new Run(unavailable.label(), blue.get(leg),
+                                unavailable.samples().stream().map(s -> new Sample(s.t(),
+                                        L - s.x(), W - s.y(), Math.IEEEremainder(s.headingDeg() + 180, 360),
+                                        s.speed())).toList(), 0) : unavailable;
+                        assertArrivesAndTouchesNothing(canonical, 7, deep);
+                        var crossing = BumpTraversal.find(blue.get(leg));
+                        assertTrue(crossing != null, "each physical bump crossing is detected");
+                        double expected = blue.get(leg).get(0).headingDeg();
+                        assertEquals(0, Math.IEEEremainder(crossing.headingDeg() - expected, 360), 1e-9,
+                                "retain collection/shot yaw through the open bump");
+                    }
                 }
             }
         }
@@ -808,10 +883,10 @@ class SweepPathsTest {
                 var paths = red ? blue.stream().map(p -> p.stream().map(AutoRoutines::flipped).toList()).toList() : blue;
                 for (double tuckDelay : new double[] {0, 2.76}) {
                     List<Run> runs = List.of(drive("undercut first out", paths.get(0), 1),
-                            drive("undercut first back", paths.get(1), -1, null, tuckDelay, paths.get(1).size() - 2),
+                            drive("undercut first back", paths.get(1), 0, null, tuckDelay, paths.get(1).size() - 2),
                             drive("undercut first shot", paths.get(2), -1),
-                            drive("undercut second out", paths.get(3), 2),
-                            drive("undercut second back", paths.get(4), -1, null, 0, paths.get(4).size() - 2),
+                            drive("undercut second out", paths.get(3), 0),
+                            drive("undercut second back", paths.get(4), 0, null, 0, paths.get(4).size() - 2),
                             drive("undercut second shot", paths.get(5), -1));
                     for (int leg = 0; leg < runs.size(); leg++) {
                         Run run = runs.get(leg);
@@ -821,10 +896,10 @@ class SweepPathsTest {
                         assertArrivesAndTouchesNothing(canonical, 7.0);
                         double fuelContact = 0;
                         for (Sample s : canonical.samples()) {
-                            double[][] quad = outline(s, true); // Conservative even during incomplete stow.
+                            double[][] quad = outline(s, true); // Full deployed envelope throughout bump travel.
                             for (double[] corner : quad) {
                                 assertTrue(corner[0] <= L / 2 - .40,
-                                        "partner corridor breached: " + run.label() + " t=" + s.t() + " x=" + corner[0]);
+                                        "partner corridor breached: " + run.label() + " t=" + s.t() + " x=" + corner[0] + " bound=" + (L / 2 - .40) + " pose=" + s);
                             }
                             boolean mouthTouches = false;
                             for (int corner = 0; corner < 2; corner++) {
@@ -845,7 +920,7 @@ class SweepPathsTest {
                     System.out.printf("[undercut right=%s red=%s tuck=%.2f] first %.2f second %.2f total %.2f%n",
                             right, red, tuckDelay, first, second, first + second);
                     assertTrue(second <= AutoRoutines.SWEEP_2_RESERVE_S, "complete second route fits unchanged reserve");
-                    assertTrue(first < cutoff, "both passes admitted even with observed first tuck delay");
+                    assertTrue(first < cutoff, "both passes admitted without waiting for the tuck sensor");
                     assertTrue(first + second < AutoRoutines.AUTO_DEADLINE_S);
                     if (tuckDelay == 0) assertTrue(first + second <= 19.0, "retain nominal deadline margin");
                 }
@@ -868,7 +943,7 @@ class SweepPathsTest {
             Map<String, Object> entry = catalogEntry(routine.label, routine.startBlue,
                     "Placed start. Both strips at own-side X7.24 reach 0.30m closer to midfield with deeper outer-Fuel contact. "
                             + "The whole authored footprint is kept below midfield minus .40m; partner dimensions/tracking remain unverified. "
-                    + "Normal shot readiness and whole-body/tuck/gyro gates remain active. "
+                    + "Open bump crossings retain deployed intake/yaw with position correction; whole-body/gyro shot gates remain active. "
                     + "Authoring a path does not guarantee physical tracking or ball collection.");
             List<Map<String, Object>> paths = new ArrayList<>();
             entry.put("phases", catalogPhases(steps, new String[] {"initial setup"}, paths, "always"));
@@ -933,7 +1008,7 @@ class SweepPathsTest {
                 "trenchWidthM", TRENCH_Y, "barrierWidthM", BARRIER_Y, "bumpWidthM", BUMP_Y));
         catalog.put("robot", Map.of("bumperLengthM", LENGTH, "bumperWidthM", WIDTH, "deployedReachPastBumperM", INTAKE_REACH));
         catalog.put("selectionCaveat", "Selected on dashboard runs the chooser. A specifically named Driver Station auto runs itself.");
-        catalog.put("gateCaveat", "gateM and tuckGateRadiusM describe the same heading/alignment gate; actual tuck is also checked at authored crossings.");
+        catalog.put("gateCaveat", "Collection gates still require heading alignment. Deployed open-bump entries require position only, without heading or tuck waits; trench routes still require actual tuck.");
         catalog.put("autos", autos);
         String json = MiniJson.pretty(catalog);
         assertEquals(8, ((List<?>) MiniJson.readObject(json).get("autos")).size());
@@ -975,12 +1050,13 @@ class SweepPathsTest {
         result.put("timeoutSeconds", step.timeoutSeconds());
         result.put("conditional", condition);
         result.put("intakeAtStart", intake);
+        result.put("bumpMode", step.bumpMode().name());
         result.put("requestAtPoint", step.requestAtPoint());
         result.put("request", step.request() == null ? null : step.request().name());
         result.put("shootFromPoint", step.shootFromPoint());
         if (step.shootFromPoint() >= 0) {
             result.put("postClearScoringCapMps", frc.robot.aiming.ShotAim.SCORE_SPEED_CAP_MPS);
-            result.put("markerGuard", "whole-body clearance, actual tuck and fresh level gyro before shooting");
+            result.put("markerGuard", "whole deployed body clearance and fresh level gyro before shooting");
         }
         return result;
     }
@@ -996,7 +1072,7 @@ class SweepPathsTest {
                     phase.put("request", request.request().name());
                     if (request.request() == RobotRequest.STOW_INTAKE) intake[0] = "tucked";
                     if (request.request() == RobotRequest.START_INTAKE) intake[0] = "collecting";
-                    if (request.request() == RobotRequest.STOP_INTAKE) intake[0] = "rollers stopped; carriage awaits stow";
+                    if (request.request() == RobotRequest.STOP_INTAKE) intake[0] = "held collection released; carriage remains deployed; auto OUT may continue collection";
                     if (request.request() == RobotRequest.PREPARE_SCORE) intake[0] = "scoring compaction";
                 }
                 case RoutineStep.Power power -> { phase.put("type", "power"); phase.put("state", power.state().name()); }
@@ -1157,7 +1233,7 @@ class SweepPathsTest {
             od.append(String.format(Locale.ROOT, "%s%.1f,%.1f ", od.length() == 0 ? "M" : "L", sx(p.x()), sy(p.y())));
         }
         s.append(String.format(Locale.ROOT, "<path d='%s' fill='none' stroke='#1a7f37' stroke-width='2.5' stroke-dasharray='7 6'/>%n", od));
-        // Gates: where it waits until it is lined up.
+        // Gates: position corridors; open bump entries do not require a yaw turn.
         for (Run r : runs) {
             for (PathPoint p : r.points) {
                 if (p.gateM() > 0) {
@@ -1190,7 +1266,7 @@ class SweepPathsTest {
             }
         }
         s.append(String.format(Locale.ROOT,
-                "<text x='20' y='%.0f' font-size='13' fill='#444'>It shoots while driving the purple and pink legs. Diamonds are gates: it lines up there first. Dashed green: sweep 2 over the bump instead.</text>%n",
+                "<text x='20' y='%.0f' font-size='13' fill='#444'>It shoots while driving the purple and pink legs. Diamonds are position gates; open bumps retain travel yaw and deployed intake. Dashed green: sweep 2 over the bump instead.</text>%n",
                 ly + 48));
         s.append("</svg>\n");
         return s.toString();

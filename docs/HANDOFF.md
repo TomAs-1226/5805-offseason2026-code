@@ -1,5 +1,12 @@
 # Numbers: handoff, 2026-10-08
 
+## October 15: deployed sideways bump crossings
+
+The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older
+square-heading/tuck-before-bump descriptions below. Sweep bump crossings retain intake extension
+and correct position without a mandatory bump-facing turn. Initial trench stow, normal shot
+agitation and physical/navigation protections remain. Robot validation/deployment is outstanding.
+
 ## October 10: after practice-field tuning
 
 See [field follow-up](FIELD_FOLLOWUP_2026-10-10.md) for the latest recovery, alignment,

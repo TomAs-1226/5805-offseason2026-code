@@ -605,57 +605,55 @@ class AutoDeadlineSimTest {
     }
 
     @Test
-    void deepReturnStartsPrespinAndStowTogetherAndLeavesOnPartialClearanceWithoutAnotherWait() {
+    void deepReturnStartsPrespinAndTravelWithoutWaitingForRetractionOrBumpFacingYaw() {
         var nt = org.wpilib.networktables.NetworkTableInstance.getDefault()
                 .getTable("Catalyst/Numbers/Auto");
-        for (boolean red : new boolean[] {false, true}) {
-            var back = AutoRoutines.undercutPaths(false).get(1);
-            PathPoint entry = back.stream().filter(p -> p.gateM() > 0 && p.gateM() <= .12)
-                    .findFirst().orElseThrow();
-            PathPoint actual = red ? AutoRoutines.flipped(entry) : entry;
-            robot.drive.resetPose(new org.wpilib.math.geometry.Pose2d(actual.x(), actual.y(),
-                    org.wpilib.math.geometry.Rotation2d.fromDegrees(actual.headingDeg())));
-            boolean[] bumpClear = {false};
-            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> red,
-                    null, () -> true, () -> false, context().movingAim(), () -> bumpClear[0]);
-            String label = "Concurrent partial-clear return " + red;
-            nt.getEntry("Path").setString("");
-            Command command = AutoRoutines.toCommand(List.of(
-                    new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
-                    new RoutineStep.Request(RobotRequest.STOP_INTAKE),
-                    new RoutineStep.Request(RobotRequest.STOW_INTAKE),
-                    new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
-                    new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
-                    new RoutineStep.DrivePath(label, back, 7, back.size() - 2,
-                            RobotRequest.PREPARE_SCORE, back.size() - 2)), ctx);
-            run(command, .06);
-            assertEquals(label, nt.getEntry("Path").getString(""),
-                    "ordered return preparation must not consume separate scheduler handovers");
-            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
-            assertTrue(robot.hopperManager.operatorWantsStow());
-            assertEquals(frc.robot.managers.HopperManagerState.IDLE_STOWED, robot.hopperManager.getState());
-            assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
-            assertTrue(robot.shooter.getMechanism().getSetpoint() > 0, "real flywheel prespin while gate waits");
-            assertInstanceOf(com.ctre.phoenix6.controls.NeutralOut.class,
-                    robot.feeder.getMechanism().getMotor().getTalonFX().getAppliedControl());
-            run(command, .18);
-            assertTrue(nt.getEntry("HoldingAtGate").getBoolean(false));
-            assertFalse(nt.getEntry("IntakeBumpReady").getBoolean(true));
-            assertTrue(nt.getEntry("ProgressM").getDouble(Double.NaN)
-                    <= new PathFollower(back, PathFollower.Limits.DEFAULT).distanceAt(back.indexOf(entry)) + 1e-6,
-                    "closed clearance holds route progress at the entry; native pose settling is still allowed");
-            bumpClear[0] = true; // Both sides clear the bump, but exact full-stow remains FALSE.
-            run(command, .02);
-            assertFalse(nt.getEntry("HoldingAtGate").getBoolean(true));
-            double towardHome = (red ? 1 : -1) * nt.getEntry("RequestedVxMps").getDouble(0);
-            assertTrue(towardHome > .05, "partial clearance releases forward drive on the next path frame");
-            assertFalse(nt.getEntry("IntakeTucked").getBoolean(true), "no full-stow shortcut in the fixture");
-            assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
-            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
-            Scheduler.getDefault().cancel(command);
-            Scheduler.getDefault().run();
-            robot.robotManager.periodic();
-            robot.hopperManager.periodic();
+        for (boolean right : new boolean[] {false, true}) {
+          for (boolean red : new boolean[] {false, true}) {
+            for (int leg : new int[] {1, 4}) {
+                var back = AutoRoutines.trenchBumpPaths(right, true).get(leg);
+                PathPoint entry = back.get(AutoRoutines.bumpEntryGate(back));
+                PathPoint actual = red ? AutoRoutines.flipped(entry) : entry;
+                var pose = new org.wpilib.math.geometry.Pose2d(actual.x(), actual.y(),
+                        org.wpilib.math.geometry.Rotation2d.fromDegrees(actual.headingDeg() + 20));
+                var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> red,
+                        null, () -> true, () -> false, context().movingAim(), () -> false,
+                        () -> pose, () -> true);
+                robot.robotManager.cancelStowDeployRequest();
+                String label = "Deployed concurrent return " + right + red + leg;
+                nt.getEntry("Path").setString("");
+                Command command = AutoRoutines.toCommand(List.of(
+                        new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
+                        new RoutineStep.Request(RobotRequest.STOP_INTAKE),
+                        new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
+                        new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
+                        new RoutineStep.DrivePath(label, back, 7, back.size() - 2,
+                                RobotRequest.PREPARE_SCORE, back.size() - 2).withDeployedBump()), ctx);
+                run(command, .08);
+                assertEquals(label, nt.getEntry("Path").getString(""),
+                        "return preparation must not consume separate scheduler handovers");
+                assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
+                assertFalse(robot.hopperManager.operatorWantsStow());
+                assertNotEquals(frc.robot.managers.HopperManagerState.IDLE_STOWED, robot.hopperManager.getState());
+                assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
+                assertTrue(robot.shooter.getMechanism().getSetpoint() > 0, "prespin during travel");
+                assertFalse(nt.getEntry("HoldingAtGate").getBoolean(true));
+                assertFalse(nt.getEntry("IntakeTucked").getBoolean(true));
+                assertFalse(nt.getEntry("IntakeBumpReady").getBoolean(true));
+                double towardHome = (red ? 1 : -1) * nt.getEntry("RequestedVxMps").getDouble(0);
+                assertTrue(towardHome > .05, "drive while yaw corrects, with no clearance wait");
+                var feeder = robot.feeder.getMechanism().getMotor().getTalonFX().getAppliedControl();
+                if (feeder instanceof com.ctre.phoenix6.controls.VoltageOut volts) {
+                    assertTrue(volts.Output <= 0, "no forward feed before physical clearance and readiness");
+                } else {
+                    assertInstanceOf(com.ctre.phoenix6.controls.NeutralOut.class, feeder);
+                }
+                Scheduler.getDefault().cancel(command);
+                Scheduler.getDefault().run();
+                robot.robotManager.periodic();
+                robot.hopperManager.periodic();
+            }
+          }
         }
     }
 

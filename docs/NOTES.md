@@ -1,5 +1,12 @@
 # What the port found
 
+## October 15: deployed sideways bump crossings
+
+The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older
+square-heading/tuck-before-bump descriptions below. Sweep bump crossings retain intake extension
+and correct position without a mandatory bump-facing turn. Initial trench stow, normal shot
+agitation and physical/navigation protections remain. Robot validation/deployment is outstanding.
+
 October 10 Q24: Thomas confirmed a slipping left intake pulley and authorized right-only CAN 31
 on can_s4. CAN 50 stays neutral; Find motor refuses it. See the field follow-up for log evidence,
 limits, repair/restoration instructions and the required one-ball check.

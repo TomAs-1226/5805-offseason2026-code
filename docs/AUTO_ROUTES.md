@@ -1,5 +1,9 @@
 # Current Numbers autonomous routes
 
+October 15 [deployed sideways bump update](AUTO_DEPLOYED_BUMP_2026-10-15.md): sweep autos keep
+the intake out, correct position without a bump-facing yaw wait, and use a flowing second-pass
+approach at the original collection depth. Initial trench stow and normal shot guards remain.
+
 October 12 center-reach follow-up: [current deep collection](AUTO_CENTER_REACH_2026-10-12.md)
 uses X7.24 m on both strips, 0.30 m closer to midfield, with a 0.40 m full-footprint buffer.
 This supersedes the wider undercut geometry described in the historical sections below.
@@ -12,9 +16,9 @@ normal/special factories are not offered.
 
 | Auto | What it does |
 | --- | --- |
-| Left deep 1-pass | Depot-side trench out, deep collection, tucked square bump return, moving shot after ramp clearance, 2-3.25-second aimed finish. |
+| Left deep 1-pass | Depot-side trench out, deep collection, deployed sideways bump return, moving shot after ramp clearance, 2-3.25-second aimed finish. |
 | Right deep 1-pass | Mirrored outpost-side version. |
-| Left deep 2-sweep | Same first pass, then the shorter second strip when enough deadline reserve remains; tucked bump crossings and moving returns. |
+| Left deep 2-sweep | Same first pass, then the shorter second strip when enough deadline reserve remains; deployed bump crossings and moving returns. |
 | Right deep 2-sweep | Mirrored outpost-side version. |
 | Left trench disruptor | Same starting mark as Left deep 1-pass. Exit the trench tucked, curve toward midfield, then sweep the neutral Fuel strip with the bumpers; no collection or shooting. |
 | Right trench disruptor | Same starting mark as Right deep 1-pass, mirrored curve and bumper sweep. |

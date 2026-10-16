@@ -76,7 +76,7 @@ public final class PathFollower {
     private static final double SEARCH_BACK_M = 1.2;
     private static final double REWIND_MIN_M = 0.15;
     private static final double REWIND_IMPROVEMENT_M = 0.10;
-    /** Both trench and faster bump traversal must be square before the gate opens. */
+    /** Default gates require heading alignment; an explicit open-bump policy can waive it. */
     private static final double GATE_HEADING_DEG = 5.0;
     private static final double TIGHT_GATE_M = 0.15;
 
@@ -189,6 +189,12 @@ public final class PathFollower {
 
     /** Per-authored-gate prerequisites: a bump clearance cannot open a different trench gate. */
     public Output update(double x, double y, double headingDeg, double dtSeconds, IntPredicate tightGateOpen) {
+        return update(x, y, headingDeg, dtSeconds, tightGateOpen, gate -> true);
+    }
+
+    /** An open bump may require position alignment without a stationary yaw alignment. */
+    public Output update(double x, double y, double headingDeg, double dtSeconds,
+            IntPredicate tightGateOpen, IntPredicate headingRequired) {
         double offPath = locate(x, y);
         int leg = legAt(progress);
         PathPoint end = points.get(points.size() - 1);
@@ -217,7 +223,8 @@ public final class PathFollower {
             double headingOff = Math.abs(Math.IEEEremainder(g.headingDeg() - headingDeg, 360.0));
             double headingTol = GATE_HEADING_DEG;
             boolean tight = g.gateM() <= TIGHT_GATE_M;
-            boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol
+            boolean linedUp = offPath <= g.gateM() && Double.isFinite(headingDeg)
+                    && (!headingRequired.test(gate) || headingOff <= headingTol)
                     && (!tight || tightGateOpen.test(gate));
             if (linedUp && at[gate] - progress < GATE_REACHED_M) {
                 gateCleared = gate;

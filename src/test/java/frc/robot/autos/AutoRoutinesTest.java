@@ -39,9 +39,11 @@ class AutoRoutinesTest {
                 assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
             }
             var second = paths.get(3);
-            assertEquals(6.85, second.get(3).x(), EPS);
-            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464,
-                    second.get(3).y(), EPS);
+            assertEquals(6.30, second.get(3).x(), EPS);
+            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.95 : 6.95, second.get(3).y(), EPS);
+            assertEquals(6.84, second.get(4).x(), EPS);
+            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.45 : 6.45,
+                    second.get(4).y(), EPS);
             var steps = AutoRoutines.undercutSteps(right);
             var firstOut = (RoutineStep.DrivePath) steps.stream()
                     .filter(RoutineStep.DrivePath.class::isInstance).findFirst().orElseThrow();
@@ -57,28 +59,61 @@ class AutoRoutinesTest {
     }
 
     @Test
-    void bothDeepReturnsPrepareYawBeforeThePhysicalGateWithoutRotatingIntoPartnerCorridor() {
-        double radius = Math.hypot(.864 / 2 + .17
-                + (frc.robot.deploy.Deploy.MAX_OPERATIONAL_LENGTH_INCHES
-                    - frc.robot.deploy.Deploy.MAX_LENGTH_INCHES) * .0254, .902 / 2);
-        double corridor = frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .40;
+    void bothReturnsKeepCollectionYawAcrossTheBumpAndSecondDepartureKeepsShotYaw() {
         for (boolean right : new boolean[] {false, true}) {
             var paths = AutoRoutines.trenchBumpPaths(right, true);
             for (int leg : new int[] {1, 4}) {
                 var back = paths.get(leg);
                 assertEquals(right ? 90 : -90, back.get(0).headingDeg(), EPS);
-                assertEquals(7.05, back.get(1).x(), EPS);
-                assertEquals(back.get(0).headingDeg(), back.get(1).headingDeg(), EPS,
-                        "retain collection heading until the full rotation envelope is clear");
-                assertTrue(back.get(1).x() + radius < corridor);
-                assertEquals(6.95, back.get(2).x(), EPS);
-                assertEquals(right ? 135 : -135, back.get(2).headingDeg(), EPS);
+                for (int point = 1; point < back.size() - 1; point++) {
+                    assertEquals(back.get(0).headingDeg(), back.get(point).headingDeg(), EPS,
+                            "no preparatory bump-facing turn on either return");
+                }
                 int gate = AutoRoutines.bumpEntryGate(back);
                 assertEquals(6.45, back.get(gate).x(), EPS);
                 assertEquals(.10, back.get(gate).gateM(), EPS);
                 assertEquals(2.10, back.get(back.size() - 1).x(), EPS);
             }
+            var second = paths.get(3);
+            assertEquals(second.get(0).headingDeg(), second.get(1).headingDeg(), EPS);
+            assertEquals(second.get(0).headingDeg(), second.get(2).headingDeg(), EPS);
+            assertEquals(0, AutoRoutines.trenchBumpIntakeOutAt()[1]);
+            assertEquals(0, AutoRoutines.trenchBumpIntakeOutAt()[2]);
         }
+    }
+
+    @Test
+    void deployedBumpEntryPassesWhileYawCorrectsAndOtherGatesKeepTheirRequirements() {
+        AllianceFlipUtil.configure(frc.robot.field.RebuiltField.FIELD_LENGTH_X,
+                frc.robot.field.RebuiltField.FIELD_WIDTH_Y, AllianceFlipUtil.Symmetry.ROTATIONAL);
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean red : new boolean[] {false, true}) {
+                for (int leg : new int[] {1, 3, 4}) {
+                    var blue = AutoRoutines.trenchBumpPaths(right, true).get(leg);
+                    var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
+                    int gate = AutoRoutines.bumpEntryGate(points);
+                    var f = new PathFollower(points, PathFollower.Limits.DEFAULT);
+                    var start = points.get(0);
+                    var at = points.get(gate);
+                    double yaw = at.headingDeg() + 25;
+                    for (int i = 0; i <= 40; i++) {
+                        double t = i / 40.0;
+                        f.update(start.x() + (at.x() - start.x()) * t,
+                                start.y() + (at.y() - start.y()) * t, yaw, .02,
+                                index -> index == gate, index -> index != gate);
+                    }
+                    var out = f.update(at.x(), at.y(), yaw, .02,
+                            index -> index == gate, index -> index != gate);
+                    assertFalse(out.holdingAtGate(), "no heading or retraction wait at the open bump");
+                    assertTrue(Math.hypot(out.vx(), out.vy()) > .1);
+                }
+            }
+        }
+        var tight = List.of(new PathPoint(0, 0, 180, 3),
+                new PathPoint(1, 0, 180, 3).gated(.1), new PathPoint(3, 0, 180, 3));
+        var f = new PathFollower(tight, PathFollower.Limits.DEFAULT);
+        for (int i = 0; i <= 50; i++) f.update(i * .02, 0, 90, .02, gate -> true);
+        assertTrue(f.update(1, 0, 90, .02, gate -> true).holdingAtGate(), "default trench heading gate remains");
     }
 
     @Test
@@ -514,7 +549,7 @@ class AutoRoutinesTest {
             for (boolean deep : new boolean[] {false, true}) {
                 var paths = AutoRoutines.trenchBumpPaths(right, deep);
                 for (int leg : new int[] {0, 3}) {
-                    int marker = leg == 0 ? 1 : 2;
+                    int marker = leg == 0 ? 1 : 0;
                     var collect = new RoutineStep.DrivePath("unchanged outward leg", paths.get(leg), 7,
                             marker, RobotRequest.START_INTAKE);
                     assertEquals(deep, AutoRoutines.startsDeepCollectionWarmup(collect));
@@ -532,10 +567,16 @@ class AutoRoutinesTest {
     }
 
     @Test
-    void bothPassesBatchOnlyOrderedRetractionPrespinAndTravelBeforeTheRealReturn() {
+    void bothPassesBatchOnlyOrderedPrespinAndTravelWithoutRetractionBeforeTheRealReturn() {
         for (boolean right : new boolean[] {false, true}) {
             var first = AutoRoutines.trenchBumpSteps(right, true);
             var second = ((RoutineStep.OnlyIfBefore) first.get(first.size() - 1)).steps();
+            var departure = (RoutineStep.DrivePathEither) second.stream()
+                    .filter(RoutineStep.DrivePathEither.class::isInstance).findFirst().orElseThrow();
+            for (var branch : List.of(departure.whenPoseIsFresh(), departure.otherwise())) {
+                assertEquals(RoutineStep.BumpMode.DEPLOYED, branch.bumpMode());
+                assertEquals(0, branch.requestAtPoint(), "rollers/deployment start on second departure");
+            }
             for (var cycle : List.of(first, second, AutoRoutines.onePassSteps(right, true))) {
                 int groups = 0;
                 for (int i = 0; i < cycle.size(); i++) {
@@ -545,7 +586,7 @@ class AutoRoutinesTest {
                     altered.set(i, new RoutineStep.Request(RobotRequest.START_INTAKE));
                     assertFalse(AutoRoutines.hasReturnPreparationAt(altered, i));
                     altered.set(i, cycle.get(i));
-                    altered.set(i + 3, new RoutineStep.Power(PowerState.SCORING));
+                    altered.set(i + 2, new RoutineStep.Power(PowerState.SCORING));
                     assertFalse(AutoRoutines.hasReturnPreparationAt(altered, i),
                             "the restored travel allowance must follow synchronous warmup");
                 }
@@ -589,10 +630,12 @@ class AutoRoutinesTest {
                             back.bluePoints().get(back.shootFromPoint()).y()
                             - back.bluePoints().get(back.bluePoints().size() - 1).y()) >= 1.25 - EPS);
                     assertTrue(back.timeoutSeconds() <= 7.0);
-                    assertEquals(new RoutineStep.Request(RobotRequest.STOW_INTAKE), cycle.get(warmup - 1),
-                            "the intake must tuck immediately after collecting, before the return");
+                    assertEquals(new RoutineStep.Request(RobotRequest.STOP_INTAKE), cycle.get(warmup - 1));
+                    assertEquals(RoutineStep.BumpMode.DEPLOYED, back.bumpMode());
+                    assertEquals(cycle == first ? 1 : 0, countRequests(cycle, RobotRequest.STOW_INTAKE),
+                            "only the initial trench departure requests stow");
                     assertTrue(back.bluePoints().stream().anyMatch(p -> p.gateM() > 0 && p.gateM() <= .15),
-                            "return crossing must confirm the carriage is actually tucked");
+                            "retain position alignment for the safe bump lane");
                     assertEquals(AutoRoutines.BUMP_SPEED,
                             back.bluePoints().get(back.bluePoints().size() - 1).maxSpeedMps(), EPS,
                             "a moving-shot segment cap must not make the return brake on the ramp");

@@ -3,7 +3,7 @@ package frc.robot.autos;
 import frc.robot.field.RebuiltField;
 import java.util.List;
 
-/** Bounded physical-incline check for an authored, square, tucked bump crossing. */
+/** Bounded physical-incline check with an explicit deployed or tucked crossing policy. */
 final class BumpTraversal {
     static final double LOADED_SPEED_MPS = 3.5;
     static final double RUNUP_ACCEL_MPS2 = 5.0;
@@ -20,6 +20,12 @@ final class BumpTraversal {
             boolean shotAllowed, boolean physicalCrossing) {}
 
     private final Crossing crossing;
+    private final boolean deployed;
+    private final double bodyHalfM;
+    private static final double BODY_HALF_WIDTH_M = .902 / 2;
+    private static final double DEPLOYED_FRONT_M = BODY_HALF_M + .17
+            + (frc.robot.deploy.Deploy.MAX_OPERATIONAL_LENGTH_INCHES
+                - frc.robot.deploy.Deploy.MAX_LENGTH_INCHES) * .0254;
     private boolean latched;
     private double recoveryStarted = Double.NaN;
     private double levelSince = Double.NaN;
@@ -59,7 +65,29 @@ final class BumpTraversal {
     }
 
     BumpTraversal(List<PathPoint> points) {
+        this(points, RoutineStep.BumpMode.SQUARE_TUCKED);
+    }
+
+    BumpTraversal(List<PathPoint> points, RoutineStep.BumpMode mode) {
         crossing = find(points);
+        deployed = mode == RoutineStep.BumpMode.DEPLOYED;
+        // Keep the whole deployed envelope clear before the shot can take yaw ownership.
+        bodyHalfM = deployed ? Math.hypot(DEPLOYED_FRONT_M, BODY_HALF_WIDTH_M) : BODY_HALF_M;
+    }
+
+    private boolean deployedFitsLane(double y, double headingDeg) {
+        if (!deployed) return true;
+        double h = Math.toRadians(headingDeg);
+        double frontY = DEPLOYED_FRONT_M * Math.sin(h), backY = -BODY_HALF_M * Math.sin(h);
+        double widthY = BODY_HALF_WIDTH_M * Math.abs(Math.cos(h));
+        // Use the real asymmetric rectangle, not just the chassis center or a square-heading assumption.
+        double low = crossing.laneY() > RebuiltField.FIELD_WIDTH_Y / 2
+                ? RebuiltField.FIELD_WIDTH_Y / 2 + 47 * .0254 / 2 : 48.94 * .0254 + 12 * .0254;
+        double high = crossing.laneY() > RebuiltField.FIELD_WIDTH_Y / 2
+                ? RebuiltField.FIELD_WIDTH_Y - (48.94 + 12) * .0254
+                : RebuiltField.FIELD_WIDTH_Y / 2 - 47 * .0254 / 2;
+        return y + Math.min(frontY, backY) - widthY >= low + .02
+                && y + Math.max(frontY, backY) + widthY <= high - .02;
     }
 
     static Crossing find(List<PathPoint> points) {
@@ -67,12 +95,12 @@ final class BumpTraversal {
         for (int i = 1; i < points.size(); i++) {
             PathPoint a = points.get(i - 1), b = points.get(i);
             distance += Math.hypot(b.x() - a.x(), b.y() - a.y());
-            boolean square = Math.abs(Math.IEEEremainder(a.headingDeg(), 180)) < 1e-6
+            boolean constantHeading = Double.isFinite(a.headingDeg())
                     && Math.abs(Math.IEEEremainder(b.headingDeg() - a.headingDeg(), 360)) < 1e-6;
             boolean lane = Math.abs(a.y() - b.y()) < 1e-6
                     && (Math.abs(a.y() - 5.464) < 1e-6
                         || Math.abs(a.y() - (RebuiltField.FIELD_WIDTH_Y - 5.464)) < 1e-6);
-            if (!square || !lane) continue;
+            if (!constantHeading || !lane) continue;
             for (double center : new double[] {RebuiltField.BLUE_HUB_CENTER.getX(),
                     RebuiltField.FIELD_LENGTH_X - RebuiltField.BLUE_HUB_CENTER.getX()}) {
                 if (Math.min(a.x(), b.x()) < center - RAMP_HALF_M
@@ -113,14 +141,21 @@ final class BumpTraversal {
             status = "CLOCK INVALID";
             return new Result(0, 0, crossing.headingDeg(), false, false, latched);
         }
+        // Only this explicit open-bump policy waives intake and absolute yaw alignment.
+        tucked = deployed || tucked;
         boolean fresh = Double.isFinite(inclinationDeg);
         boolean tilted = fresh && inclinationDeg >= 3;
         boolean lane = Double.isFinite(x) && Double.isFinite(y)
                 && Math.abs(y - crossing.laneY()) <= LANE_TOLERANCE_M
-                && x >= crossing.corridorMinX() && x <= crossing.corridorMaxX();
+                && x >= crossing.corridorMinX() && x <= crossing.corridorMaxX()
+                && deployedFitsLane(y, headingDeg);
         boolean square = Double.isFinite(headingDeg)
-                && Math.abs(Math.IEEEremainder(headingDeg - crossing.headingDeg(), 360)) <= 10;
-        boolean bodyAtRamp = Math.abs(x - crossing.centerX()) <= RAMP_HALF_M + BODY_HALF_M;
+                && (deployed || Math.abs(Math.IEEEremainder(headingDeg - crossing.headingDeg(), 360)) <= 10);
+        boolean bodyAtRamp = Math.abs(x - crossing.centerX()) <= RAMP_HALF_M + bodyHalfM;
+        if (deployed && (!Double.isFinite(headingDeg) || bodyAtRamp && !deployedFitsLane(y, headingDeg))) {
+            levelSince = Double.NaN;
+            return stopped("DEPLOYED FOOTPRINT OUTSIDE SAFE LANE");
+        }
         if (!latched && tilted && bodyAtRamp && lane && tucked && square && !out.holdingAtGate()) {
             latched = true;
             latchedAt = now;
@@ -146,22 +181,32 @@ final class BumpTraversal {
             return stopped("IMU NOT FRESH"); // Unknown IMU cannot authorize forward-clearance recovery.
         }
         boolean bodyClear = crossing.direction() * (x - crossing.centerX())
-                >= RAMP_HALF_M + BODY_HALF_M + .05
+                >= RAMP_HALF_M + bodyHalfM + .05
                 && out.progressM() >= crossing.exitProgressM();
         boolean expired = now - latchedAt >= 2.0
                 || Double.isFinite(recoveryStarted) && now - recoveryStarted >= CLEARANCE_SECONDS;
-        if (!tilted && bodyClear && lane && tucked && square) {
+        boolean clearHandoff = deployed && Double.isFinite(x) && Double.isFinite(y)
+                && Double.isFinite(headingDeg);
+        if (!tilted && bodyClear && (lane || clearHandoff) && tucked && square) {
             if (!Double.isFinite(levelSince)) levelSince = now;
             if (now - levelSince < LEVEL_SETTLE_SECONDS) {
                 if (expired || out.holdingAtGate()) return stopped(expired ? "CROSSING TIMEOUT" : "ENTRY GATE CLOSED");
                 // Confirm level without inserting a stop in an otherwise flowing crossing.
                 // Follow only the forward authored request; never resurrect expired recovery
                 // or keep pushing when the follower already requests a stationary endpoint.
-                double speed = Math.min(AutoRoutines.BUMP_SPEED,
-                        Math.max(0, crossing.direction() * out.vx()));
+                double authoredSpeed = Math.hypot(out.vx(), out.vy());
+                double speed = Math.min(AutoRoutines.BUMP_SPEED, deployed ? authoredSpeed
+                        : Math.max(0, crossing.direction() * out.vx()));
                 commandedSpeed = Math.min(speed,
                         commandedSpeed + PathFollower.Limits.DEFAULT.accelMps2() * dt);
                 status = "VERIFYING CLEARANCE";
+                if (deployed) {
+                    // The entire deployed envelope is already off the ramp. Follow the authored
+                    // exit curve now; forcing the old straight lane here can deadlock its turn.
+                    // Feeding/arrival remain blocked during continuous fresh level confirmation.
+                    double scale = authoredSpeed > 0 ? commandedSpeed / authoredSpeed : 0;
+                    return new Result(out.vx() * scale, out.vy() * scale, out.headingDeg(), false, false, true);
+                }
                 return crossingMotion(commandedSpeed, y);
             }
             latched = false;
@@ -192,7 +237,7 @@ final class BumpTraversal {
             double dt, double now) {
         double forward = crossing.direction() * out.vx();
         boolean fullyClear = crossing.direction() * (x - crossing.centerX())
-                >= RAMP_HALF_M + BODY_HALF_M + .05 && out.progressM() >= crossing.exitProgressM();
+                >= RAMP_HALF_M + bodyHalfM + .05 && out.progressM() >= crossing.exitProgressM();
         if (fresh && !tilted && fullyClear) {
             // Subsequent heading gates and collection markers belong to the follower. Keeping
             // the old crossing heading here could pin the next 90-degree turn indefinitely.

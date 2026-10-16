@@ -29,7 +29,7 @@ svg{display:block;background:#1b2431;border:1px solid #64748b;border-radius:8px;
 <div id="notes" class="panel"></div><svg id="field" role="img" aria-label="Selected autonomous route"></svg>
 <div id="legs" class="legend panel"></div><div id="detail" class="details panel"></div>
 <details class="panel"><summary>Command phases and route conditions</summary><pre id="phases" class="details"></pre></details>
-<footer>Coordinates are meters, robot FRONT heading in degrees. Gates require actual tuck/heading.
+<footer>Coordinates are meters, robot FRONT heading in degrees. Trench gates require tuck/heading. Deployed bump gates align position while yaw corrects.
 Shot markers mean the command may request a shot; normal readiness still controls feeding.
 Trench disruptors use the matching one-pass starting mark. The second sweep may be skipped after delays.
 Physical ball capture, jam clearance, bump traction and shot accuracy require a robot check.
@@ -84,7 +84,7 @@ function draw(){
  document.querySelector('#detail').textContent=paths.filter((p,i)=>chosen<0||chosen===i).map((p,i)=>{
   const pts=pointsOf(p), actual=paths.indexOf(p)+1;
   return `${actual}. ${p.label}\n${p.conditional?'Conditional: '+p.conditional+'\n':''}Intake at leg start: ${p.intakeAtStart??'see command phases'}; request: ${p.request??'none'} at waypoint ${p.requestAtPoint??'none'}; shoot starts at waypoint ${p.shootFromPoint??'none'}.\n`+
-   pts.map((q,j)=>`  ${j}: (${q.x.toFixed(3)}, ${q.y.toFixed(3)})  front ${q.headingDeg.toFixed(1)}°  ${typeof q.maxSpeedMps==='number'?'cap '+q.maxSpeedMps.toFixed(2)+' m/s':'existing driveToPose limits'}${q.tuckGateRadiusM>0?'  ALIGNMENT/TUCK CHECKPOINT':''}`).join('\n');
+   pts.map((q,j)=>`  ${j}: (${q.x.toFixed(3)}, ${q.y.toFixed(3)})  front ${q.headingDeg.toFixed(1)}°  ${typeof q.maxSpeedMps==='number'?'cap '+q.maxSpeedMps.toFixed(2)+' m/s':'existing driveToPose limits'}${q.tuckGateRadiusM>0?(p.bumpMode==='DEPLOYED'&&q.tuckGateRadiusM<=.15?'  POSITION CHECKPOINT (INTAKE OUT)':'  ALIGNMENT/TUCK CHECKPOINT'):''}`).join('\n');
  }).join('\n\n')||caveats;
  document.querySelector('#phases').textContent=JSON.stringify(auto.phases||[],null,2);
  document.querySelector('#version').textContent='Java export: '+(data.commit||data.sourceCommit||'see Build Verification.json')+'. Field obstacles are a schematic of the welded layout.';

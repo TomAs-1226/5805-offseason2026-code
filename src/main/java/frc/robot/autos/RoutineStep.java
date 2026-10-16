@@ -16,6 +16,9 @@ public sealed interface RoutineStep {
     /** Drive to {@code blueTarget} (blue frame) with {@code SwerveSubsystem.driveToPose}. */
     record DriveTo(String label, Pose2d blueTarget, double timeoutSeconds) implements RoutineStep {}
 
+    /** Crossing policy is explicit; trench and other paths retain the original tuck/heading gates. */
+    enum BumpMode { SQUARE_TUCKED, DEPLOYED }
+
     /**
      * Drive through {@code bluePoints} (blue frame) without stopping at each one, with {@link PathFollower}:
      * the first point is where the leg starts, and the heading turns along it as the points say.
@@ -27,7 +30,18 @@ public sealed interface RoutineStep {
      * shoots: the path gives the way over the field and the aim, not the path, turns the robot.
      */
     record DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds,
-            int requestAtPoint, RobotRequest request, int shootFromPoint) implements RoutineStep {
+            int requestAtPoint, RobotRequest request, int shootFromPoint, BumpMode bumpMode) implements RoutineStep {
+
+        public DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds,
+                int requestAtPoint, RobotRequest request, int shootFromPoint) {
+            this(label, bluePoints, timeoutSeconds, requestAtPoint, request, shootFromPoint, BumpMode.SQUARE_TUCKED);
+        }
+
+        /** Open bump travel: retain authored yaw, without waiting to face the ramp or retract. */
+        public DrivePath withDeployedBump() {
+            return new DrivePath(label, bluePoints, timeoutSeconds, requestAtPoint, request,
+                    shootFromPoint, BumpMode.DEPLOYED);
+        }
 
         /** A path that asks for nothing on the way. */
         public DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds) {
