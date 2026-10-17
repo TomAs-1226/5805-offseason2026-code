@@ -189,7 +189,21 @@ public class TunerConstants {
 
   // These are only used for simulation
   private static final MomentOfInertia kSteerInertia = KilogramSquareMeters.of(0.0005);
-  private static final MomentOfInertia kDriveInertia = KilogramSquareMeters.of(0.001);
+  // Simulation only: the wheel model must accelerate its share of the measured chassis mass.
+  // Phoenix's independent wheel plants otherwise represent just 1.55 kg across all four wheels;
+  // with our unchanged velocity gains that unloaded plant is unstable at the 5 ms sim cadence.
+  // J = wheel inertia + (robot mass / module count) * radius^2, at the wheel/output shaft.
+  // This approximates translational load; Phoenix still has no coupled chassis/slip/contact model.
+  private static final MomentOfInertia kDriveInertia = KilogramSquareMeters.of(
+      driveInertiaKgM2(org.wpilib.framework.RobotBase.isSimulation()));
+
+  /** Retain the real native configuration; only the desktop plant receives reflected chassis load. */
+  static double driveInertiaKgM2(boolean simulation) {
+    double wheelInertia = 0.001;
+    return simulation
+        ? wheelInertia + Constants.Chassis.MASS_KG / 4.0 * Math.pow(kWheelRadius.in(Meters), 2)
+        : wheelInertia;
+  }
   // Simulated voltage necessary to overcome friction
   private static final Voltage kSteerFrictionVoltage = Volts.of(0.3);
   private static final Voltage kDriveFrictionVoltage = Volts.of(0.2);

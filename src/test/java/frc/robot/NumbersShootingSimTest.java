@@ -22,6 +22,39 @@ import org.wpilib.simulation.DriverStationSim;
  * follows RobotManager; and overdrive, held with the shot over, asks for turbo and lifts the cap.
  */
 class NumbersShootingSimTest {
+  private Numbers testRobot;
+
+  // This test constructs Numbers directly, so it must install the backend RobotBase normally owns.
+  @org.junit.jupiter.api.BeforeEach
+  void installFrameworkBackend() {
+    org.wpilib.tunable.TunableRegistry.reset();
+    org.wpilib.tunable.TunableRegistry.registerBackend("",
+        new org.wpilib.backend.NetworkTablesTunableBackend(NetworkTableInstance.getDefault(), "/Tunables"));
+  }
+
+  // Native simulator threads must stop before HAL shuts down, even when an assertion fails.
+  @org.junit.jupiter.api.AfterEach
+  void closeSimulation() {
+    try {
+      if (testRobot != null) testRobot.endTeleop();
+      Scheduler.getDefault().cancelAll();
+    } finally {
+      try {
+        if (testRobot != null) {
+          try {
+            testRobot.drive.disableInternalSim();
+          } finally {
+            testRobot.drivetrain.close();
+          }
+        }
+      } finally {
+        DriverStationSim.setEnabled(false);
+        DriverStationSim.notifyNewData();
+        org.wpilib.tunable.TunableRegistry.reset();
+        HAL.shutdown();
+      }
+    }
+  }
 
   private static void run(Numbers robot, int loops) throws InterruptedException {
     for (int i = 0; i < loops; i++) {
@@ -59,7 +92,7 @@ class NumbersShootingSimTest {
     sticks(0.0, 0.0);
     Thread.sleep(100);
 
-    Numbers robot = new Numbers();
+    Numbers robot = testRobot = new Numbers();
     long start = System.nanoTime();
     int loops = 0;
     while (robot.power.applied() == null && loops < 500) {
@@ -107,10 +140,13 @@ class NumbersShootingSimTest {
         .getEntry("/Catalyst/Numbers/Shared/HeadingOwner").getString(""));
     assertTrue(speed(robot) > 0.1 && speed(robot) <= ShotAim.SCORE_SPEED_CAP_MPS + 0.1,
         "manual heading still caps scoring translation: " + speed(robot));
+    System.out.printf("[shooting] manual-turn translation=%.6f m/s cap=%.6f m/s%n",
+        speed(robot), robot.aiming.shotAim().capMps());
     sticks(0.0, 0.35);
     run(robot, 30);
     assertTrue(robot.aiming.shotAim().active(), "shoot remains held during manual turn");
     assertTrue(speed(robot) < 0.1, "translation release stops while shoot is held: " + speed(robot));
+    System.out.printf("[shooting] released translation=%.6f m/s%n", speed(robot));
     sticks(0.0, 0.0);
     run(robot, 5);
 
@@ -151,9 +187,5 @@ class NumbersShootingSimTest {
     run(robot, 10);
     assertEquals(PowerState.IDLE, robot.power.applied());
     assertEquals(0, robot.power.failures(), "every write reached the simulated motors");
-
-    robot.endTeleop();
-    Scheduler.getDefault().cancelAll();
-    HAL.shutdown();
   }
 }
