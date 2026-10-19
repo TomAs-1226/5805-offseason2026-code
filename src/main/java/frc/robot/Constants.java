@@ -464,17 +464,16 @@ public final class Constants {
   public static final class Driving {
     private Driving() {}
 
-    /** 581's stick deadband. LINEAR at this deadband drives exactly as 581's drive did. */
-    public static final double DEADBAND = 0.07;
+    /** Small centre-noise allowance for direct translation response; live under Driver/Deadband. */
+    public static final double DEADBAND = 0.02;
     /** No cap: the driver gets the whole robot. */
     public static final double MAX_SPEED = 1.0;
     public static final DriverProfile.Curve DEFAULT_CURVE = DriverProfile.Curve.LINEAR;
     /**
-     * The turn stick's own deadband. A DualSense's right stick rests at 0.1-0.2 (Catalyst X1, measured),
-     * above {@link #DEADBAND}, which would turn the robot with nobody touching it. Live under
-     * Driver/TurnDeadband; lower it if this pad rests closer to zero.
+     * Small independent turn deadband, live under Driver/TurnDeadband. A controller with more
+     * centre drift can be adjusted there without changing the translation response.
      */
-    public static final double TURN_DEADBAND = 0.10;
+    public static final double TURN_DEADBAND = 0.02;
     /** A shared-control decision older than this is not this loop's, and is not sent, s. */
     public static final double STALE_DECISION_S = 0.1;
     /** The fastest the heading hold may turn the robot, rad/s: a hold corrects, it does not swing. */

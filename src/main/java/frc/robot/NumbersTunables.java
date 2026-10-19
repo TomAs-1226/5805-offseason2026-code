@@ -26,11 +26,11 @@ final class NumbersTunables {
   static final String MEASURE_TRAVEL = SETUP + "MeasureTravel";
 
   // ------------------------------------------------------------------ driver feel
-  /** The translation sticks' deadband, through the DriverProfile. 581's 0.07 by default. */
+  /** The translation sticks' deadband, through the DriverProfile; 0.02 by default. */
   static final String DEADBAND = DRIVER + "Deadband";
   /** The DriverProfile's cap on the translation sticks, a fraction of top speed. */
   static final String SPEED_CAP = DRIVER + "SpeedCap";
-  /** The turn stick's own deadband: a DualSense's right stick rests above the translation one. */
+  /** Independent turn-stick centre-noise allowance; 0.02 by default. */
   static final String TURN_DEADBAND = DRIVER + "TurnDeadband";
   /** The driver preset: NEUTRAL, NEW_DRIVER or VETERAN (frc.robot.drive.DriverPreset). */
   static final String PROFILE = DRIVER + "Profile";

@@ -297,9 +297,8 @@ public final class Numbers {
 
   /**
    * Driver feel, through Catalyst's DriverProfile: the translation sticks' deadband, response curve
-   * and speed cap, live from /Catalyst/Numbers/Driver/. LINEAR at 581's 0.07 drives exactly as 581's
-   * drive deadband did, so a fresh robot drives like theirs. Rebuilt when a setting changes -
-   * a DriverProfile is immutable.
+   * and speed cap, live from /Catalyst/Numbers/Driver/. The linear response retains only the
+   * configured small centre deadband. Rebuilt when a setting changes - a DriverProfile is immutable.
    */
   private volatile DriverProfile profile =
       buildProfile(Constants.Driving.DEFAULT_CURVE, Constants.Driving.DEADBAND, Constants.Driving.MAX_SPEED);
@@ -939,8 +938,8 @@ public final class Numbers {
   }
 
   /**
-   * A pad's turn stick, deadbanded on its own: a DualSense's right stick rests at 0.1-0.2 (Catalyst X1,
-   * measured), above the translation deadband, and would turn the robot slowly with nobody touching it.
+   * The turn stick uses its independent live deadband so centre drift can be adjusted separately
+   * from translation. Both defaults retain only a small centre-noise allowance.
    */
   private double turnStick(CommandGamepad pad) {
     double deadband = NumbersTunables.knob(turnDeadband.get(Constants.Driving.TURN_DEADBAND), 0.0, 0.4,
