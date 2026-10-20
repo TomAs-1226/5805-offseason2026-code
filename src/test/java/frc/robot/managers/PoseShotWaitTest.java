@@ -149,6 +149,8 @@ class PoseShotWaitTest {
   }
   private static boolean healthy;
   private static boolean headingReady;
+  private static boolean inAllianceZone = true;
+  private static ControlledHubActivity controlledHub;
   private static double pitchDeg;
   private static double rollDeg;
   private static double manualSpeedMps = Double.NaN;
@@ -163,6 +165,8 @@ class PoseShotWaitTest {
     double target;
     double feedforward;
     double measuredRpm = Double.NaN;
+    int stopCalls;
+    @Override public void idle() { stopCalls++; target = feedforward = 0.0; super.idle(); }
     @Override public void setTarget(double rps) { target = rps; }
     @Override public void setFeedforwardAmps(double amps) { feedforward = amps; }
     @Override public double getVelocityRps() {
@@ -199,9 +203,8 @@ class PoseShotWaitTest {
         () -> false, () -> true);
     shooter = new ReadyShooter();
     hood = new ReadyHood();
-    robot = new RobotManager(hopper, hood, shooter, new HubActivity() {
-      @Override public boolean willBeActiveIn(double seconds) { return true; }
-    });
+    controlledHub = new ControlledHubActivity();
+    robot = new RobotManager(hopper, hood, shooter, controlledHub);
     robot.setAutoWarmup(() -> false);
     robot.setLocalization(() -> healthy, () -> healthy);
     robot.setChassisInclination(() -> pitchDeg, () -> rollDeg);
@@ -213,13 +216,150 @@ class PoseShotWaitTest {
       @Override public boolean driverStillDecidingSotm() { return false; }
       @Override public boolean nearGoalAngle(double toleranceDeg) { return true; }
       @Override public boolean isMoving() { return false; }
-      @Override public boolean inAllianceZone() { return true; }
+      @Override public boolean inAllianceZone() { return inAllianceZone; }
       @Override public boolean inSafeFeedingLocation() { return true; }
       @Override public boolean nearTrench() { return false; }
       @Override public boolean imuAccelerationLowEnoughToShoot() { return true; }
       @Override public double distanceToHubM() { return 2.79; }
       @Override public double distanceToFeedTargetM() { return 8.71; }
     });
+  }
+
+  private static class ControlledHubActivity extends HubActivity {
+    double matchSeconds = Double.NaN;
+    double observedArrivalDelay;
+    @Override public boolean willBeActiveIn(double seconds) {
+      observedArrivalDelay = seconds;
+      return Double.isNaN(matchSeconds) || HubActivity.arrivalIsActive(
+          matchSeconds, seconds, java.util.Optional.of(true));
+    }
+  }
+
+  private void resetHeldTest() {
+    robot.setDefending(false);
+    robot.holdShoot(false); robot.holdScore(false); robot.holdShuttle(false);
+    robot.holdForceShoot(false); robot.holdManualShuttle(false);
+    robot.setAutoWarmup(() -> false);
+    robot.setLocalization(() -> healthy, () -> healthy);
+    robot.setNormalScoreSteeringGuards(() -> false, () -> false);
+    healthy = headingReady = hood.ready = true;
+    pitchDeg = rollDeg = 0;
+    shooter.measuredRpm = Double.NaN;
+    inAllianceZone = true;
+    controlledHub.matchSeconds = Double.NaN;
+    robot.setScoringDistanceMeters(2.79);
+    robot.setFeedingDistanceMeters(8.71);
+    robot.idleRequest();
+    tick();
+  }
+
+  @Test
+  void heldRtPrespinsBeforeShiftAndStartsWithoutRepressAtPredictedArrival() {
+    resetHeldTest();
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
+    var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
+    cancel.setBoolean(false);
+    try {
+      robot.setScoringDistanceMeters(1.36);
+      controlledHub.matchSeconds = 55.0;
+      robot.holdShoot(true);
+      tick(); tick();
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertTrue(shooter.target * 60 > ShooterConfig.IDLE_RPM, "RT prespins before activation");
+      assertFalse(feeder.shooting);
+      assertEquals("HUB OFF", robot.blockedBy());
+      double nearDelay = ShooterConfig.DISTANCE_TO_SCORE_TOF.get(1.36)
+          + ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME;
+      assertEquals(nearDelay, controlledHub.observedArrivalDelay, 1e-9);
+      controlledHub.matchSeconds = 58.0 - nearDelay - .01;
+      tick(); assertFalse(feeder.shooting);
+      controlledHub.matchSeconds = 58.0 - nearDelay + .01;
+      tick(); tick();
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      assertTrue(feeder.shooting, "the same held RT starts automatically at the arrival window");
+      controlledHub.matchSeconds = 83.0 - nearDelay + .01;
+      tick();
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertFalse(feeder.shooting, "end-shift cutoff is mandatory even with optional cancellation off");
+      assertTrue(shooter.target * 60 > ShooterConfig.IDLE_RPM);
+      robot.holdShoot(false); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+    } finally { cancel.setBoolean(true); resetHeldTest(); }
+  }
+
+  @Test
+  void heldRtRecomputesTimeOfFlightAsDistanceChanges() {
+    resetHeldTest();
+    try {
+      controlledHub.matchSeconds = 56.65;
+      robot.setScoringDistanceMeters(1.36);
+      robot.holdShoot(true); tick(); tick();
+      assertFalse(feeder.shooting);
+      double nearDelay = controlledHub.observedArrivalDelay;
+      robot.setScoringDistanceMeters(5.5); tick(); tick();
+      assertTrue(controlledHub.observedArrivalDelay > nearDelay);
+      assertEquals(1.348 + ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME,
+          controlledHub.observedArrivalDelay, 1e-9);
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      assertTrue(feeder.shooting);
+    } finally { resetHeldTest(); }
+  }
+
+  @Test
+  void heldRtChangesBetweenHubAndShuttleAcrossZonesAndWaitsWithoutPose() {
+    resetHeldTest();
+    try {
+      robot.holdShoot(true); tick(); tick();
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      inAllianceZone = false; tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
+      assertFalse(feeder.shooting, "a target-mode transition must recheck the new shot");
+      tick(); tick();
+      assertEquals(RobotManagerState.FEED, robot.getState());
+      assertTrue(feeder.shooting);
+      healthy = false; tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
+      assertFalse(feeder.shooting);
+      inAllianceZone = true; tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(),
+          "no blind zone decision is made while localization is unavailable");
+      healthy = true; tick(); tick(); tick();
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      assertTrue(feeder.shooting);
+      robot.holdShoot(false); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+
+      inAllianceZone = false;
+      healthy = false;
+      robot.holdShoot(true); tick();
+      assertFalse(feeder.shooting, "a press without any trusted pose is prespin only");
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      healthy = true; tick(); tick(); tick();
+      assertEquals(RobotManagerState.FEED, robot.getState(), "recovery chooses the correct zone");
+    } finally { resetHeldTest(); }
+  }
+
+  @Test
+  void defendingStopsTheActualShooterSuppressesRequestsAndRestoresWarmIdleOnExit() {
+    resetHeldTest();
+    try {
+      robot.holdShoot(true); tick(); tick();
+      assertTrue(feeder.shooting);
+      int previousStops = shooter.stopCalls;
+      robot.setDefending(true); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertEquals(0, shooter.target, 1e-9);
+      assertEquals(0, shooter.feedforward, 1e-9);
+      assertTrue(shooter.stopCalls > previousStops, "defense calls the actual zero-target shooter API");
+      assertFalse(feeder.shooting);
+      robot.holdShoot(true); robot.warmupScoreRequest(); robot.forceShootRequest(); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertEquals(0, shooter.target, 1e-9);
+      assertFalse(feeder.shooting);
+      robot.setDefending(false); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState(), "suppressed requests do not latch across defense");
+      assertEquals(ShooterConfig.IDLE_RPM, shooter.target * 60, 1e-9);
+    } finally { resetHeldTest(); }
   }
 
   private void tick() {
@@ -455,13 +595,15 @@ class PoseShotWaitTest {
       tick();
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState());
-      assertEquals(1555.0, shooter.target * 60.0, 1e-9);
+      double intendedRpm = 1560.0 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM
+          + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET;
+      assertEquals(intendedRpm, shooter.target * 60.0, 1e-9);
       assertTrue(feeder.shooting);
       // The instantaneous fake wheel reaches its new target before real hardware could. First
       // establish one stable command beyond the 66ms anti-idle-readiness guard; otherwise that
       // guard correctly pauses on the first bad sample, before falling debounce can bridge it.
       tickAfter(.10);
-      shooter.measuredRpm = 1310; // −250: outside both scoring and simulation preparation windows.
+      shooter.measuredRpm = intendedRpm - 250.0; // −250: outside both scoring and simulation preparation windows.
       healthy = false;
       tickAfter(.02);
       assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
@@ -471,22 +613,22 @@ class PoseShotWaitTest {
           "raw preparation readiness must not borrow the looser active-speed answer");
       assertEquals("SPIN-UP", robot.blockedBy());
       assertFalse(feeder.shooting);
-      shooter.measuredRpm = 1560;
+      shooter.measuredRpm = intendedRpm;
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState(), "held RT resumes at the intended speed");
 
-      shooter.measuredRpm = 1822; // Recorded normal SCORE had +262 RPM, inside the former ±300 gate.
+      shooter.measuredRpm = intendedRpm + 262.0; // Recorded normal SCORE had +262 RPM, inside the former ±300 gate.
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState(), "one noisy sample keeps the falling debounce");
       tickAfter(.08);
       assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState(),
           "persistent overspeed cannot continue feeding with cancellation disabled");
       assertFalse(feeder.shooting);
-      shooter.measuredRpm = 1560;
+      shooter.measuredRpm = intendedRpm;
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState());
 
-      shooter.measuredRpm = 1360; // −200 RPM: moderate loaded loss previously fed indefinitely.
+      shooter.measuredRpm = intendedRpm - 200.0; // −200 RPM: moderate loaded loss previously fed indefinitely.
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState());
       tickAfter(.08);
@@ -496,10 +638,10 @@ class PoseShotWaitTest {
       tickAfter(.10);
       assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState(),
           "a still-slow wheel must remain paused");
-      shooter.measuredRpm = 1310;
+      shooter.measuredRpm = intendedRpm - 250.0;
       tickAfter(.02);
       assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
-      shooter.measuredRpm = 1560;
+      shooter.measuredRpm = intendedRpm;
       tickAfter(.02);
       assertEquals(RobotManagerState.SCORE, robot.getState());
       robot.holdScore(false);
@@ -544,7 +686,7 @@ class PoseShotWaitTest {
       Thread.sleep(100);
       tick();
       assertEquals(RobotManagerState.PREPARE_FORCE_SCORE, robot.getState());
-      assertEquals(1350 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60, 1e-9);
+      assertEquals(1350 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET, shooter.target * 60, 1e-9);
       assertEquals(12.5, hood.requestedAngle, 1e-9,
           "the existing real hood clamps this close-table endpoint to its 13-degree minimum");
       assertFalse(feeder.shooting);
@@ -555,11 +697,11 @@ class PoseShotWaitTest {
       offset.setDouble(2);
       robot.setScoringDistanceMeters(20);
       tick();
-      assertEquals(1350 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60, 1e-9);
+      assertEquals(1350 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET, shooter.target * 60, 1e-9);
       assertEquals(14.5, hood.requestedAngle, 1e-9);
       robot.setScoringDistanceMeters(0.2);
       tick();
-      assertEquals(1350 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60, 1e-9,
+      assertEquals(1350 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET, shooter.target * 60, 1e-9,
           "odometry range and far trim cannot change the operator's close shot");
       shooter.measuredRpm = shooter.target * 60;
       tick();
@@ -794,13 +936,13 @@ class PoseShotWaitTest {
       robot.setScoringDistanceMeters(1.42);
       robot.holdScore(true);
       tick();
-      assertEquals(1350.0 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60.0, 1e-9);
+      assertEquals(1350.0 * 1.1 * 1.2 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET, shooter.target * 60.0, 1e-9);
       robot.setScoringDistanceMeters(4.92);
       tick();
-      assertEquals(1900.0 * 1.1 * 0.9 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM, shooter.target * 60.0, 1e-9);
+      assertEquals(1900.0 * 1.1 * 0.9 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET, shooter.target * 60.0, 1e-9);
       robot.setScoringDistanceMeters(3.17);
       tick();
-      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(3.17) * 1.1 * 1.05 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM,
+      assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(3.17) * 1.1 * 1.05 * ShooterConfig.DEFAULT_SCORE_RPM_TRIM + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET,
           shooter.target * 60.0, 1e-9, "near/far corrections interpolate at the midpoint");
       robot.holdScore(false);
       tick();

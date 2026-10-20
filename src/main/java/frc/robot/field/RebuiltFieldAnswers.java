@@ -44,7 +44,7 @@ public final class RebuiltFieldAnswers implements NumbersAiming.Field {
         return RebuiltField.inTrench(new Translation2d(x, y));
     }
 
-    /** 581: FeedLocation.closest, including its backup rule. */
+    /** Prefer an existing cornerward destination, retaining the obstruction-safe wall-lane fallback. */
     @Override
     public double[] feedTarget(double x, double y) {
         Translation2d target = selectedFeedTarget(new Translation2d(x, y));
@@ -67,10 +67,12 @@ public final class RebuiltFieldAnswers implements NumbersAiming.Field {
             selectedLeft = false;
         }
         Translation2d primary = selectedLeft ? left : right;
-        // Never keep a blocked primary merely to stabilize aim. The readiness gate uses this same
-        // destination, including the inherited obstruction-aware backup rule.
-        return RebuiltField.feedPathObstructed(robot, primary)
-                ? (selectedLeft ? RebuiltField.backupFeedLeft(isRed) : RebuiltField.backupFeedRight(isRed))
-                : primary;
+        Translation2d corner = selectedLeft
+                ? RebuiltField.backupFeedLeft(isRed) : RebuiltField.backupFeedRight(isRed);
+        if (!RebuiltField.feedPathObstructed(robot, corner)) return corner;
+        if (!RebuiltField.feedPathObstructed(robot, primary)) return primary;
+        // Keep a deterministic aim target while blocked; feedPathClear checks this exact path and
+        // prevents transport. Never silently choose the other side through an obstructing hub.
+        return corner;
     }
 }

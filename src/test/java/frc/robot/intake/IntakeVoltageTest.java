@@ -39,7 +39,29 @@ class IntakeVoltageTest {
     enabled = true;
     load = new Intake.MotorLoad(70, 12, true);
     intake.idle();
+    intake.setDriverBoost(false);
     NetworkTableInstance.getDefault().getEntry(Intake.COLLECTION_VOLTS_KEY).setDouble(7.2);
+  }
+
+  @Test void heldDriverBoostRaisesCollectionButCannotOverrideJamClearOrShotOutputs() {
+    intake.intake();
+    assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
+    intake.setDriverBoost(true);
+    intake.intake();
+    assertEquals(8.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
+    for (int i = 0; i < 110; i++) { now += .02; intake.intake(); }
+    assertEquals(9.0 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
+    intake.intakeWithoutJamRecovery();
+    assertEquals(8.1 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9,
+        "shot collection keeps only its established sustained boost");
+    intake.idle();
+    requestConfirmedJam();
+    now = .67; intake.intake();
+    assertEquals(-4, requestedVolts(), 1e-9, "RB never overrules a measured stall reversal");
+    intake.shoot(); assertEquals(3.25, requestedVolts(), 1e-9);
+    intake.retractAssist(); assertEquals(2.75, requestedVolts(), 1e-9);
+    intake.setDriverBoost(false); intake.idle(); intake.intake();
+    assertEquals(7.2 * Intake.COLLECTION_OUTPUT_SCALE, requestedVolts(), 1e-9);
   }
 
   private double requestedVolts() {

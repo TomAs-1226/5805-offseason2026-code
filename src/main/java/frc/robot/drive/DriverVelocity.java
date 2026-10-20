@@ -7,13 +7,10 @@ import frc.lib.catalyst.util.DriverProfile;
 public final class DriverVelocity {
   private DriverVelocity() {}
 
-  /** VETERAN shapes the stick magnitude, preserving direction outside a circular centre deadband. */
+  /** Shape magnitude once for every profile; a circular deadband never flattens diagonal inputs. */
   public static double[] shapeTranslation(DriverProfile profile, DriverPreset preset,
       double forward, double left) {
     if (!Double.isFinite(forward) || !Double.isFinite(left)) return new double[] {0, 0};
-    if (preset != DriverPreset.VETERAN) {
-      return new double[] {profile.apply(forward), profile.apply(left)};
-    }
     double radius = Math.hypot(forward, left);
     if (!Double.isFinite(radius) || radius == 0) return new double[] {0, 0};
     double magnitude = profile.apply(Math.min(radius, 1.0));

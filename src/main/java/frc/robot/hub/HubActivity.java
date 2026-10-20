@@ -4,7 +4,6 @@ import org.wpilib.driverstation.Alliance;
 import org.wpilib.framework.RobotBase;
 import org.wpilib.system.Timer;
 import frc.lib.catalyst.logging.CatalystLog;
-import frc.lib.catalyst.util.TunableNumber;
 import frc.robot.config.DSOptions;
 import java.util.Optional;
 import org.wpilib.driverstation.RobotState;
@@ -24,17 +23,13 @@ import org.wpilib.driverstation.MatchState;
  * <p>All timestamps are seconds since MATCH START (auto start), not since teleop.
  */
 public class HubActivity {
-  // 581 source: HubActivity "HubActivity/FieldHubDelay" tunable, default 2.0 s — the ± half-width
-  // of the TOF probe window. 581 used DogLog.tunable; this port uses Catalyst's TunableNumber, which
-  // is the tuning primitive this repo already standardizes on (see Robot.java).
-  private final TunableNumber fieldHubDelay = new TunableNumber("HubActivity/FieldHubDelay", 2.0);
-
   // 581 defect, kept deliberately: two free-running timers, both started in the constructor. The
   // auto timer is the raw match clock; the teleop path re-bases off the teleop timer plus the 23 s
   // MATCH_TIME_AT_TELEOP_START offset. USE_TELEOP_TIMER lets you fall back to the single auto clock
   // if the teleop re-base ever misbehaves.
   private final Timer teleopTimer = new Timer();
   private final Timer autoTimer = new Timer();
+  private final HubMatchClock matchClock = new HubMatchClock();
 
   private double timeSinceMatchStart = 0.0;
   private double timeUntilNextShift = 0.0;
@@ -76,6 +71,7 @@ public class HubActivity {
    */
   public void autonomousInit() {
     autoTimer.restart();
+    matchClock.reset();
     hasStartedMatch = true;
     timeSinceMatchStart = FmsUtil.MATCH_TIME_AT_AUTO_START;
   }
@@ -86,6 +82,7 @@ public class HubActivity {
    */
   public void teleopInit() {
     teleopTimer.restart();
+    matchClock.reset();
     timeSinceMatchStart = FmsUtil.MATCH_TIME_AT_TELEOP_START;
   }
 
@@ -103,6 +100,9 @@ public class HubActivity {
     } else if (RobotState.isEnabled()) {
       timeSinceMatchStart = teleopTimer.get() + FmsUtil.MATCH_TIME_AT_TELEOP_START;
     }
+
+    timeSinceMatchStart = matchClock.update(timeSinceMatchStart, RobotState.isFMSAttached(),
+        RobotState.isEnabled(), RobotState.isAutonomous(), RobotState.isTeleop(), MatchState.getMatchTime());
 
     winner = resolveWinner(
         gameData(), isRedAlliance(), RobotBase.isSimulation(),
@@ -127,6 +127,7 @@ public class HubActivity {
 
     // Driver-facing telemetry. 581 used DogLog.forceNt (push to NT even with logging off); Catalyst's
     // default sink is NetworkTables, so plain CatalystLog.log lands in the same place.
+    CatalystLog.log("HubActivity/ClockSource", matchClock.synchronizedToFms() ? "FMS_SYNCED_LOCAL" : "LOCAL");
     CatalystLog.log("HubActivity/CurrentShift", currentShift);
     CatalystLog.log("HubActivity/TimeUntilNextShift", timeUntilNextShift);
     CatalystLog.log("HubActivity/TimeSinceMatchStart", timeSinceMatchStart);
@@ -173,13 +174,15 @@ public class HubActivity {
 
   /**
    * The shot gate: will the hub still be active when a ball fired now lands, {@code tofSeconds} from
-   * now? This is what every SCORE transition should check, not {@link #isHubActive()}.
+   * now? The caller includes feeder travel plus airborne time. This is what every normal SCORE
+   * transition should check, not {@link #isHubActive()}.
    *
    * <p>Mirrors 581 {@code getTOFBasedHubActive}: {@code PIT_FUNCTIONALITY} forces true (bench-test
    * bypass — must never be left on-field), and hub logic disabled or autonomous also forces true.
-   * Otherwise it delegates to the permissive OR probe in {@link FmsUtil#isHubActiveWithTof}.
+   * Otherwise the predicted arrival must land in an active shift. The inherited ±2 s OR
+   * window permitted feeding several seconds before activation and after the shift ended.
    *
-   * @param tofSeconds the shot's time of flight (typically distance-dependent, pushed by the caller)
+   * @param tofSeconds total predicted arrival delay (feeder travel plus distance-dependent flight)
    * @return true if the shot should be permitted
    */
   public boolean willBeActiveIn(double tofSeconds) {
@@ -190,10 +193,28 @@ public class HubActivity {
       return true;
     }
     Optional<Boolean> won = winner.wonAuto();
-    if (won.isEmpty()) {
-      return true;
-    }
-    return FmsUtil.isHubActiveWithTof(timeSinceMatchStart, tofSeconds, fieldHubDelay.get(), won.get());
+    boolean knownMatchClock = RobotState.isFMSAttached() && matchClock.synchronizedToFms()
+        || RobotBase.isSimulation() && won.isPresent();
+    return arrivalIsActive(timeSinceMatchStart, tofSeconds, won, knownMatchClock);
+  }
+
+  /** Pure arrival policy, also used by the manager's held-shot regression tests. */
+  public static boolean arrivalIsActive(
+      double matchSeconds, double arrivalDelaySeconds, Optional<Boolean> wonAuto) {
+    return arrivalIsActive(matchSeconds, arrivalDelaySeconds, wonAuto, wonAuto.isPresent());
+  }
+
+  /** Only a known live/simulated match clock imposes a match-end cutoff, not retained game data. */
+  public static boolean arrivalIsActive(double matchSeconds, double arrivalDelaySeconds,
+      Optional<Boolean> wonAuto, boolean knownMatchClock) {
+    if (!Double.isFinite(matchSeconds) || matchSeconds < 0.0
+        || !Double.isFinite(arrivalDelaySeconds) || arrivalDelaySeconds < 0.0
+        || arrivalDelaySeconds > 5.0) return false;
+    double arrival = matchSeconds + arrivalDelaySeconds;
+    // Teleop-only practice can outlast a match, even with retained FMS game data. Only an actual
+    // synchronized FMS match (or explicitly scheduled simulation) can impose the end cutoff.
+    if (arrival >= FmsUtil.ENDGAME_DURATION && knownMatchClock) return false;
+    return wonAuto.isEmpty() || FmsUtil.isHubActive(arrival, wonAuto.get());
   }
 
   /**

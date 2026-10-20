@@ -294,7 +294,9 @@ public final class HeadingTracker {
     private int cmdCount;
     /** The disturbance observer: the requests sent, one per loop, and what they should have produced. */
     private final double[] requestHist = new double[64];
+    private final double[] requestTimes = new double[64];
     private int requestCount;
+    private double firstRequestTime = Double.NaN;
     private double modelRate;
     private double disturbance;
     /** This loop's outputs. */
@@ -324,6 +326,16 @@ public final class HeadingTracker {
         controlApplied = applied;
     }
 
+    /** A different valid pose/velocity basis is not physical acceleration or a steering disturbance. */
+    public void measurementBasisChanged() {
+        lastGoalRate = Double.NaN;
+        goalAccel = 0;
+        requestCount = 0;
+        firstRequestTime = Double.NaN;
+        modelRate = 0;
+        disturbance = 0;
+    }
+
     /** The shot's time of flight by distance, s; null for no lead (aim straight at the target). */
     public void setTimeOfFlight(DoubleUnaryOperator tof) {
         timeOfFlight = tof;
@@ -344,6 +356,7 @@ public final class HeadingTracker {
         lastGoalRate = Double.NaN;
         goalAccel = 0;
         requestCount = 0;
+        firstRequestTime = Double.NaN;
         disturbance = 0;
         modelRate = 0;
         lastPoseX = Double.NaN;
@@ -453,13 +466,13 @@ public final class HeadingTracker {
         double error = refRad - goalRad;
         double band = config.bandMovingRad + (config.bandStillRad - config.bandMovingRad)
                 * Math.max(0.0, 1.0 - speed / config.bandFadeMps);
+        boolean stationary = Math.hypot(vx, vy) <= .10 && Double.isFinite(gyroRateRadps)
+                && Math.abs(gyroRateRadps) <= .15 && Math.abs(refRate) <= .15;
         if (chasing) {
             chasing = Math.abs(error) > band * config.bandInnerShare;
             stationaryOutsideSince = Double.NaN;
         } else {
             boolean outside = Math.abs(error) > band;
-            boolean stationary = Math.hypot(vx, vy) <= .10 && Double.isFinite(gyroRateRadps)
-                    && Math.abs(gyroRateRadps) <= .15 && Math.abs(refRate) <= .15;
             if (!outside || !stationary || Math.abs(error) > Math.toRadians(5)) {
                 chasing = outside;
                 stationaryOutsideSince = Double.NaN;
@@ -475,12 +488,25 @@ public final class HeadingTracker {
                 if (chasing) stationaryOutsideSince = Double.NaN;
             }
         }
+        boolean quietMeasuredMotion = measuredMotion && stationary && !chasing;
+        if (quietMeasuredMotion) {
+            // A parked wheel/gyro measurement is not exactly zero. The bearing band alone only
+            // removes the positional pull: its noisy analytic rate and differentiated acceleration
+            // otherwise still steer the reference and enter the acceleration feedforward.
+            // Preserve the raw ballistic solve/readiness. Real motion or a confirmed bearing
+            // innovation exits this state through the existing stationary/chasing conditions.
+            goalRate = 0;
+            goalAccel = 0;
+            lastGoalRate = Double.NaN;
+            refRate = 0;
+            refAccel = 0;
+        }
         double wn = config.bandwidthRadps;
         // Native desktop/overrun loops can approach100ms. Large semi-implicit steps can
         // alternate the reference's acceleration feedforward. Preserve the gains/bounds but
         // integrate at no more than20ms, ending at the current goal rather than predicting it
         // forward again. A normal20ms update retains exactly the original single-step behavior.
-        int steps = Math.max(1, (int) Math.ceil(dt / .02));
+        int steps = Math.max(1, (int) Math.ceil(dt / .02 - 1e-9));
         double h = dt / steps;
         for (int i = 0; i < steps; i++) {
             double remaining = (steps - i - 1) * h;
@@ -499,7 +525,7 @@ public final class HeadingTracker {
         direction = refRad + refRate * 0.5 * dt;
         leadTerm = config.leadS * refAccel;
         double ff = refRate + leadTerm;
-        observe(gyroRateRadps, headingRad, speed, ff, dt);
+        observe(now, gyroRateRadps, headingRad, speed, ff, dt);
         // Capped here as well as by the facing request's own limit: the lead and the observer can add up to
         // about twice the rate limit on a hard swing, and nothing else stands between that and the modules.
         feedforward = clamp(ff - disturbance, -config.maxRateRadps, config.maxRateRadps);
@@ -511,29 +537,21 @@ public final class HeadingTracker {
      * it is a disturbance - the drivetrain turning more or less than it is told, or yawing on its own - and
      * the feedforward takes it out.
      */
-    private void observe(double gyroRate, double heading, double speed, double ff, double dt) {
+    private void observe(double now, double gyroRate, double heading, double speed, double ff, double dt) {
         if (!controlApplied) {
             // A path or the driver owned yaw. Never learn its motion against an unsent aim request.
             requestCount = 0;
+            firstRequestTime = Double.NaN;
             modelRate = 0;
             disturbance = 0;
             return;
         }
-        double request = clamp(ff - disturbance + config.kP * wrap(direction - heading), -config.maxRateRadps,
-                config.maxRateRadps);
-        int n = requestHist.length;
-        requestHist[requestCount % n] = request;
-        requestCount++;
-        int delayLoops = (int) Math.round(config.plantDelayS / dt);
-        int idx = requestCount - 1 - delayLoops;
-        double delayed = idx >= 0 ? requestHist[idx % n] : 0.0;
-        modelRate += (config.plantLagS > 0 ? 1.0 - Math.exp(-dt / config.plantLagS) : 1.0) * (delayed - modelRate);
+        advanceModel(now - dt - config.plantDelayS, now - config.plantDelayS);
         boolean moving = speed > 0.25 || Math.abs(refRate) > 0.4;
-        if (config.observerS <= 0 || !Double.isFinite(gyroRate) || requestCount <= delayLoops + 2) {
+        if (config.observerS <= 0 || !Double.isFinite(gyroRate) || !Double.isFinite(firstRequestTime)
+                || now - firstRequestTime < config.plantDelayS + .04 - 1e-9) {
             disturbance = 0;
-            return;
-        }
-        if (moving) {
+        } else if (moving) {
             double k = 1.0 - Math.exp(-dt / config.observerS);
             disturbance += k * ((gyroRate - modelRate) - disturbance);
             disturbance = clamp(disturbance, -1.5, 1.5);
@@ -541,7 +559,42 @@ public final class HeadingTracker {
             // Nearly still: static friction owns the drivetrain here, and an observer would wind up against it.
             disturbance *= Math.exp(-dt / 0.2);
         }
+        // Store the request actually published after this observer update. A measurement taken
+        // now cannot already contain the command this update is about to send.
+        if (requestCount == 0) firstRequestTime = now;
+        int index = requestCount % requestHist.length;
+        requestTimes[index] = now;
+        requestHist[index] = clamp(ff - disturbance + config.kP * wrap(direction - heading),
+                -config.maxRateRadps, config.maxRateRadps);
+        requestCount++;
     }
+
+    /** Delayed held requests, integrated on elapsed time rather than the latest loop's duration. */
+    private void advanceModel(double from, double to) {
+        double command = 0;
+        int oldest = Math.max(0, requestCount - requestHist.length);
+        for (int i = oldest; i < requestCount; i++) {
+            int index = i % requestHist.length;
+            double time = requestTimes[index];
+            if (time <= from + 1e-9) {
+                command = requestHist[index];
+                continue;
+            }
+            if (time > to + 1e-9) break;
+            followModel(command, Math.max(0, time - from));
+            from = time;
+            command = requestHist[index];
+        }
+        followModel(command, Math.max(0, to - from));
+    }
+
+    private void followModel(double command, double elapsed) {
+        if (config.plantLagS <= 0) modelRate = command;
+        else modelRate += (1.0 - Math.exp(-elapsed / config.plantLagS)) * (command - modelRate);
+    }
+
+    /** Observer diagnostic: expected gyro rate from the requests actually published so far. */
+    double modeledRateRadps() { return modelRate; }
 
     /**
      * Learn how much of the commanded velocity the drivetrain makes good: the fused pose's movement over the

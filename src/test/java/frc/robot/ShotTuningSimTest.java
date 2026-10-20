@@ -77,7 +77,7 @@ class ShotTuningSimTest {
       manager.periodic();
       assertEquals(22.5, nt.getEntry("/Catalyst/Hood/GoalAngle").getDouble(0), 1e-6);
       double expectedTrimmedRpm = ShooterConfig.DISTANCE_TO_SCORE_RPM.get(2.38)
-          * 1.2 * (1555.0 / 1560.0);
+          * 1.2 * (1555.0 / 1560.0) + ShooterConfig.DEFAULT_SCORE_RPM_OFFSET;
       assertEquals(expectedTrimmedRpm,
           nt.getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(0), 1e-6);
       nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY).setDouble(1425.0);

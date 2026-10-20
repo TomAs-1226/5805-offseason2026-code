@@ -35,11 +35,11 @@ class MeasuredShotTableTest {
       nt.getEntry(ShooterConfig.NEAR_RPM_TRIM_KEY).setDouble(.9);
       nt.getEntry(ShooterConfig.FAR_RPM_TRIM_KEY).setDouble(1.2);
       nt.getEntry(ShooterConfig.tunedDistanceKey(0)).setDouble(1.9558);
-      nt.getEntry(ShooterConfig.tunedRpmKey(0)).setDouble(1400 / ShooterConfig.scoringCorrectionMultiplier(1.9558));
+      nt.getEntry(ShooterConfig.tunedRpmKey(0)).setDouble((1400 - ShooterConfig.scoreRpmOffset()) / ShooterConfig.scoringCorrectionMultiplier(1.9558));
       assertEquals(1400, ShooterConfig.scoringRpm(1.9558), 1e-9);
       nt.getEntry(ShooterConfig.tunedDistanceKey(0)).setDouble(0);
       assertEquals(ShooterConfig.DISTANCE_TO_SCORE_RPM.get(1.9558)
-          * ShooterConfig.scoringCorrectionMultiplier(1.9558), ShooterConfig.scoringRpm(1.9558), 1e-9);
+          * ShooterConfig.scoringCorrectionMultiplier(1.9558) + ShooterConfig.scoreRpmOffset(), ShooterConfig.scoringRpm(1.9558), 1e-9);
     } finally {
       for (int i = 0; i < ShooterConfig.TUNED_POINT_COUNT; i++) {
         nt.getEntry(ShooterConfig.tunedDistanceKey(i)).setDouble(0);

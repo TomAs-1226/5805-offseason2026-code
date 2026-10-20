@@ -8,6 +8,7 @@ class ScoringTrimTest {
   @Test void smallScoringReductionLeavesShuttleAndExactManualTargetsUnchanged() {
     var nt = NetworkTableInstance.getDefault();
     var score = nt.getEntry(ShooterConfig.SCORE_RPM_TRIM_KEY);
+    nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).setDouble(0);
     var manual = nt.getEntry(ShooterConfig.MANUAL_SCORE_RPM_KEY);
     try {
       score.setDouble(1.0);
@@ -25,6 +26,7 @@ class ScoringTrimTest {
       score.setDouble(99);
       assertEquals(1.4, ShooterConfig.scoreRpmTrim());
     } finally {
+      nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).setDouble(ShooterConfig.DEFAULT_SCORE_RPM_OFFSET);
       score.setDouble(ShooterConfig.DEFAULT_SCORE_RPM_TRIM);
       manual.setDouble(0.0);
     }

@@ -29,6 +29,7 @@ final class NumbersTuning {
       new Number(ShooterConfig.NEAR_RPM_TRIM_KEY, 1.0, 0.7, 1.4),
       new Number(ShooterConfig.FAR_RPM_TRIM_KEY, 1.0, 0.7, 1.4),
       new Number(ShooterConfig.SCORE_RPM_TRIM_KEY, ShooterConfig.DEFAULT_SCORE_RPM_TRIM, 0.7, 1.4),
+      new Number(ShooterConfig.SCORE_RPM_OFFSET_KEY, ShooterConfig.DEFAULT_SCORE_RPM_OFFSET, -100.0, 100.0),
       new Number(ShooterConfig.FEED_RPM_TRIM_KEY, 1.0, 0.7, 1.6),
       new Number(ShooterConfig.tunedDistanceKey(0), 0.0, 0.0, 6.0),
       new Number(ShooterConfig.tunedRpmKey(0), 0.0, 0.0, 3000.0),

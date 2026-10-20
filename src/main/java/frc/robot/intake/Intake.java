@@ -40,6 +40,9 @@ public class Intake {
   public static final double COLLECTION_OUTPUT_SCALE = .96;
   public static final double COLLECTION_BOOST_DELAY_SECONDS = 2.0;
   public static final double COLLECTION_BOOST_VOLTS = 0.9;
+  /** Held RB collection boost, still bounded by normal voltage/current and jam protection. */
+  public static final double DRIVER_BOOST_VOLTS = 1.0;
+  private boolean driverBoost;
   private static final double EJECT_VOLTAGE = -6.0; // EJECT: spit fuel out
   private static final double SHOOT_VOLTAGE = 3.25; // SHOOT: low-speed agitate while shooting
   /** While the intake slides back in: enough to roll Fuel in ahead of it, so none is pinched under it. */
@@ -129,6 +132,9 @@ public class Intake {
   /** Package-visible for the actual native isolation-request regression. */
   TalonFX isolatedLeftMotor() { return isolatedLeft; }
 
+  /** RB affects collection only; feeding/retract/eject retain their established requests. */
+  public void setDriverBoost(boolean held) { driverBoost = held; }
+
   /** Runs collection at the live bounded voltage; shooting and retract assist use separate values. */
   public void intake() {
     collect(true);
@@ -142,6 +148,9 @@ public class Intake {
 
   private void collect(boolean recoverStalls) {
     double requested = collectionVolts.getDouble(DEFAULT_COLLECTION_VOLTS);
+    requested = Double.isFinite(requested)
+        ? Math.clamp(requested, MIN_COLLECTION_VOLTS, MAX_COLLECTION_VOLTS) : DEFAULT_COLLECTION_VOLTS;
+    if (driverBoost && recoverStalls) requested = Math.min(MAX_COLLECTION_VOLTS, requested + DRIVER_BOOST_VOLTS);
     boolean isEnabled = enabled.getAsBoolean();
     double now = timestamp.getAsDouble();
     if (jamRecovery.phase() != IntakeJamRecovery.Phase.COLLECTING) collectionBoost.reset();
@@ -244,6 +253,7 @@ public class Intake {
     CatalystLog.log("Numbers/Intake/PrimaryCanId",
         RIGHT_ONLY ? Constants.Mechanisms.INTAKE_RIGHT : Constants.Mechanisms.INTAKE_LEFT);
     CatalystLog.log("Numbers/Intake/CollectionBoostActive", collectionBoost.active());
+    CatalystLog.log("Numbers/Intake/DriverBoostHeld", driverBoost);
     CatalystLog.log("Numbers/Intake/CommandedVolts", enabled.getAsBoolean() ? volts : 0.0);
     CatalystLog.log("Numbers/Intake/JamRecoveryPhase", jamRecovery.phase().name());
     CatalystLog.log("Numbers/Intake/JamRecoveryAttempts", jamRecovery.attempts());

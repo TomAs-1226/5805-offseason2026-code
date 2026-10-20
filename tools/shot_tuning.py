@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SHOT = '/Catalyst/Numbers/Shooter/'
 MANUAL = SHOT+'ManualScoreRpm'
 SCORE_TRIM = SHOT+'ScoreRpmTrim'
+SCORE_OFFSET = SHOT+'ScoreRpmOffset'
 TRIMS = {SHOT+'RpmTrim': 1., SHOT+'NearRpmTrim': 1., SHOT+'FarRpmTrim': 1.,
-         SHOT+'FeedRpmTrim': 1., SHOT+'HoodOffsetDeg': 0., SCORE_TRIM: 1.}
+         SHOT+'FeedRpmTrim': 1., SHOT+'HoodOffsetDeg': 0., SCORE_TRIM: 1., SCORE_OFFSET: -5.}
 POINT_KEYS = [SHOT+name+str(i) for i in range(4) for name in ('TunedDistanceMeters', 'TunedRpm')]
 HUBS = {'blue': (4.6255, 4.0346), 'red': (11.9155, 4.0346)}
 KEYS = ['/Catalyst/RobotManager/'+k for k in ('CommandedRpm', 'ScoringBaselineRpm',
@@ -67,7 +68,10 @@ def point_updates(distance, target_rpm, read):
     if any(type(v) not in (int, float) or not math.isfinite(v) or not .7 <= v <= 1.4 for v in trims):
         raise ValueError('Invalid scoring trim; original settings preserved.')
     weight = min(1., max(0., (distance-1.42)/(4.92-1.42)))
-    base_rpm = target_rpm/(trims[0]*(trims[1]*(1-weight)+trims[2]*weight)*trims[3])
+    offset = read(SCORE_OFFSET)
+    if type(offset) not in (int, float) or not math.isfinite(offset) or not -100 <= offset <= 100:
+        raise ValueError('Scoring offset missing or invalid; deploy the prepared build first.')
+    base_rpm = (target_rpm-offset)/(trims[0]*(trims[1]*(1-weight)+trims[2]*weight)*trims[3])
     if not 800 <= base_rpm <= 3000:
         raise ValueError('Base point RPM is outside800..3000; check current trims.')
     slots = [(read(POINT_KEYS[2*i]), read(POINT_KEYS[2*i+1])) for i in range(4)]
@@ -104,12 +108,20 @@ def require_alliance(alliance, read):
 
 
 def validate_baseline(values):
-    if set(values) not in (set(TRIMS), set(TRIMS)-{SCORE_TRIM}):
+    required = set(TRIMS)-{SCORE_TRIM, SCORE_OFFSET}
+    if not required <= set(values) <= set(TRIMS):
         raise ValueError('Baseline must contain the declared shot settings.')
     for key, value in values.items():
-        lo, hi = (-5., 5.) if key.endswith('HoodOffsetDeg') else (.7, 1.6 if key.endswith('FeedRpmTrim') else 1.4)
+        lo, hi = ((-100., 100.) if key == SCORE_OFFSET else (-5., 5.)
+                  if key.endswith('HoodOffsetDeg') else (.7, 1.6 if key.endswith('FeedRpmTrim') else 1.4))
         if type(value) not in (int, float) or not math.isfinite(value) or not lo <= value <= hi:
             raise ValueError('Invalid baseline setting '+key)
+
+
+def restored_baseline(values):
+    validate_baseline(values)
+    # Old baseline files predate both score-only adjustments; restore their original implicit values.
+    return {SCORE_TRIM: 1., SCORE_OFFSET: 0., **values}
 
 
 def wait_saved(read, guard, expected, timeout=4., now=time.monotonic, sleep=time.sleep):
@@ -191,8 +203,7 @@ def main():
             args.baseline.write_text(json.dumps(values, indent=2), encoding='utf-8')
         baseline = json.loads(args.baseline.read_text(encoding='utf-8'))
         validate_baseline(baseline)
-        # Older five-setting baselines predate the scoring-only reduction: restore it to 1.
-        baseline = {SCORE_TRIM: 1., **baseline}
+        baseline = restored_baseline(baseline)
         alliance = input('Practice hub alliance [red/blue]: ').strip().lower()
         if alliance not in HUBS:
             raise ValueError('Choose red or blue; field poses always use Blue coordinates.')

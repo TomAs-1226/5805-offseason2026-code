@@ -155,6 +155,69 @@ class ShotAimTest {
     }
 
     @Test
+    void driverSpeedScaleImmediatelyCapsHeadingOverrideAndSafeSpeedForEitherShotMode() {
+        for (ShotAim.Mode mode : ShotAim.Mode.values()) {
+            ShotAim a = aim();
+            a.start(mode, 0);
+            stand(a, HUB_X + 3, HUB_Y, 0, 60);
+            double base = mode == ShotAim.Mode.SCORE ? .75 : 4;
+            a.setDriverSpeedScale(.7);
+            assertEquals(base * .7, a.capMps(), 1e-12);
+            double[] manual = a.limitTranslation(3, -4);
+            assertEquals(base * .7, Math.hypot(manual[0], manual[1]), 1e-12);
+            assertEquals(-.75, manual[0] / manual[1], 1e-12);
+            assertTrue(a.movingBeyondSafeSpeed(base * .7 + .06));
+            assertFalse(a.movingBeyondSafeSpeed(base * .7));
+            a.setDriverSpeedScale(1);
+            assertEquals(base, a.capMps(), 1e-12, "release restores the unmodified base cap");
+            a.stop();
+            assertEquals(Double.POSITIVE_INFINITY, a.capMps());
+        }
+    }
+
+    @Test
+    void driverSpeedScaleIsBoundedAndCannotDoubleScaleRequestsOrMeasuredBallistics() {
+        ShotAim a = measuredAim();
+        stand(a, HUB_X + 3, HUB_Y, 0, 60);
+        a.setDriverSpeedScale(0);
+        assertEquals(.15, a.capMps(), 1e-12);
+        a.setDriverSpeedScale(-2);
+        assertEquals(.15, a.capMps(), 1e-12);
+        for (double invalid : new double[] {2, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            a.setDriverSpeedScale(invalid);
+            assertEquals(.75, a.capMps(), 1e-12);
+        }
+        a.setDriverSpeedScale(.7);
+        for (int i = 60; i < 90; i++) {
+            a.updateMeasuredMotion(i * .02, HUB_X + 3, HUB_Y, 0, 0,
+                    -.4, 0, -.6, .2, HUB_X, HUB_Y);
+        }
+        assertEquals(-.4, a.velocity()[0], 1e-12, "the already scaled driver's request is not multiplied again");
+        assertEquals(0, a.velocity()[1], 1e-12);
+        double flight = ShotAim.effectiveTimeOfFlight(1.2);
+        assertEquals(HUB_X + .6 * flight, a.tracker().aim().aimX(), 1e-12);
+        assertEquals(HUB_Y - .2 * flight, a.tracker().aim().aimY(), 1e-12);
+    }
+
+    @Test
+    void aRetainedGovernorVelocityCannotEscapeANewDriverSpeedCeiling() {
+        ShotAim a = aim();
+        a.shaper().config().accelLimitMps2(.1);
+        a.start(ShotAim.Mode.FEED, 0);
+        for (int i = 0; i < 60; i++) {
+            a.updateMeasuredMotion(i * .02, HUB_X + 3, HUB_Y, 0, 0,
+                    -5, 0, 0, 0, HUB_X, HUB_Y);
+        }
+        assertEquals(4, Math.hypot(a.velocity()[0], a.velocity()[1]), 1e-12);
+        a.setDriverSpeedScale(.7);
+        assertEquals(2.8, Math.hypot(a.velocity()[0], a.velocity()[1]), 1e-12,
+                "the cached native request is capped before the next update");
+        a.updateMeasuredMotion(1.2, HUB_X + 3, HUB_Y, 0, 0,
+                -3.5, 0, 0, 0, HUB_X, HUB_Y);
+        assertEquals(2.8, Math.hypot(a.velocity()[0], a.velocity()[1]), 1e-12);
+    }
+
+    @Test
     void theFirstThreeTenthsWithTheSticksMovingAreTheDriverStillDeciding() {
         ShotAim a = aim();
         a.start(ShotAim.Mode.FEED, 10.0);

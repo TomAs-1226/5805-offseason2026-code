@@ -1,5 +1,60 @@
 # Numbers: the drive-team card
 
+## Current controls and shift shooting (2026-10-19)
+
+The production pad check found an additional upstream source of snapping: WPILib 2027 Gamepad
+defaults each stick axis to a 0.1 deadband. Numbers now sets those wrapper stick deadbands to zero
+so its own circular translation and independent turn deadbands apply once. Trigger handling stays
+unchanged. A simulated real-pad regression retains the 0.01 sideways component of a 0.8 forward
+input and checks both translation components and turn scale exactly once with RB and restore on release.
+
+This section and the live Console controls manifest describe the current build. Older bring-up
+notes below contain superseded mappings; use this table at the robot.
+
+| Input | Current behavior |
+|---|---|
+| Left stick | Field-relative translation, circular 0.02 center deadband; all profiles preserve diagonal angle |
+| Right stick | Manual rotation; overrides auto aim while held, keeps shooter spinning; fresh post-turn fix required to feed again |
+| RT held | Pre-spin immediately. Trusted home-zone pose selects hub score; neutral/opponent zone selects cornerward shuttle. Release stops feeding |
+| Y held | Dedicated tracked shuttle toward our side, even in our zone |
+| LT held | Normal intake; release stops rollers and leaves carriage out |
+| RB held | Boosted intake collection (+1 V, bounded to 9 V before existing 0.96 output scale). Drive/strafe/turn use 70% normal speeds; release restores normal |
+| LB held | Intake plus face travel direction; RB can boost it, including reduced turn-rate limits |
+| LT + right/left stick click | +0.10/+0.20 inch reach for this deployment; releasing click retains reach until retract/reset |
+| A press | Toggle defense: shooter idle and warmup off, feed off, intake retract, full drivetrain cap/current and direct response; localization cameras remain on |
+| B tap | Existing timed unjam |
+| X held | X-brake |
+| D-pad up / left | Retract / held eject |
+| D-pad right held | Fixed close force shot (1.42 m), manual aim; existing mechanism readiness still applies |
+| Y + D-pad right held | Existing stationary manual shuttle fallback; release stops |
+| View press | Reset heading; invalidates existing blind-shot carry |
+
+RT hub feeding uses the current score flight-time table **plus 0.15 s feeder travel**, so the
+predicted arrival falls in an active shift. The held trigger never needs a new press at activation.
+The exact shift schedule needs the FMS auto-winner message; unknown winner remains permissive
+rather than inventing a schedule. Pit/non-FMS bypasses remain. Flight times are inherited estimates;
+FMS time has approximately one-second reporting resolution, so actual arrival precision needs
+hardware measurement. Pre-spin alone never bypasses pose, heading, hood or speed readiness.
+
+Shuttle prefers the same-side cornerward target if its path is clear, otherwise the existing
+wall-side lane. Obstructed paths still wait. A 0.25 m center-line hysteresis prevents alternating
+corner selection from small pose changes. Only installed, configured cameras are used; future
+cameras are not automatically enabled. Existing bounded odometry carry survives brief tag loss;
+this change does not turn stale/untrusted localization into shooting permission.
+
+The new additive `/Catalyst/Numbers/Shooter/ScoreRpmOffset` defaults to **-5 RPM** after all saved
+score trims. It affects normal hub score, SOTF, auto hub shots and the close force shot, with no
+change to saved measurement knots, hood tune, shuttle RPM, or exact manual practice RPM. Set it
+to **0** to undo this batch's trim. Like the other shot settings, edits save atomically after disable
+and survive reboot. The updated offline tuner subtracts this offset before saving a successful point,
+so saved RPM is not adjusted twice. Legacy baseline files restore their original implicit zero offset.
+
+Aim-control changes suppress only settled reference/feedforward noise; raw ballistic motion and
+readiness stay live. Observer delay uses actual command timestamps, and fresh coherent motion is
+projected across its bounded known age. Missing gyro/motion remains unknown. Native simulation
+validates these control contracts; physical jitter, flight accuracy and traction still require the robot.
+
+
 ## Current October 11 controls
 
 Hold RT: normal hub aim and shooting. While RT remains held, the right stick temporarily owns

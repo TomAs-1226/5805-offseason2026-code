@@ -491,3 +491,42 @@ Sources:
 - https://docs.limelightvision.io/docs/docs-limelight/pipeline-apriltag/apriltags
 - https://docs.limelightvision.io/docs/docs-limelight/apis/rest-http-api
 - https://docs.limelightvision.io/docs/docs-limelight/getting-started/limelight-4
+
+
+## 2026-10-19 held shift shooting, driver modes and aim tracking
+
+RT pre-spins immediately, feeds using table flight time plus existing feeder transit, and switches
+between hub scoring and cornerward shuttling only with a trusted zone. Unknown FMS winner remains
+permissive; a valid FMS time can recover a mid-match restart without quantizing every robot loop or
+repeatedly rewinding on a retained reading. Held-release and shift-end feed cutoff are tested.
+
+RB is now held boosted collection and 70% drive/strafe/rotation, including FACE/BUMP/HOLD/AIM rate
+limits. Jam reversal, voltage/stator bounds and active shot power allocation remain authoritative.
+A defense explicitly zeros shooter/FF and suppresses idle/warmup, retracts intake and uses existing
+brownout-protected drive priority. Cameras stay on. All profiles now shape translation radially.
+
+ScoreRpmOffset=-5 RPM is additive and separate from successful calibration; live manual targets and
+shuttle stay unchanged. Offset saves on disable; measured-point inverse and baseline restore are
+updated. See DRIVE_TEAM.md for current controls and the exact rollback setting.
+
+HeadingTracker fixes measured stationary-rate chatter and variable-loop command-delay modeling;
+source-basis changes clear derivative/observer history while retaining the bounded heading reference.
+Numbers projects only a trusted fresh coherent measurement to control time and requires a fresh gyro.
+No blind trust window, measured table, CAN mapping, IMU mounting or motor gain is broadened.
+This batch is prepared offline; deployment and physical jitter/shot validation remain outstanding.
+
+The production pad check found an additional upstream source of snapping: WPILib 2027 Gamepad
+defaults each stick axis to a 0.1 deadband. Numbers now sets those wrapper stick deadbands to zero
+so its own circular translation and independent turn deadbands apply once. Trigger handling stays
+unchanged. A simulated real-pad regression retains the 0.01 sideways component of a 0.8 forward
+input and checks both translation components and turn scale exactly once with RB and restore on release.
+
+
+Validation: 244 robot regressions across 45 classes passed with zero skipped/errors/failures,
+including the production gamepad path, whole-robot shooting simulation, native aim output,
+shift/zone/defend transitions, loaded-speed recovery, intake jam protection and saved tuning.
+The 10 offline shot-tuner tests and devtools version check passed; offline assemble produced
+the deployment distribution. Independent reviews covered both implementation areas and their
+integration. A final controls-manifest check and saved-commit rebuild follow the source validation.
+Deployment has not been attempted because the robot is unavailable. Physical shot/jitter, active
+shift arrival accuracy and boosted-intake behavior remain shop checks, not simulation claims.

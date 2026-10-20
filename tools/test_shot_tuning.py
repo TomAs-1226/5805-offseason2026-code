@@ -1,9 +1,17 @@
 import math
 import unittest
-from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, wait_saved, TRIMS, POINT_KEYS, point_updates, require_alliance, successful_scoring_rpm, KEYS, SCORE_TRIM
+from shot_tuning import bounded_rpm, hub_range, require_writable, validate_baseline, wait_saved, TRIMS, POINT_KEYS, point_updates, require_alliance, successful_scoring_rpm, KEYS, SCORE_TRIM, SCORE_OFFSET, restored_baseline
 
 
 class ShotPracticeTest(unittest.TestCase):
+    def test_legacy_baseline_restores_zero_offset_and_new_baseline_restores_its_saved_offset(self):
+        old = {k: v for k, v in TRIMS.items() if k not in (SCORE_TRIM, SCORE_OFFSET)}
+        restored = restored_baseline(old)
+        self.assertEqual(0., restored[SCORE_OFFSET])
+        self.assertEqual(1., restored[SCORE_TRIM])
+        self.assertEqual(old, {k: v for k, v in restored.items() if k in old})
+        self.assertEqual(TRIMS, restored_baseline(TRIMS))
+
     def test_force_shot_with_fixed_distance_cannot_become_a_measured_normal_shot_point(self):
         rows = [{KEYS[4]: 'FORCE_SCORE', KEYS[0]: 1300.},
                 {KEYS[4]: 'SCORE', KEYS[0]: 1450.},
@@ -21,7 +29,7 @@ class ShotPracticeTest(unittest.TestCase):
         weight = (1.9558-1.42)/(4.92-1.42)
         multiplier = 1.1*(.95*(1-weight)+1.05*weight)*(1555./1560.)
         self.assertEqual(1.9558, updates[POINT_KEYS[0]])
-        self.assertAlmostEqual(1450., updates[POINT_KEYS[1]]*multiplier)
+        self.assertAlmostEqual(1450., updates[POINT_KEYS[1]]*multiplier+values[SCORE_OFFSET])
         values.update(updates)
         self.assertEqual(set(updates), set(point_updates(1.9608, 1500., values.get)))
 

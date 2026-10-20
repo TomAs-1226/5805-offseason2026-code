@@ -58,6 +58,7 @@ public final class ShotAim {
     private double modeSince = Double.NaN;
     private double lastT = Double.NaN;
     private double modeCap = Double.POSITIVE_INFINITY;
+    private double driverSpeedScale = 1.0;
     private double exitBehindM = EXIT_BEHIND_M;
     private boolean deciding;
     private double[] sendVelocity = {0.0, 0.0};
@@ -82,6 +83,14 @@ public final class ShotAim {
 
     public AimDriveShaper shaper() {
         return shaper;
+    }
+
+    /** Scale the shot's translation ceiling; Numbers already scales the driver's request itself. */
+    public void setDriverSpeedScale(double scale) {
+        driverSpeedScale = Double.isFinite(scale) ? Math.max(.2, Math.min(1.0, scale)) : 1.0;
+        // The native request can be read before the next aim update. A lower driver ceiling must
+        // apply to that retained output as well as to new requests and manual yaw overrides.
+        sendVelocity = limitTranslation(sendVelocity[0], sendVelocity[1]);
     }
 
     /** Where the ball leaves, behind the centre, m: {@link #EXIT_BEHIND_M} by the CAD, 0 for 581's model. */
@@ -191,10 +200,11 @@ public final class ShotAim {
         // 581's per-mode cap, lowered at a bounded rate and raised at once.
         double target = mode == Mode.SCORE ? SCORE_SPEED_CAP_MPS : FEED_SPEED_CAP_MPS;
         modeCap = target >= modeCap ? target : Math.max(target, modeCap - CAP_FALL_MPS2 * dt);
+        double driverCap = modeCap * driverSpeedScale;
         double vx = driverVx;
         double vy = driverVy;
-        if (asked > modeCap && Double.isFinite(modeCap)) {
-            double s = modeCap / asked;
+        if (asked > driverCap && Double.isFinite(driverCap)) {
+            double s = driverCap / asked;
             vx *= s;
             vy *= s;
         }
@@ -202,6 +212,8 @@ public final class ShotAim {
         // The governor/allocation still shape the driver's command. Ballistic compensation on
         // the robot uses independently measured motion; the legacy command-driven harness remains.
         double[] g = shaper.govern(dt, vx, vy, x, y, tx, ty);
+        // A configured acceleration shaper can retain a velocity above a newly lowered ceiling.
+        g = limitTranslation(g[0], g[1]);
         double shooterHeading = HeadingTracker.wrap(headingRad + SHOOTER_FACING_RAD);
         if (measuredVelocity == null) {
             tracker.update(now, x, y, shooterHeading, gyroRateRadps, g[0], g[1], tx, ty);
@@ -228,6 +240,7 @@ public final class ShotAim {
         double requested = Math.max(-c.maxRateRadps, Math.min(c.maxRateRadps,
                 tracker.feedforwardRadps() + c.kP * HeadingTracker.wrap(tracker.directionRad() - shooterHeading)));
         sendVelocity = shaper.allocate(g[0], g[1], headingRad, requested, tracker.referenceRateRadps());
+        sendVelocity = limitTranslation(sendVelocity[0], sendVelocity[1]);
     }
 
     /** The field velocity to send the drivetrain this loop, m/s: the driver's, capped and shaped for the aim. */
@@ -267,7 +280,7 @@ public final class ShotAim {
     /** RobotManager's swerve.isMovingBeyondSafeSpeed(): moving faster than the cap for this shot, m/s. */
     public boolean movingBeyondSafeSpeed(double measuredSpeedMps) {
         if (!active) { speedGateBlocked = false; return false; }
-        double cap = Math.min(modeCap, shaper.capMps());
+        double cap = capMps();
         if (!Double.isFinite(measuredSpeedMps) || measuredSpeedMps < 0 || Double.isNaN(cap)) {
             speedGateBlocked = true;
         } else if (Double.isFinite(cap)) {
@@ -300,7 +313,7 @@ public final class ShotAim {
 
     /** The speed cap on the driver right now, m/s: 581's for the mode and the governor's, whichever is lower. */
     public double capMps() {
-        return active ? Math.min(modeCap, shaper.capMps()) : Double.POSITIVE_INFINITY;
+        return active ? Math.min(modeCap * driverSpeedScale, shaper.capMps()) : Double.POSITIVE_INFINITY;
     }
 
     /** Keep the shot's translation limit when the driver or path owns heading instead of the aim. */

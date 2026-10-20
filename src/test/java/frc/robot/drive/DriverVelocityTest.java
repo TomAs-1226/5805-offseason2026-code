@@ -44,11 +44,18 @@ class DriverVelocityTest {
     }
   }
 
-  @Test void theOtherPresetsKeepTheirExistingTranslationFeel() {
-    var profile = DriverProfile.builder().deadband(.02).curve(DriverProfile.Curve.QUADRATIC).maxSpeed(.7).build();
-    for (var preset : new DriverPreset[] {DriverPreset.NEUTRAL, DriverPreset.NEW_DRIVER}) {
-      assertArrayEquals(new double[] {profile.apply(.8), profile.apply(.01)},
-          DriverVelocity.shapeTranslation(profile, preset, .8, .01), 0);
+  @Test void everyPresetKeepsItsCurveAndCapWithoutBendingAnyStickAngle() {
+    for (var preset : DriverPreset.values()) {
+      for (var curve : DriverProfile.Curve.values()) {
+        var profile = DriverProfile.builder().deadband(.02).curve(curve).maxSpeed(.7).build();
+        for (int degrees = 0; degrees < 360; degrees++) {
+          double angle = Math.toRadians(degrees), radius = .8;
+          double x = radius * Math.cos(angle), y = radius * Math.sin(angle);
+          var shaped = DriverVelocity.shapeTranslation(profile, preset, x, y);
+          assertEquals(profile.apply(radius), Math.hypot(shaped[0], shaped[1]), 1e-12);
+          assertEquals(0, x * shaped[1] - y * shaped[0], 1e-12);
+        }
+      }
     }
   }
 

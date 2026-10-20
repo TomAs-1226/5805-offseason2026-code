@@ -13,6 +13,31 @@ import org.wpilib.networktables.NetworkTableInstance;
 class NumbersTuningTest {
   @TempDir Path directory;
 
+  @Test void additiveScoringCorrectionDefaultsWithoutRewritingOldTuneAndPersistsWhenEdited() throws Exception {
+    Path file = directory.resolve("revision3-original.properties");
+    String original = "TUNING_REVISION=3\n" + ShooterConfig.RPM_TRIM_KEY + "=1.07\n"
+        + ShooterConfig.tunedDistanceKey(0) + "=1.9558\n" + ShooterConfig.tunedRpmKey(0) + "=1450\n";
+    Files.writeString(file, original);
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      assertEquals(-5, nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).getDouble(0));
+      assertEquals(1.07, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+      assertEquals(1450, nt.getEntry(ShooterConfig.tunedRpmKey(0)).getDouble(0));
+      nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).setDouble(0); // Undo this batch's correction.
+      tuning.periodic(false, 0);
+      tuning.periodic(false, 1);
+      assertEquals(original, Files.readString(file), "never save while enabled");
+      tuning.periodic(true, 1.1);
+      assertFalse(tuning.pending());
+    }
+    try (var nt = NetworkTableInstance.create()) {
+      new NumbersTuning(nt, file);
+      assertEquals(0, nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).getDouble(-99));
+      assertEquals(1.07, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+      assertEquals(1450, nt.getEntry(ShooterConfig.tunedRpmKey(0)).getDouble(0));
+    }
+  }
+
   @Test void oldCollectionVoltageMigratesExactlyOnceAndPreservesEveryOtherSavedSetting() throws Exception {
     for (String revision : new String[] {"1", "2"}) {
       for (double oldVolts : new double[] {8.0, 10.0, 30.0, -2.0}) {

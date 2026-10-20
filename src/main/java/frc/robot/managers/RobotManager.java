@@ -146,13 +146,14 @@ public class RobotManager {
   // Hood homing is driven to completion once armed (Hood.home() must be called every loop until
   // Hood.hasHomed()). Set by homeShooterHoodRequest().
   private boolean hoodHoming = false;
+  private boolean defending;
 
   // The drive team's rule (2026-10-04): the robot shoots only while a shoot button is pressed. These
   // are the buttons as levels - the driver's shoot, the operator's force shot, the operator's unjam.
   // A press starts its pipeline (holdShoot and the others); endUnheldRequest ends it once the button
   // is no longer down. 581 latches all three; an autonomous routine, which has no button, still does.
   private boolean shootHeld = false;
-  /** The driver's two shot buttons since 2026-10-04: one only ever scores, one only ever shuttles. */
+  /** Explicit hub-only and shuttle-only controls, alongside normal RT's zone-aware shootHeld. */
   private boolean scoreHeld = false;
   private boolean shuttleHeld = false;
   private boolean forceShootHeld = false;
@@ -195,7 +196,7 @@ public class RobotManager {
     }
     // Before the state machine: a request nobody holds any more never reaches whileInState.
     endUnheldRequest();
-    setStateFromRequest(getNextState(state));
+    setStateFromRequest(defending ? RobotManagerState.IDLE : getNextState(state));
     whileInState(state);
     requestPowerWhileIn(state);
     driveHoodHoming();
@@ -228,6 +229,7 @@ public class RobotManager {
   // ==========================================================================================
 
   private void setStateFromRequest(RobotManagerState newState) {
+    if (defending) newState = RobotManagerState.IDLE;
     // Self-request is a no-op so afterTransition does not re-fire while parked (581 semantics).
     if (state == newState) {
       return;
@@ -284,7 +286,7 @@ public class RobotManager {
 
       case PREPARE_SCORE -> {
         logScoringTransition();
-        if (!localizationHealthy()) yield currentState;
+        if (!localizationHealthy() || !localizationTrustworthy()) yield currentState;
         // ZONE GUARD: in teleop, leaving the alliance zone auto-flips scoring into feeding; in AUTO
         // it just waits (autos must not surprise-flip). So does the driver's hub-only button
         // (zoneFlipsToFeed): the robot does not choose for it.
@@ -308,7 +310,7 @@ public class RobotManager {
         }
         // Wheel readiness is mandatory. The optional cancellation flag controls aiming/path terms,
         // not a sustained fast or slow wheel; the falling debounce still bridges brief ball impacts.
-        if (!shooterAtSpeedDebounced) yield RobotManagerState.PREPARE_SCORE;
+        if (!shooterAtSpeedDebounced || !hubActive()) yield RobotManagerState.PREPARE_SCORE;
         if (!isInAllianceZone()) {
           if (zoneFlipsToFeed()) {
             yield RobotManagerState.PREPARE_FEED;
@@ -327,7 +329,7 @@ public class RobotManager {
 
       case PREPARE_FEED -> {
         logFeedTransition();
-        if (!localizationHealthy()) yield currentState;
+        if (!localizationHealthy() || (shootHeld && !localizationTrustworthy())) yield currentState;
         // Inverse zone guard: entering the alliance zone flips feeding back to scoring, unconditional
         // in both auto and teleop (581) - except under the driver's shuttle-only button.
         if (isInAllianceZone() && zoneFlipsToScore()) {
@@ -337,7 +339,8 @@ public class RobotManager {
       }
 
       case FEED -> {
-        if (!localizationHealthy() || !chassisLevelForShot()) yield RobotManagerState.PREPARE_FEED;
+        if (!localizationHealthy() || !chassisLevelForShot()
+            || (shootHeld && !localizationTrustworthy())) yield RobotManagerState.PREPARE_FEED;
         // 581 defect, kept deliberately: the zone guard runs BEFORE logFeedTransition() here (the
         // reverse of PREPARE_FEED), so the log is skipped on the frame it flips to scoring.
         if (isInAllianceZone() && zoneFlipsToScore()) {
@@ -564,6 +567,7 @@ public class RobotManager {
   /** The first of the feed gate's terms that fails, or null when it is open. */
   private String feedBlocker() {
     if (!localizationHealthy()) return "POSE LOST";
+    if (shootHeld && !localizationTrustworthy()) return "POSE NOT TRUSTED";
     if (!Double.isFinite(chassisInclinationDeg)) return "IMU NOT READY";
     if (!chassisLevelForShot()) return "ROBOT TILTED";
     if (!swerveAtGoal()) return "HEADING";
@@ -651,7 +655,7 @@ public class RobotManager {
    * aim turns the robot and caps its speed for it, so it is something the robot does to the driver.
    */
   private boolean autoWarmupCondition() {
-    return autoWarmup.getAsBoolean() && warmupScoreCondition();
+    return !defending && autoWarmup.getAsBoolean() && warmupScoreCondition();
   }
 
   /**
@@ -736,10 +740,10 @@ public class RobotManager {
   }
 
   private void idleShooterAndHood() {
-    // 581's shooter IDLE state warm-idles the wheels at 750 RPM rather than fully stopping, and forces
-    // feedforward to 0 (the only state that zeroes it). Shooter.idle() would fully stop, so warm-idle
-    // explicitly (per the Shooter contract).
-    commandShooter(ShooterConfig.IDLE_RPM);
+    // Normal idle retains the recorded idle RPM. Defense explicitly stops the underlying shooter
+    // target/feedforward; merely returning to the IDLE state would keep warm-idle spinning.
+    commandShooter(defending ? 0.0 : ShooterConfig.IDLE_RPM);
+    if (defending) shooter.idle();
     shooter.setFeedforwardAmps(0.0);
     hood.idle();
   }
@@ -797,7 +801,8 @@ public class RobotManager {
 
   /** Scoring time of flight for the hub-active gate, from the (real) ShooterConfig table. */
   private double scoreTimeOfFlight() {
-    return ShooterConfig.DISTANCE_TO_SCORE_TOF.get(scoringDistanceMeters);
+    return Double.isFinite(scoringDistanceMeters) && scoringDistanceMeters > 0.0
+        ? ShooterConfig.DISTANCE_TO_SCORE_TOF.get(scoringDistanceMeters) : Double.NaN;
   }
 
   /** Hardware window: tight entry, wider impact dip, and a smaller active-scoring overspeed limit. */
@@ -830,7 +835,8 @@ public class RobotManager {
   }
 
   private boolean hubActive() {
-    return hubActivity.willBeActiveIn(scoreTimeOfFlight());
+    return hubActivity.willBeActiveIn(
+        scoreTimeOfFlight() + ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME);
   }
 
   private boolean shouldBeastMode() {
@@ -1037,6 +1043,20 @@ public class RobotManager {
   // Public request API (driver / operator bindings). Task-named methods alias the 581-faithful ones.
   // ==========================================================================================
 
+  /** Defense suppresses idle/warmup and every shot request; exit restores the normal idle goal. */
+  public void setDefending(boolean defending) {
+    if (this.defending == defending) return;
+    this.defending = defending;
+    shootHeld = scoreHeld = shuttleHeld = forceShootHeld = manualShuttleHeld = false;
+    unjamUntil = Double.NaN;
+    idleRequest();
+    // IDLE can be a self-transition; command the zero/normal idle target immediately either way.
+    idleShooterAndHood();
+    hopperManager.idleRequest();
+  }
+
+  public boolean isDefending() { return defending; }
+
   /** Drops the robot to IDLE. Also the teleop-init default. */
   public void idleRequest() {
     hopperManager.setAutonomousCollectionRequested(false);
@@ -1225,10 +1245,11 @@ public class RobotManager {
       forceShootRequest();
       return;
     }
-    if (isInAllianceZone()) {
-      prepareScoreRequest();
-    } else {
+    if (localizationHealthy() && localizationTrustworthy() && !isInAllianceZone()) {
       prepareFeedRequest();
+    } else {
+      // Unknown position may prespin, but never selects a blind shuttle or starts transport.
+      prepareScoreRequest();
     }
   }
 
@@ -1425,6 +1446,10 @@ public class RobotManager {
 
   private void logTelemetry() {
     CatalystLog.log("RobotManager/State", state.name());
+    CatalystLog.log("RobotManager/Defending", defending);
+    CatalystLog.log("RobotManager/ShotFlightSeconds", scoreTimeOfFlight());
+    CatalystLog.log("RobotManager/ShotArrivalDelaySeconds",
+        scoreTimeOfFlight() + ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME);
     CatalystLog.log("RobotManager/CommandedRpm", commandedRpm);
     CatalystLog.log("RobotManager/ScoringBaselineRpm", ShooterConfig.scoringRpm(scoringDistanceMeters));
     CatalystLog.log("RobotManager/ManualScoreRpmActive",

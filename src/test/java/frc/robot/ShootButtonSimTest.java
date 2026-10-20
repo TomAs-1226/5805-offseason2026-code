@@ -255,14 +255,49 @@ class ShootButtonSimTest {
     driver.notifyNewData();
     settle(robot);
     assertTrue(flag("HopperManager/OperatorWantsStow"), "D-pad up pulls it in");
-    // RB alone is overdrive, not intake priority.
+    // Measure the actual input path: both translation components and manual rotation scale once.
+    driver.setRawAxis(0, -.01);
+    driver.setRawAxis(1, -.8);
+    driver.setRawAxis(2, .4);
+    driver.notifyNewData();
+    settle(robot);
+    var velocityField = Numbers.class.getDeclaredField("rawVelocity");
+    velocityField.setAccessible(true);
+    var omegaField = Numbers.class.getDeclaredField("rawOmega");
+    omegaField.setAccessible(true);
+    double[] normal = ((double[]) velocityField.get(robot)).clone();
+    double normalOmega = omegaField.getDouble(robot);
+    assertTrue(Math.hypot(normal[0], normal[1]) > .1);
+    assertTrue(Math.abs(normal[1]) > 0, "small diagonal component survives the normal profile");
+    assertEquals(.01 / .8, normal[1] / normal[0], 1e-9);
+    assertTrue(Math.abs(normalOmega) > .1);
+    // RB alone is held boosted collection; it never requests drive overdrive.
     driver.setRightBumperButton(true);
     driver.notifyNewData();
     settle(robot);
-    assertFalse(robot.power.prioritizeIntake(), "RB alone leaves the intake's current alone");
+    double[] boosted = (double[]) velocityField.get(robot);
+    assertEquals(normal[0] * .70, boosted[0], 1e-9);
+    assertEquals(normal[1] * .70, boosted[1], 1e-9);
+    assertEquals(normalOmega * .70, omegaField.getDouble(robot), 1e-9);
+    assertTrue(robot.power.prioritizeIntake(), "RB alone gives intake current");
+    assertTrue(flag("HopperManager/DriverWantsIntake"), "RB alone collects");
+    assertFalse(flag("Drive/Overdrive"), "RB does not engage drivetrain turbo");
+    assertEquals(.70, NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/Numbers/Driver/ModeSpeedScale").getDouble(0), 1e-9);
     driver.setRightBumperButton(false);
     driver.notifyNewData();
     settle(robot);
+
+    double[] restored = (double[]) velocityField.get(robot);
+    assertEquals(normal[0], restored[0], 1e-9);
+    assertEquals(normal[1], restored[1], 1e-9);
+    assertEquals(normalOmega, omegaField.getDouble(robot), 1e-9);
+    driver.setRawAxis(0, 0); driver.setRawAxis(1, 0); driver.setRawAxis(2, 0);
+    driver.notifyNewData(); settle(robot);
+    assertFalse(flag("HopperManager/DriverWantsIntake"), "releasing RB alone stops collection");
+    assertFalse(robot.power.prioritizeIntake());
+    assertEquals(1.0, NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/Numbers/Driver/ModeSpeedScale").getDouble(0), 1e-9);
 
     // ---- Defend mode, A: the intake in, and the shot and the intake deaf until A again.
     pull(driver, false, 1.0);
@@ -276,6 +311,9 @@ class ShootButtonSimTest {
     driver.notifyNewData();
     settle(robot);
     assertTrue(flag("Numbers/DefendMode"), "A turns defend mode on");
+    assertEquals(0, NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/RobotManager/CommandedRpm").getDouble(-1), 0);
+    assertTrue(flag("Drive/Overdrive"), "A uses brownout-protected drivetrain power");
     assertTrue(flag("HopperManager/OperatorWantsStow"), "and the intake comes in");
     pull(driver, true, 1.0);
     pull(driver, false, 1.0);
