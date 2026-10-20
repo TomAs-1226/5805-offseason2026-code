@@ -63,6 +63,10 @@ public final class ShotAim {
     private double[] sendVelocity = {0.0, 0.0};
     private double distanceM = Double.NaN;
     private double toleranceRad = Double.NaN;
+    private boolean speedGateBlocked;
+    // Command caps are exact; physical velocity feedback needs a bounded tracking band.
+    static final double SPEED_TRIP_MARGIN_MPS = .05;
+    static final double SPEED_CLEAR_MARGIN_MPS = .02;
 
     /**
      * @param shaper the drive shaper, built with Numbers' wheel positions and top speed
@@ -116,6 +120,7 @@ public final class ShotAim {
             modeSince = now;
         }
         if (!active) {
+            speedGateBlocked = false;
             // The cap eases down from the robot's normal top speed, as 581's limiter does from its MAX_LINEAR_RATE -
             // never from infinity, which minus any fall is still infinity.
             modeCap = shaper.config().maxModuleSpeed;
@@ -130,6 +135,7 @@ public final class ShotAim {
     /** Stop aiming; the speed cap lifts at once, as 581's does when it rises. */
     public void stop() {
         active = false;
+        speedGateBlocked = false;
         deciding = false;
         modeCap = Double.POSITIVE_INFINITY;
         distanceM = Double.NaN;
@@ -260,8 +266,16 @@ public final class ShotAim {
 
     /** RobotManager's swerve.isMovingBeyondSafeSpeed(): moving faster than the cap for this shot, m/s. */
     public boolean movingBeyondSafeSpeed(double measuredSpeedMps) {
+        if (!active) { speedGateBlocked = false; return false; }
         double cap = Math.min(modeCap, shaper.capMps());
-        return active && Double.isFinite(cap) && measuredSpeedMps > cap;
+        if (!Double.isFinite(measuredSpeedMps) || measuredSpeedMps < 0 || Double.isNaN(cap)) {
+            speedGateBlocked = true;
+        } else if (Double.isFinite(cap)) {
+            speedGateBlocked = speedGateBlocked
+                ? measuredSpeedMps > cap + SPEED_CLEAR_MARGIN_MPS
+                : measuredSpeedMps > cap + SPEED_TRIP_MARGIN_MPS;
+        } else speedGateBlocked = false;
+        return speedGateBlocked;
     }
 
     /** RobotManager's swerve.driverStillDecidingSotm(): the first 0.3 s of this stretch with the sticks moving. */

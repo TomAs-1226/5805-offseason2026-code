@@ -233,4 +233,25 @@ class ShotAimTest {
         a.update(0.32, HUB_X + 3.0, HUB_Y, 0.0, 0.0, 0.0, 0.0, HUB_X, HUB_Y);
         assertTrue(Double.isFinite(a.robotDirectionRad()) && Double.isFinite(a.feedforwardRadps()), "back on the next good loop");
     }
+
+    @Test void measuredSpeedNoiseAtTheCommandCapDoesNotChatterTheFeedGate() {
+        ShotAim a=aim();a.start(ShotAim.Mode.SCORE,0);
+        stand(a,HUB_X+3,HUB_Y,0,60);
+        assertEquals(.75,a.capMps(),1e-9,"operator's commanded cap is unchanged");
+        for(int i=0;i<20;i++) for(double speed:new double[]{.749,.755,.761,.747,.768,.752})
+            assertFalse(a.movingBeyondSafeSpeed(speed),"ordinary feedback ripple at capped speed");
+        assertTrue(a.movingBeyondSafeSpeed(.82),"material overspeed still stops feed");
+        assertTrue(a.movingBeyondSafeSpeed(.78),"separate clear threshold prevents chatter");
+        assertFalse(a.movingBeyondSafeSpeed(.76));
+        assertEquals(.75,a.capMps(),1e-9);
+    }
+    @Test void unknownMeasuredSpeedNeverPassesAnActiveShotGate() {
+        ShotAim a=aim();a.start(ShotAim.Mode.SCORE,0);
+        stand(a,HUB_X+3,HUB_Y,0,60);
+        assertTrue(a.movingBeyondSafeSpeed(Double.NaN));
+        assertTrue(a.movingBeyondSafeSpeed(Double.POSITIVE_INFINITY));
+        assertTrue(a.movingBeyondSafeSpeed(-.1));
+        assertFalse(a.movingBeyondSafeSpeed(.5));
+        a.stop();assertFalse(a.movingBeyondSafeSpeed(Double.NaN));
+    }
 }

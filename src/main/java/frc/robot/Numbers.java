@@ -655,6 +655,9 @@ public final class Numbers {
         && nativeAge >= 0 && nativeAge <= .035;
     if (nativeFresh && physicsFrame.Timestamp > lastNativeMotionTimestamp) {
       lastNativeMotionTimestamp = physicsFrame.Timestamp;
+      Translation2d wheelFieldVelocity = new Translation2d(physicsFrame.Velocity.vx,physicsFrame.Velocity.vy)
+          .rotateBy(physicsFrame.Pose.getRotation());
+      freshVisionShot.recordMotion(sampleTime,wheelFieldVelocity.getX(),wheelFieldVelocity.getY());
       physics.update(new frc.lib.catalyst.physics.PhysicsSample(sampleTime, physicsFrame.Pose,
           physicsFrame.Velocity, physicsFrame.ModuleVelocities,
           RobotBase.isSimulation() ? simulatedPhysicsAcceleration(physicsFrame.Pose, physicsFrame.Velocity, sampleTime)
@@ -663,6 +666,7 @@ public final class Numbers {
           physicsFrame.RawHeading, physicsFrame.ModulePositions);
     } else if (!nativeFresh) {
       physicsAccelerationFresh = false;
+      freshVisionShot.recordMotion(Double.NaN,Double.NaN,Double.NaN);
       physics.invalidateMotion(Timer.getTimestamp(), "native odometry stale or invalid");
     } // The same raw native Timestamp is not a second motion measurement.
     observeIdealSimMotion();
@@ -1199,7 +1203,7 @@ public final class Numbers {
   /** No blocking CAN read: damping uses fresh cached gyro rate, or native simulated motion. */
   private double freshFaceYawRate() {
     if (RobotBase.isSimulation()) {
-      var nativeState = drivetrain.getState();
+      var nativeState = drivetrain.getStateCopy();
       double age = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp;
       double rate = nativeState.Velocity.omega;
       return Double.isFinite(age) && age >= 0 && age <= .10 && Double.isFinite(rate) ? rate : Double.NaN;
@@ -1316,7 +1320,7 @@ public final class Numbers {
   private boolean freshVisionAimUsable() {
     if (!RobotState.isTeleop() || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
         || !vision.isSeeded()) return false;
-    var nativeState = drivetrain.getState();
+    var nativeState = drivetrain.getStateCopy();
     return freshVisionShot.canAim(Timer.getTimestamp(),
         com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-nativeState.Timestamp,
         Math.hypot(nativeState.Velocity.vx,nativeState.Velocity.vy),
@@ -1325,7 +1329,7 @@ public final class Numbers {
 
   private boolean freshVisionScoreUsable() {
     if (!freshVisionAimUsable()) return false;
-    var nativeState = drivetrain.getState();
+    var nativeState = drivetrain.getStateCopy();
     return freshVisionShot.canScore(Timer.getTimestamp(),
         com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-nativeState.Timestamp,
         Math.hypot(nativeState.Velocity.vx,nativeState.Velocity.vy),
@@ -1458,8 +1462,14 @@ public final class Numbers {
 
     CatalystLog.log("Numbers/Localization/Level", level.name());
     CatalystLog.log("Numbers/Localization/ScoringUsable", shootingPoseTrustworthy());
-    CatalystLog.log("Numbers/Shot/PoseSource", motionUsable() ? "PHYSICS"
-        : freshVisionAimUsable() ? "FRESH_VISION" : "UNAVAILABLE");
+    CatalystLog.log("Numbers/Shot/PoseSource", freshVisionAimUsable() ? "FRESH_VISION"
+        : motionUsable() ? "PHYSICS" : "UNAVAILABLE");
+    CatalystLog.log("Numbers/Shot/FreshVisionCapture", freshVisionShot.captureStatus());
+    var shotNative = drivetrain.getStateCopy();
+    CatalystLog.log("Numbers/Shot/FreshVisionBlocker", freshVisionShot.scoreBlocker(now,
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-shotNative.Timestamp,
+        Math.hypot(shotNative.Velocity.vx,shotNative.Velocity.vy),drive.getYawRateRadPerSec(),
+        physics.motion().faultTimestampSeconds()));
     CatalystLog.log("Numbers/Localization/Why", localization.why());
     CatalystLog.log("Numbers/Localization/SecondsSinceFix",
         Math.min(localization.secondsSinceFix(now), 999.0));
@@ -1487,8 +1497,8 @@ public final class Numbers {
     // Phoenix updates asynchronously: rotate measured robot-relative motion using the heading
     // from that same native frame, rather than combining separate pose and velocity snapshots.
     var motion = physics.motion();
-    var nativeState = drivetrain.getState();
-    boolean freshNative = !motionUsable() && freshVisionAimUsable();
+    var nativeState = drivetrain.getStateCopy();
+    boolean freshNative = freshVisionAimUsable();
     Pose2d pose = freshNative ? nativeState.Pose : motion.pose();
     double[] asked = driverFieldVelocity();
     Translation2d measured = freshNative
@@ -2210,13 +2220,8 @@ public final class Numbers {
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
             // A teleop shot may use fresh qualified native fixes and checked wheel motion while the
             // motion observer is uncertain. This never repairs path odometry or grants no-tag carry.
-            var measuredNative = drivetrain.getState();
-            Translation2d fieldWheelVelocity = new Translation2d(
-                measuredNative.Velocity.vx,measuredNative.Velocity.vy)
-                .rotateBy(measuredNative.Pose.getRotation());
-            freshVisionShot.record(timestamp,pose.getX(),pose.getY(),disagreement,
-                Math.hypot(stdDevs.get(0,0),stdDevs.get(1,0))/Math.sqrt(2),
-                fieldWheelVelocity.getX(),fieldWheelVelocity.getY());
+            freshVisionShot.recordCamera(timestamp,pose.getX(),pose.getY(),disagreement,
+                Math.hypot(stdDevs.get(0,0),stdDevs.get(1,0))/Math.sqrt(2));
             // The independent shadow pose uses capture-time correction weighted by the actual
             // camera uncertainty. Its gyro heading is never replaced by a single tag frame.
             var cameraObservation = new PoseObservation(pose, timestamp,
@@ -2227,7 +2232,7 @@ public final class Numbers {
             double agreement = acceptedShadowVisionAgreement(physics, cameraObservation, disagreement);
             if (!Double.isFinite(agreement)) {
               CatalystLog.log("Numbers/Localization/RejectedShadowFix", timestamp);
-              return; // Native fusion still ran; rejected shadow evidence cannot certify its aim.
+              return; // Native fusion ran; rejected shadow evidence cannot certify guarded/no-tag motion.
             }
             // Both estimates agree at capture time; weighting must not erase the original error.
             localization.recordFix(timestamp, agreement);
@@ -2249,12 +2254,7 @@ public final class Numbers {
             }
             drive.resetPose(next);
             physics.resetMotion(next);
-            var measuredNative = drivetrain.getState();
-            Translation2d fieldWheelVelocity = new Translation2d(
-                measuredNative.Velocity.vx,measuredNative.Velocity.vy)
-                .rotateBy(measuredNative.Pose.getRotation());
-            freshVisionShot.record(timestamp,next.getX(),next.getY(),0,.05,
-                fieldWheelVelocity.getX(),fieldWheelVelocity.getY());
+            freshVisionShot.recordCamera(timestamp,next.getX(),next.getY(),0,.05);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
             localization.recordFix(timestamp, 0.0);
             acceptedShotFixCaptureSeconds = timestamp;

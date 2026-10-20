@@ -1,5 +1,13 @@
 # Numbers: handoff, 2026-10-08
 
+## October 19: offline moving-shot smoothing candidate
+
+See [moving-shot follow-up](SOTF_FOLLOWUP_2026-10-19.md). Delayed camera poses now use capture-time
+wheel velocity, native aiming uses coherent snapshots, and the unchanged 0.75 m/s score drive cap
+has bounded measured-speed hysteresis. Shot tuning is unchanged. Last verified physical deployment
+is `de1194f`; Thomas reports centered-right-stick translation stutter and the robot is unavailable.
+This candidate needs the next disabled deployment and an actual moving-shot check.
+
 ## October 15: deployed sideways bump crossings
 
 The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older
