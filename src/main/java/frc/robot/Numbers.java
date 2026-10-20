@@ -353,6 +353,8 @@ public final class Numbers {
   // Only the real accepted vision sink writes these; odometry/Physics/heartbeat never do.
   private double acceptedShotFixCaptureSeconds = Double.NaN;
   private boolean acceptedShotFixAgrees;
+  private final frc.robot.localization.FreshVisionShot freshVisionShot =
+      new frc.robot.localization.FreshVisionShot();
 
   /** Defend mode is on: mechanisms stopped and deaf, the drive on overdrive. The driver's A. */
   private boolean defend = false;
@@ -528,10 +530,9 @@ public final class Numbers {
     hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList());
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
-    robotManager.setLocalization(() -> localization.healthy() && motionUsable(),
-        () -> localization.trustworthy() && motionUsable());
+    robotManager.setLocalization(this::shootingPoseHealthy, this::shootingPoseTrustworthy);
     robotManager.setNormalScoreSteeringGuards(manualShotSteering::turning, manualShotSteering::needsFix);
-    aiming.setPoseUsable(() -> localization.healthy() && motionUsable());
+    aiming.setPoseUsable(this::shootingPoseHealthy);
     // The warm-up 581's robot does by itself - a full hopper in our zone spins the shooter up, and the
     // aim then turns the robot and caps its speed with no button held - only at assist level FULL.
     // Below that the shooter, the heading and the speed wait for the driver's shoot button.
@@ -1036,9 +1037,10 @@ public final class Numbers {
       asked[1] *= cap / askedSpeed;
     }
     double turn = turnStick(pad);
+    boolean freshNativeFix = freshVisionAimUsable();
     manualShotSteering.update(now, true, robotManager.normalScoreHeld(), turn != 0.0,
-        acceptedShotFixCaptureSeconds,
-        acceptedShotFixAgrees && localization.healthy() && localization.trustworthy());
+        freshNativeFix ? freshVisionShot.captureSeconds() : acceptedShotFixCaptureSeconds,
+        freshNativeFix || acceptedShotFixAgrees && localization.healthy() && localization.trustworthy());
     CatalystLog.log("Numbers/Shot/ManualTurn", manualShotSteering.turning());
     CatalystLog.log("Numbers/Shot/NeedsPostTurnTagFix", manualShotSteering.needsFix());
     double omega = turn * drive.getMaxAngularRate() * drive.getSpeedMultiplier();
@@ -1311,6 +1313,33 @@ public final class Numbers {
     return motion.usable() && Double.isFinite(age) && age >= 0 && age <= .10;
   }
 
+  private boolean freshVisionAimUsable() {
+    if (!RobotState.isTeleop() || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
+        || !vision.isSeeded()) return false;
+    var nativeState = drivetrain.getState();
+    return freshVisionShot.canAim(Timer.getTimestamp(),
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-nativeState.Timestamp,
+        Math.hypot(nativeState.Velocity.vx,nativeState.Velocity.vy),
+        physics.motion().faultTimestampSeconds());
+  }
+
+  private boolean freshVisionScoreUsable() {
+    if (!freshVisionAimUsable()) return false;
+    var nativeState = drivetrain.getState();
+    return freshVisionShot.canScore(Timer.getTimestamp(),
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-nativeState.Timestamp,
+        Math.hypot(nativeState.Velocity.vx,nativeState.Velocity.vy),
+        drive.getYawRateRadPerSec(),physics.motion().faultTimestampSeconds());
+  }
+
+  private boolean shootingPoseHealthy() {
+    return localization.healthy() && motionUsable() || freshVisionAimUsable();
+  }
+
+  private boolean shootingPoseTrustworthy() {
+    return localization.trustworthy() && motionUsable() || freshVisionScoreUsable();
+  }
+
   private double lastNativeMotionTimestamp = Double.NEGATIVE_INFINITY;
   // Test fixtures can remove ideal absolute observations to exercise wheelspin/no-tag faults.
   boolean useIdealSimMotionTruth = true;
@@ -1428,7 +1457,9 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shot/LikelySoon", shotSoon);
 
     CatalystLog.log("Numbers/Localization/Level", level.name());
-    CatalystLog.log("Numbers/Localization/ScoringUsable", localization.trustworthy());
+    CatalystLog.log("Numbers/Localization/ScoringUsable", shootingPoseTrustworthy());
+    CatalystLog.log("Numbers/Shot/PoseSource", motionUsable() ? "PHYSICS"
+        : freshVisionAimUsable() ? "FRESH_VISION" : "UNAVAILABLE");
     CatalystLog.log("Numbers/Localization/Why", localization.why());
     CatalystLog.log("Numbers/Localization/SecondsSinceFix",
         Math.min(localization.secondsSinceFix(now), 999.0));
@@ -1456,9 +1487,13 @@ public final class Numbers {
     // Phoenix updates asynchronously: rotate measured robot-relative motion using the heading
     // from that same native frame, rather than combining separate pose and velocity snapshots.
     var motion = physics.motion();
-    Pose2d pose = motion.pose();
+    var nativeState = drivetrain.getState();
+    boolean freshNative = !motionUsable() && freshVisionAimUsable();
+    Pose2d pose = freshNative ? nativeState.Pose : motion.pose();
     double[] asked = driverFieldVelocity();
-    Translation2d measured = motion.fieldVelocity().rotateBy(pose.getRotation().unaryMinus());
+    Translation2d measured = freshNative
+        ? new Translation2d(nativeState.Velocity.vx,nativeState.Velocity.vy)
+        : motion.fieldVelocity().rotateBy(pose.getRotation().unaryMinus());
     aiming.updateMeasuredMotion(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
         pose.getRotation().getRadians(), drive.getYawRateRadPerSec(), asked[0], asked[1],
         measured.getX(), measured.getY());
@@ -1467,14 +1502,14 @@ public final class Numbers {
     double scoring = aiming.scoringDistanceM();
     // Teleop prespin keeps the last usable calculated shot (or the existing boot default) while
     // tags/odometry are untrusted.
-    if (posePlaced && motionUsable() && Double.isFinite(scoring)
-        && (!RobotState.isTeleop() || localization.healthy())) {
+    if (posePlaced && (motionUsable() || freshNative) && Double.isFinite(scoring)
+        && (!RobotState.isTeleop() || shootingPoseHealthy())) {
       robotManager.setScoringDistanceMeters(scoring);
     }
     double feeding = aiming.feedingDistanceM();
     // Keep the last usable shuttle prespin range through lost/unhealthy pose. HEALTHY includes
     // independently checked, bounded odometry carry; no camera heartbeat is required here.
-    if (posePlaced && motionUsable() && localization.healthy() && Double.isFinite(feeding)) {
+    if (posePlaced && (motionUsable() || freshNative) && shootingPoseHealthy() && Double.isFinite(feeding)) {
       robotManager.setFeedingDistanceMeters(feeding);
     }
   }
@@ -2173,6 +2208,15 @@ public final class Numbers {
             double disagreement = pose.getTranslation().getDistance(then.getTranslation());
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
+            // A teleop shot may use fresh qualified native fixes and checked wheel motion while the
+            // motion observer is uncertain. This never repairs path odometry or grants no-tag carry.
+            var measuredNative = drivetrain.getState();
+            Translation2d fieldWheelVelocity = new Translation2d(
+                measuredNative.Velocity.vx,measuredNative.Velocity.vy)
+                .rotateBy(measuredNative.Pose.getRotation());
+            freshVisionShot.record(timestamp,pose.getX(),pose.getY(),disagreement,
+                Math.hypot(stdDevs.get(0,0),stdDevs.get(1,0))/Math.sqrt(2),
+                fieldWheelVelocity.getX(),fieldWheelVelocity.getY());
             // The independent shadow pose uses capture-time correction weighted by the actual
             // camera uncertainty. Its gyro heading is never replaced by a single tag frame.
             var cameraObservation = new PoseObservation(pose, timestamp,
@@ -2205,6 +2249,12 @@ public final class Numbers {
             }
             drive.resetPose(next);
             physics.resetMotion(next);
+            var measuredNative = drivetrain.getState();
+            Translation2d fieldWheelVelocity = new Translation2d(
+                measuredNative.Velocity.vx,measuredNative.Velocity.vy)
+                .rotateBy(measuredNative.Pose.getRotation());
+            freshVisionShot.record(timestamp,next.getX(),next.getY(),0,.05,
+                fieldWheelVelocity.getX(),fieldWheelVelocity.getY());
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
             localization.recordFix(timestamp, 0.0);
             acceptedShotFixCaptureSeconds = timestamp;
