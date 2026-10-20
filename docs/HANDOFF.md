@@ -1,6 +1,14 @@
 # Numbers: handoff, 2026-10-08
 
-## October 19: offline moving-shot smoothing candidate
+## October 19: shot-only odometry carry candidate
+
+The latest [moving-shot follow-up](SOTF_FOLLOWUP_2026-10-19.md) addresses the camera-only shot
+path expiring after 120 ms. A camera/wheel-qualified shot can bridge up to 1.5 s / 1.0 m of
+fresh measured native motion, with contradiction, collision, tilt and stale-data revocation.
+This includes the radial VETERAN stick fix. Last verified physical deployment is `22153cd`;
+the robot is currently unavailable and this candidate has not been deployed or physically verified.
+
+## October 19: earlier moving-shot smoothing candidate
 
 See [moving-shot follow-up](SOTF_FOLLOWUP_2026-10-19.md). Delayed camera poses now use capture-time
 wheel velocity, native aiming uses coherent snapshots, and the unchanged 0.75 m/s score drive cap

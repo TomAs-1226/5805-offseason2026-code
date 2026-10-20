@@ -2,7 +2,7 @@ package frc.robot.localization;
 
 import java.util.ArrayDeque;
 
-/** Camera-supported shooting does not certify the independent observer's path/no-tag odometry. */
+/** Camera-qualified shots with bounded wheel/gyro carry; never certifies autonomous path odometry. */
 public final class FreshVisionShot {
   private record Fix(double time,double x,double y,double vx,double vy) {}
   private final ArrayDeque<Fix> fixes=new ArrayDeque<>();
@@ -11,15 +11,48 @@ public final class FreshVisionShot {
   private final ArrayDeque<Motion> motion=new ArrayDeque<>();
   private final ArrayDeque<Capture> pending=new ArrayDeque<>();
   private String captureStatus="no camera capture";
+  private record Delta(double x,double y,double travel) {}
+  private Fix carryAnchor;
+  private double carryWindowStart=Double.NaN;
+  private double invalidBefore=Double.NEGATIVE_INFINITY;
+  private double carryInvalidBefore=Double.NEGATIVE_INFINITY;
+
+  /** An uncertain motion model disallows blind carry without erasing real camera evidence. */
+  public void invalidateCarryBefore(double epoch) {
+    if(!Double.isFinite(epoch)) return;
+    carryInvalidBefore=Math.max(carryInvalidBefore,epoch);
+    carryAnchor=null;
+  }
+  public static final double CARRY_SECONDS=1.5;
+  public static final double CARRY_METERS=1.0;
+
+  /** Invalidate pre-disturbance evidence, including when the independent observer was already faulted. */
+  public void invalidateBefore(double epoch) {
+    if(!Double.isFinite(epoch) || epoch<=invalidBefore) return;
+    invalidBefore=epoch;
+    fixes.removeIf(f->f.time()<=epoch);
+    pending.removeIf(c->c.time()<=epoch);
+    if(carryAnchor!=null && carryWindowStart<=epoch) carryAnchor=null;
+  }
+
+  private void clearEvidence() {fixes.clear();pending.clear();carryAnchor=null;}
+
 
   /** Coherent measured wheel velocity, on the same robot clock as camera capture timestamps. */
   public void recordMotion(double time,double vx,double vy) {
     if(!finite(time,vx,vy)) {
-      motion.clear();pending.clear();fixes.clear();captureStatus="invalid native motion";return;
+      motion.clear();clearEvidence();captureStatus="invalid native motion";return;
     }
-    if(!motion.isEmpty() && time<=motion.getLast().time()) return;
+    if(!motion.isEmpty()) {
+      double dt=time-motion.getLast().time();
+      if(dt==0) return;
+      if(dt<0 || dt>.05+1e-9) {
+        motion.clear();clearEvidence();captureStatus="native motion gap or backwards clock";
+        if(dt<0) return;
+      }
+    }
     motion.addLast(new Motion(time,vx,vy));
-    while(motion.size()>128 || time-motion.getFirst().time()>.75) motion.removeFirst();
+    while(motion.size()>256 || time-motion.getFirst().time()>2.0) motion.removeFirst();
     consumePending();
   }
 
@@ -28,12 +61,13 @@ public final class FreshVisionShot {
     if(!finite(capture,x,y,disagreement,sigma) || capture<0 || disagreement<0
         || disagreement>.15 || sigma<=0 || sigma>.10
         || x<0 || x>16.541 || y<0 || y>8.069) {
-      pending.clear();fixes.clear();captureStatus="camera quality/agreement rejected";return;
+      clearEvidence();captureStatus="camera quality/agreement rejected";return;
     }
+    if(capture<=invalidBefore) return;
     if(!fixes.isEmpty() && capture<=fixes.getLast().time()
         || !pending.isEmpty() && capture<=pending.getLast().time()) return;
     pending.addLast(new Capture(capture,x,y,disagreement,sigma));
-    while(pending.size()>8) {pending.removeFirst();fixes.clear();}
+    while(pending.size()>8) {pending.removeFirst();fixes.clear();carryAnchor=null;}
     consumePending();
   }
 
@@ -43,9 +77,11 @@ public final class FreshVisionShot {
       if(c.time()>motion.getLast().time()) {captureStatus="waiting for capture-time motion";return;}
       pending.removeFirst();
       Motion velocity=velocityAt(c.time());
-      if(velocity==null) {fixes.clear();captureStatus="capture-time motion missing or gapped";continue;}
+      if(velocity==null) {fixes.clear();carryAnchor=null;captureStatus="capture-time motion missing or gapped";continue;}
       record(c.time(),c.x(),c.y(),c.disagreement(),c.sigma(),velocity.vx(),velocity.vy());
-      captureStatus="capture-time motion aligned";
+      if(!fixes.isEmpty() && fixes.getLast().time()==c.time()
+          && !trajectoryBlocker(invalidBefore).equals("camera/wheel motion mismatch"))
+        captureStatus="capture-time motion aligned";
     }
   }
 
@@ -66,15 +102,69 @@ public final class FreshVisionShot {
 
   public String captureStatus() {return captureStatus;}
 
+  /** Integrate measured field velocity over complete observed intervals, never a commanded speed. */
+  private Delta integrate(double from,double to) {
+    if(to<from) return null;
+    Motion previous=velocityAt(from),end=velocityAt(to);
+    if(previous==null || end==null) return null;
+    double x=0,y=0,travel=0;
+    for(Motion frame:motion) {
+      if(frame.time()<=from || frame.time()>=to) continue;
+      double dt=frame.time()-previous.time();
+      if(dt>.05+1e-9) return null;
+      x+=(previous.vx()+frame.vx())*.5*dt;
+      y+=(previous.vy()+frame.vy())*.5*dt;
+      travel+=(Math.hypot(previous.vx(),previous.vy())+Math.hypot(frame.vx(),frame.vy()))*.5*dt;
+      previous=frame;
+    }
+    double dt=to-previous.time();
+    if(dt>.05+1e-9) return null;
+    return new Delta(x+(previous.vx()+end.vx())*.5*dt,
+        y+(previous.vy()+end.vy())*.5*dt,
+        travel+(Math.hypot(previous.vx(),previous.vy())+Math.hypot(end.vx(),end.vy()))*.5*dt);
+  }
+
+  /** Path length, not net displacement; returning to the anchor cannot erase wheel travel. */
+  public double carryTravelMeters() {
+    if(carryAnchor==null || motion.isEmpty()) return Double.NaN;
+    Delta d=integrate(carryAnchor.time(),motion.getLast().time());
+    return d==null?Double.NaN:d.travel();
+  }
+
+  public double carryAgeSeconds(double now) {
+    return carryAnchor==null?Double.NaN:now-carryAnchor.time();
+  }
+
+  public boolean usingCarry(double now) {
+    return !fixes.isEmpty() && now-fixes.getLast().time()>.12;
+  }
+
+
   /** Only already-filtered real-camera poses, with measured field-relative wheel velocity. */
   public void record(double capture,double x,double y,double disagreement,double sigma,double vx,double vy) {
     if(!finite(capture,x,y,disagreement,sigma,vx,vy) || capture<0 || disagreement<0
         || disagreement>.15 || sigma<=0 || sigma>.10
-        || x<0 || x>16.541 || y<0 || y>8.069) { fixes.clear(); return; }
+        || x<0 || x>16.541 || y<0 || y>8.069) { clearEvidence(); return; }
+    if(capture<=invalidBefore) return;
+    if(carryAnchor!=null && capture>carryAnchor.time()) {
+      Delta d=integrate(carryAnchor.time(),capture);
+      if(d==null) carryAnchor=null;
+      else if(Math.hypot(x-carryAnchor.x()-d.x(),y-carryAnchor.y()-d.y())>.10) {
+        carryAnchor=null;fixes.clear();
+      }
+    }
     if(!fixes.isEmpty() && capture<=fixes.getLast().time()) return;
     if(!fixes.isEmpty() && capture-fixes.getLast().time()>.15) fixes.clear();
     fixes.addLast(new Fix(capture,x,y,vx,vy));
     while(fixes.size()>32 || capture-fixes.getFirst().time()>.40) fixes.removeFirst();
+    String trajectory=trajectoryBlocker(invalidBefore);
+    if(trajectory.equals("camera/wheel motion mismatch")) {
+      // Revoke the certificate but retain the contradictory window. Clearing that history would
+      // let a continuing velocity bias look acceptable in repeated short, newly anchored windows.
+      carryAnchor=null;captureStatus=trajectory;
+    } else if(trajectory.isEmpty()) {
+      carryAnchor=fixes.getLast();carryWindowStart=fixes.getFirst().time();
+    }
   }
 
   /** Fresh camera position for aiming; ordinary aim/rate/speed/hood/RPM gates still apply. */
@@ -82,7 +172,9 @@ public final class FreshVisionShot {
     if(fixes.isEmpty() || !finite(now,nativeAge,speed) || nativeAge<0 || nativeAge>.035 || speed<0)
       return false;
     Fix last=fixes.getLast(); double age=now-last.time();
-    return age>=0 && age<=.12 && (!Double.isFinite(faultEpoch) || last.time()>faultEpoch);
+    double epoch=Math.max(invalidBefore,Double.isFinite(faultEpoch)?faultEpoch:Double.NEGATIVE_INFINITY);
+    return age>=0 && age<=.12 && last.time()>epoch
+        || carryBlocker(now,nativeAge,speed,epoch).isEmpty();
   }
 
   /** Check actual camera displacement against measured wheel motion, including moving shots. */
@@ -91,8 +183,31 @@ public final class FreshVisionShot {
   }
 
   public String scoreBlocker(double now,double nativeAge,double speed,double yawRate,double faultEpoch) {
-    if(!canAim(now,nativeAge,speed,faultEpoch)) return "fresh camera/native motion unavailable";
     if(!Double.isFinite(yawRate)) return "gyro rate unavailable";
+    double epoch=Math.max(invalidBefore,Double.isFinite(faultEpoch)?faultEpoch:Double.NEGATIVE_INFINITY);
+    if(canAim(now,nativeAge,speed,epoch) && !fixes.isEmpty() && now-fixes.getLast().time()<=.12) {
+      String fresh=trajectoryBlocker(epoch);
+      if(fresh.isEmpty()) return "";
+      if(fresh.equals("camera/wheel motion mismatch")) {carryAnchor=null;return fresh;}
+    }
+    return carryBlocker(now,nativeAge,speed,epoch);
+  }
+
+  private String carryBlocker(double now,double nativeAge,double speed,double faultEpoch) {
+    if(carryAnchor==null) return "camera motion not yet qualified";
+    if(carryWindowStart<=Math.max(faultEpoch,carryInvalidBefore)) return "new post-fault camera motion required";
+    double age=now-carryAnchor.time();
+    if(!finite(now,nativeAge,speed) || speed<0 || nativeAge<0 || nativeAge>.035 || motion.isEmpty())
+      return "fresh native motion unavailable";
+    double motionAge=now-motion.getLast().time();
+    if(motionAge<0 || motionAge>.035) return "native motion history stale";
+    if(age<0 || age>CARRY_SECONDS) return "shot odometry time budget exhausted";
+    double travel=carryTravelMeters();
+    if(!Double.isFinite(travel) || travel>CARRY_METERS) return "shot odometry travel budget exhausted";
+    return "";
+  }
+
+  private String trajectoryBlocker(double faultEpoch) {
     Fix first=null,previous=null;double expectedX=0,expectedY=0;int count=0;
     for(Fix fix:fixes) {
       if(Double.isFinite(faultEpoch) && fix.time()<=faultEpoch) continue;

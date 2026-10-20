@@ -93,6 +93,60 @@ class PoseShotWaitTest {
       tick();
     }
   }
+  @Test
+  void heldNormalShotKeepsTransportRunningThroughMovingTagDropoutThenStopsOnReleaseOrExpiredCarry() {
+    var gate=new frc.robot.localization.FreshVisionShot();
+    double[] now={1.5};
+    for(int i=0;i<=50;i++) {
+      double t=1+i*.01;
+      gate.recordMotion(t,.6,0);
+      if(i>=10 && i%5==0) {
+        double capture=t-.08;
+        gate.recordCamera(capture,9+.6*(capture-1),4,.02,.06);
+      }
+    }
+    robot.holdShoot(false);
+    robot.holdScore(false);
+    robot.holdShuttle(false);
+    robot.holdForceShoot(false);
+    robot.holdManualShuttle(false);
+    robot.setLocalization(()->gate.canAim(now[0],0,.6,.9),()->gate.canScore(now[0],0,.6,0,.9));
+    healthy=headingReady=hood.ready=true;
+    pitchDeg=rollDeg=0;
+    shooter.measuredRpm=Double.NaN;
+    robot.setScoringDistanceMeters(2.79);
+    try {
+      robot.holdShoot(true);
+      tick();tick();
+      assertEquals(RobotManagerState.SCORE,robot.getState());
+      double target=shooter.target;
+      for(int i=51;i<=130;i++) {
+        now[0]=1+i*.01;
+        gate.recordMotion(now[0],.6,0); // No camera frames during this moving volley.
+        tick();
+        assertEquals(RobotManagerState.SCORE,robot.getState(),"tag loss alone must not pause a qualified volley");
+        assertTrue(feeder.shooting);
+        assertEquals(target,shooter.target,1e-12);
+      }
+      robot.holdShoot(false);tick();
+      assertEquals(RobotManagerState.IDLE,robot.getState());
+      assertFalse(feeder.shooting,"odometry carry cannot latch the shot on");
+      robot.holdShoot(true);tick();tick();
+      assertTrue(feeder.shooting);
+      for(int i=131;i<=205;i++) {
+        now[0]=1+i*.01;
+        gate.recordMotion(now[0],.6,0);
+        tick();
+      }
+      assertEquals(RobotManagerState.PREPARE_SCORE,robot.getState());
+      assertFalse(feeder.shooting,"unbounded camera-free motion must not remain a trusted shot");
+      assertEquals(target,shooter.target,1e-12,"lost confidence preserves prespin");
+    } finally {
+      robot.holdShoot(false);
+      robot.setLocalization(()->healthy,()->healthy);
+      tick();
+    }
+  }
   private static boolean healthy;
   private static boolean headingReady;
   private static double pitchDeg;

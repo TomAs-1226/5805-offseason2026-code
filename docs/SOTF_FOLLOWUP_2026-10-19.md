@@ -1,5 +1,55 @@
 # Moving-shot follow-up, October 19
 
+## Tag-loss carry follow-up
+
+This section supersedes the older no-tag limitation below. Last verified robot deployment is
+`22153cd`; the later radial-stick correction `46e02a2` is saved on GitHub but was not deployed.
+Thomas reports feeding stops as soon as tags disappear. Robot is unavailable; this follow-up is
+an offline candidate and includes the radial-stick correction.
+
+The camera-supported shot path previously expired **120 ms after image capture**. A frame arriving
+100 ms late therefore left only about 20 ms of extra time. If the independent Physics motion observer
+was uncertain, both aiming and scoring trust disappeared together and SCORE returned to PREPARE.
+
+A shot-only carry anchor is now earned by the existing camera/wheel trajectory checks (three real
+captures spanning at least 0.20 s, bounded quality/agreement and 0.10 m trajectory residual). It can
+continue using the **current coherent native pose, wheel velocity and gyro** through a brief dropout.
+It never freezes the aim at the last tag pose or uses the commanded stick velocity as measured motion.
+
+- Carry expires at **1.5 s from the actual qualifying capture**, or **1.0 m cumulative measured
+  wheel path since capture**, whichever comes first. Image latency consumes these budgets.
+- Wheel updates and duplicate camera frames cannot refresh the absolute-fix clock. Out-and-back
+  travel still consumes the distance budget. Native history is bounded and gaps over 50 ms revoke it.
+- A good camera return does not interrupt a still-valid carry while a new camera window builds.
+  Contradictory/poor-quality returns revoke it; an old token cannot reappear after that tag is lost.
+- Invalid/stale native data, newer collision/fault evidence, disturbed analysis, tilt/unknown
+  attitude, vision-off and explicit heading/pose resets revoke prior evidence. Existing healthy
+  Physics carry remains available under its existing checks. This does not certify autonomous
+  path progress, recover an uncertain Physics observer or guess the Pigeon acceleration mounting.
+- RT remains held-only. RPM recovery, hood, heading, speed, zone/trench and manual-turn guards
+  still apply. A right-stick turn still needs a real post-turn camera capture before feeding.
+  Releasing RT stops transport; the time-limited localization evidence can remain for another hold.
+
+These are bounded engineering assumptions for short wheel/gyro dead reckoning, not proof of physical
+accuracy or a way to detect every uniform wheelspin. Shot tables, saved trims and native gains are
+unchanged. Continuous flow is expected while pose and mechanism readiness remain valid; an exhausted
+carry or actual readiness fault still pauses feeding.
+
+Final validation: **36 focused tests passed** (`FreshVisionShotTest` and `PoseShotWaitTest`),
+and offline `assemble` succeeded. Coverage includes continuous normal-RT transport through moving
+tag loss, good/contradictory reacquisition, unchanged fractional-velocity regression, real-capture
+clock expiry, out-and-back travel, faults, freshness, manual steering, RPM/hood/tilt and release.
+Independent source review found no remaining blocker. The real manager test injects the pose gate;
+it does not establish Numbers' native sensor timing or loaded physical accuracy.
+Disturbed model analysis revokes camera-free carry while preserving qualified fresh-camera shots.
+
+Telemetry adds `Numbers/Shot/CameraCarryAgeSeconds`, `CameraCarryTravelMeters`, and PoseSource
+`CAMERA_ODOMETRY`. `FreshVisionBlocker` uses the same fresh gyro check as scoring. Existing local
+recording captures these keys. Next shop check: record normal RT with the right stick centred,
+move slowly across a tag-visibility edge, and verify feeding continues through a short dropout,
+returns cleanly with tags and stops on release. Do not deliberately exceed a visibility budget
+with a loaded, firing robot to test the timeout; the automated tests exercise that boundary.
+
 Status: offline candidate. Last verified physical deployment is `de1194f`, with included
 Catalyst source at `909029b`. Thomas reports stuttering while translating with the **left stick
 only**, right stick centered. The robot is unavailable; this candidate has not been deployed or

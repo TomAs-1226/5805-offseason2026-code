@@ -1322,6 +1322,10 @@ public final class Numbers {
     if (!RobotState.isTeleop() || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
         || !vision.isSeeded()) return false;
     var nativeState = drivetrain.getStateCopy();
+    if(!drivetrain.isOdometryValid() || !Double.isFinite(nativeState.Pose.getX())
+        || !Double.isFinite(nativeState.Pose.getY()) || !Double.isFinite(nativeState.Pose.getRotation().getRadians())
+        || nativeState.Pose.getX()<0 || nativeState.Pose.getX()>Constants.FIELD_LENGTH_M
+        || nativeState.Pose.getY()<0 || nativeState.Pose.getY()>Constants.FIELD_WIDTH_M) return false;
     return freshVisionShot.canAim(Timer.getTimestamp(),
         com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-nativeState.Timestamp,
         Math.hypot(nativeState.Velocity.vx,nativeState.Velocity.vy),
@@ -1334,7 +1338,7 @@ public final class Numbers {
     return freshVisionShot.canScore(Timer.getTimestamp(),
         com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-nativeState.Timestamp,
         Math.hypot(nativeState.Velocity.vx,nativeState.Velocity.vy),
-        drive.getYawRateRadPerSec(),physics.motion().faultTimestampSeconds());
+        freshFaceYawRate(),physics.motion().faultTimestampSeconds());
   }
 
   private boolean shootingPoseHealthy() {
@@ -1439,9 +1443,18 @@ public final class Numbers {
     var analysis = physics.analyze();
     var physicsHealth = physics.health();
     var physicsQuality = physics.quality();
-    analysis.lastCollision().ifPresent(event -> localization.recordDisturbance(event.timestampSeconds()));
+    analysis.lastCollision().ifPresent(event -> {
+      localization.recordDisturbance(event.timestampSeconds());
+      freshVisionShot.invalidateBefore(event.timestampSeconds());
+    });
+    if(analysis.isDisturbed()) freshVisionShot.invalidateCarryBefore(now);
+    if(!robotManager.chassisLevelForShot()
+        || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()) freshVisionShot.invalidateBefore(now);
     var motion = physics.motion();
-    if (motion.requiresAbsoluteFix()) localization.recordDisturbance(motion.faultTimestampSeconds());
+    if (motion.requiresAbsoluteFix()) {
+      localization.recordDisturbance(motion.faultTimestampSeconds());
+      freshVisionShot.invalidateBefore(motion.faultTimestampSeconds());
+    }
     Translation2d measured = motion.fieldVelocity();
     boolean unsafeMotion = !motionUsable();
     // Normal commanded acceleration is a transient shot-steadiness gate, not evidence that the
@@ -1463,13 +1476,16 @@ public final class Numbers {
 
     CatalystLog.log("Numbers/Localization/Level", level.name());
     CatalystLog.log("Numbers/Localization/ScoringUsable", shootingPoseTrustworthy());
-    CatalystLog.log("Numbers/Shot/PoseSource", freshVisionAimUsable() ? "FRESH_VISION"
+    CatalystLog.log("Numbers/Shot/PoseSource", freshVisionAimUsable()
+        ? (freshVisionShot.usingCarry(now)?"CAMERA_ODOMETRY":"FRESH_VISION")
         : motionUsable() ? "PHYSICS" : "UNAVAILABLE");
+    CatalystLog.log("Numbers/Shot/CameraCarryAgeSeconds", freshVisionShot.carryAgeSeconds(now));
+    CatalystLog.log("Numbers/Shot/CameraCarryTravelMeters", freshVisionShot.carryTravelMeters());
     CatalystLog.log("Numbers/Shot/FreshVisionCapture", freshVisionShot.captureStatus());
     var shotNative = drivetrain.getStateCopy();
     CatalystLog.log("Numbers/Shot/FreshVisionBlocker", freshVisionShot.scoreBlocker(now,
         com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-shotNative.Timestamp,
-        Math.hypot(shotNative.Velocity.vx,shotNative.Velocity.vy),drive.getYawRateRadPerSec(),
+        Math.hypot(shotNative.Velocity.vx,shotNative.Velocity.vy),freshFaceYawRate(),
         physics.motion().faultTimestampSeconds()));
     CatalystLog.log("Numbers/Localization/Why", localization.why());
     CatalystLog.log("Numbers/Localization/SecondsSinceFix",
@@ -1784,6 +1800,7 @@ public final class Numbers {
     // control holds: a held heading is a number in the old frame.
     driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(() -> {
       physics.resetMotion(drive.getPose());
+      freshVisionShot.invalidateBefore(Timer.getTimestamp());
       resetSharedControl();
     })));
     if (driving) {
@@ -1953,6 +1970,7 @@ public final class Numbers {
           pose.getRotation().plus(org.wpilib.math.geometry.Rotation2d.fromDegrees(180.0)));
       drive.resetPose(next);
       physics.resetMotion(next);
+      freshVisionShot.invalidateBefore(Timer.getTimestamp());
     }
   }
 
@@ -2220,7 +2238,7 @@ public final class Numbers {
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
             // A teleop shot may use fresh qualified native fixes and checked wheel motion while the
-            // motion observer is uncertain. This never repairs path odometry or grants no-tag carry.
+            // motion observer is uncertain. Its bounded shot-only carry never repairs autonomous path odometry.
             freshVisionShot.recordCamera(timestamp,pose.getX(),pose.getY(),disagreement,
                 Math.hypot(stdDevs.get(0,0),stdDevs.get(1,0))/Math.sqrt(2));
             // The independent shadow pose uses capture-time correction weighted by the actual
@@ -2255,6 +2273,7 @@ public final class Numbers {
             }
             drive.resetPose(next);
             physics.resetMotion(next);
+            freshVisionShot.invalidateBefore(Timer.getTimestamp());
             freshVisionShot.recordCamera(timestamp,next.getX(),next.getY(),0,.05);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
             localization.recordFix(timestamp, 0.0);

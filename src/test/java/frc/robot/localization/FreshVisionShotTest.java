@@ -5,6 +5,165 @@ import org.junit.jupiter.api.Test;
 import frc.robot.aiming.ManualShotReacquisition;
 
 class FreshVisionShotTest {
+  private FreshVisionShot cameraQualified(double speed) {
+    var gate=new FreshVisionShot();
+    for(int i=0;i<=50;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,speed,0);
+      if(i>=10 && i%5==0) {
+        double capture=now-.08;
+        gate.recordCamera(capture,9+speed*(capture-1),4,.02,.06);
+      }
+    }
+    assertTrue(gate.canScore(1.5,0,speed,0,.9));
+    return gate;
+  }
+
+  @Test void movingAndParkedShotsContinueThroughBriefCameraLossWithoutRefreshingTheCaptureClock() {
+    for(double speed:new double[]{0,.6}) {
+      var gate=cameraQualified(speed);
+      double capture=gate.captureSeconds();
+      for(int i=51;i<=140;i++) {
+        double now=1+i*.01;
+        gate.recordMotion(now,speed,0);
+        assertTrue(gate.canAim(now,0,speed,.9),gate.captureStatus());
+        assertTrue(gate.canScore(now,0,speed,0,.9),gate.scoreBlocker(now,0,speed,0,.9));
+        assertEquals(capture,gate.captureSeconds(),0,"wheel updates never manufacture a camera fix");
+      }
+      assertTrue(gate.usingCarry(2.4));
+    }
+  }
+
+  @Test void continuousNativeAndDuplicateCameraUpdatesCannotExtendTheTimeBudget() {
+    var gate=cameraQualified(0);
+    for(int i=51;i<=200;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,0,0);
+      gate.recordCamera(1.42,9,4,.02,.06); // Repeated old capture, not new evidence.
+    }
+    assertEquals(1.58,gate.carryAgeSeconds(3),1e-9);
+    assertFalse(gate.canScore(3,0,0,0,.9));
+    assertTrue(gate.scoreBlocker(3,0,0,0,.9).contains("time budget"));
+  }
+
+  @Test void returningToTheSameSpotCannotEraseTheCarryTravelBudget() {
+    var gate=cameraQualified(.75);
+    for(int i=51;i<=180;i++) gate.recordMotion(1+i*.01,i<110?.75:-.75,0);
+    assertTrue(gate.carryAgeSeconds(2.8)<FreshVisionShot.CARRY_SECONDS);
+    assertTrue(gate.carryTravelMeters()>FreshVisionShot.CARRY_METERS);
+    assertFalse(gate.canScore(2.8,0,.75,0,.9));
+    assertTrue(gate.scoreBlocker(2.8,0,.75,0,.9).contains("travel budget"));
+  }
+
+  @Test void staleUnknownGappedAndBackwardsNativeMotionRevokeCarry() {
+    var gate=cameraQualified(.6);
+    assertFalse(gate.canScore(1.7,0,.6,0,.9),"a claimed fresh native age cannot replace missing history");
+    for(double invalid:new double[]{Double.NaN,Double.POSITIVE_INFINITY,-.1}) {
+      gate=cameraQualified(.6);
+      gate.recordMotion(1.51,.6,0);
+      assertFalse(gate.canScore(1.51,invalid,.6,0,.9));
+    }
+    gate=cameraQualified(.6);gate.recordMotion(1.51,Double.NaN,0);
+    assertFalse(gate.canScore(1.51,0,.6,0,.9));
+    gate=cameraQualified(.6);gate.recordMotion(1.60,.6,0);
+    assertFalse(gate.canScore(1.60,0,.6,0,.9));
+    gate=cameraQualified(.6);gate.recordMotion(1.49,.6,0);
+    assertFalse(gate.canScore(1.51,0,.6,0,.9));
+  }
+
+  @Test void aNewFaultRejectsOldAndDelayedCameraEvidenceUntilANewTrajectoryIsQualified() {
+    var gate=cameraQualified(.6);
+    gate.invalidateBefore(1.6);
+    for(int i=51;i<=75;i++) gate.recordMotion(1+i*.01,.6,0);
+    gate.recordCamera(1.59,9+.6*.59,4,.02,.06);
+    assertFalse(gate.canScore(1.75,0,.6,0,.9));
+    for(int i=76;i<=105;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,.6,0);
+      if(i%5==0) {
+        double capture=now-.08;
+        gate.recordCamera(capture,9+.6*(capture-1),4,.02,.06);
+      }
+    }
+    assertTrue(gate.canScore(2.05,0,.6,0,1.6));
+  }
+
+  @Test void aGoodCameraReturnDoesNotInterruptTheExistingCarryWhileANewWindowBuilds() {
+    var gate=cameraQualified(.6);
+    for(int i=51;i<=80;i++) gate.recordMotion(1+i*.01,.6,0);
+    gate.recordCamera(1.72,9+.6*.72,4,.02,.06);
+    assertTrue(gate.canScore(1.8,0,.6,0,.9));
+    assertEquals(.38,gate.carryAgeSeconds(1.8),1e-9,"one return frame cannot renew the qualified anchor");
+  }
+
+  @Test void aContradictoryOrPoorQualityReturnRevokesTheCarryImmediately() {
+    var gate=cameraQualified(.6);
+    for(int i=51;i<=80;i++) gate.recordMotion(1+i*.01,.6,0);
+    gate.recordCamera(1.72,9+.6*.72+.14,4,.02,.06);
+    assertFalse(gate.canScore(1.8,0,.6,0,.9));
+    gate=cameraQualified(.6);
+    gate.recordCamera(1.45,9+.6*.45,4,.16,.06);
+    assertFalse(gate.canScore(1.5,0,.6,0,.9));
+  }
+
+  @Test void manualSteeringStillNeedsAnActualNewPostTurnCameraCaptureDuringCarry() {
+    var gate=cameraQualified(.6);
+    var steering=new ManualShotReacquisition();
+    for(int i=51;i<=90;i++) gate.recordMotion(1+i*.01,.6,0);
+    steering.update(1.7,true,true,true,gate.captureSeconds(),true);
+    steering.update(1.8,true,true,false,gate.captureSeconds(),gate.canAim(1.9,0,.6,.9));
+    assertTrue(steering.needsFix());
+    gate.recordCamera(1.82,9+.6*.82,4,.02,.06);
+    steering.update(1.9,true,true,false,gate.captureSeconds(),gate.canAim(1.9,0,.6,.9));
+    assertFalse(steering.needsFix());
+    assertFalse(gate.canScore(1.9,0,.6,Double.NaN,.9),"carry never invents a gyro rate");
+  }
+
+  @Test void accumulatingCameraWheelContradictionCannotBeMaskedByCarryOrReturnAfterTagLoss() {
+    var gate=new FreshVisionShot();
+    boolean wasQualified=false,sawMismatch=false;
+    for(int i=0;i<=55;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,0,0);
+      if(i>=10 && i%5==0) {
+        double capture=now-.08;
+        gate.recordCamera(capture,14+.3*(capture-1),4,.02,.06);
+        sawMismatch|=gate.captureStatus().contains("mismatch");
+        wasQualified|=gate.canScore(now,0,0,0,.9);
+      }
+    }
+    assertTrue(wasQualified,"the slow drift must first earn the former carry token");
+    assertTrue(sawMismatch,"the complete camera window must expose the accumulating contradiction");
+    assertFalse(gate.canScore(1.55,0,0,0,.9));
+    for(int i=56;i<=75;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,0,0);
+      assertFalse(gate.canScore(now,0,0,0,.9),"dropping tags cannot resurrect rejected evidence");
+    }
+    for(int i=76;i<=110;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,0,0);
+      if(i%5==0) gate.recordCamera(now-.08,14+.3*.47,4,.02,.06);
+    }
+    assertTrue(gate.canScore(2.1,0,0,0,.9),"a genuinely clean new trajectory may recover");
+  }
+
+  @Test void disturbedModelRevokesCarryWithoutErasingQualifiedFreshCameraShots() {
+    var gate=cameraQualified(.6);
+    for(int i=51;i<=80;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,.6,0);
+      // 33 Hz / 80 ms latency keeps capture age below the unchanged 120 ms fresh-only limit.
+      if(i<=65 && i%3==0) {
+        double capture=now-.08;
+        gate.recordCamera(capture,9+.6*(capture-1),4,.02,.06);
+      }
+      gate.invalidateCarryBefore(now);
+      if(i<=65) assertTrue(gate.canScore(now,0,.6,0,.9),"measured camera motion remains usable");
+    }
+    assertFalse(gate.canScore(1.8,0,.6,0,.9),"disturbed motion cannot borrow the blind carry");
+  }
+
   private FreshVisionShot moving(double vx,double vy,double ax,double ay) {
     var gate=new FreshVisionShot();
     for(int i=0;i<=6;i++) {
