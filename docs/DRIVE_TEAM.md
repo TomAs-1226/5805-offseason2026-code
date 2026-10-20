@@ -145,7 +145,10 @@ A profile is a set of numbers for one kind of driver. NEUTRAL runs when nobody c
 
 **VETERAN is unassisted manual driving:** no automatic heading hold, bump snap or trench steering.
 Its smoothing/hold settings are inactive while assists are OFF. Shooting aim and held LB intake-facing
-are still explicit driver actions. NEUTRAL and NEW_DRIVER retain LIGHT; none starts on FULL.
+are still explicit driver actions. VETERAN uses a circular left-stick deadband and shapes the
+stick magnitude, preserving diagonal directions instead of flattening the smaller axis. NEUTRAL
+and NEW_DRIVER retain their existing per-axis feel and LIGHT assistance; none starts on FULL.
+`Numbers/Driver/TranslationShaping` reports RADIAL for VETERAN and PER_AXIS for the other profiles.
 
 To choose one, write its name (any case) to the NetworkTables string `/Catalyst/Numbers/Driver/Profile`.
 A name it does not know changes nothing. Choosing a profile writes its numbers into the live knobs, and

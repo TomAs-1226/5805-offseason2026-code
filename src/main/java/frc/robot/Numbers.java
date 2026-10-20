@@ -982,6 +982,7 @@ public final class Numbers {
       assistLevel = chosen.assistLevel;
     }
     CatalystLog.log("Numbers/Shared/Profile", preset.name());
+    CatalystLog.log("Numbers/Driver/TranslationShaping", preset == DriverPreset.VETERAN ? "RADIAL" : "PER_AXIS");
     CatalystLog.log("Numbers/Shared/AssistLevel", assistLevel.name());
     // Published enabled or not: the drive team must see shadow mode before the match starts.
     CatalystLog.log("Numbers/Shared/Shadow", frc.robot.config.DSOptions.ASSIST_SHADOW.get());
@@ -1029,11 +1030,11 @@ public final class Numbers {
     // The sticks, on the field.
     CommandGamepad pad = driver;
     double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
-    double[] asked = AimedDrive.toField(
-        profile.apply(-pad.getLeftY()) * speed, profile.apply(-pad.getLeftX()) * speed, red());
-    // Each axis is shaped on its own, and a stick pushed into a corner reads near 1 on both: 1.41
-    // times the cap. At full speed the wheels saturate and hide it; under a cap they do not - a
-    // 70% cap was 99% on a diagonal. The cap is on the speed, whichever way the stick points.
+    double[] shaped = frc.robot.drive.DriverVelocity.shapeTranslation(
+        profile, preset, -pad.getLeftY(), -pad.getLeftX());
+    double[] asked = AimedDrive.toField(shaped[0] * speed, shaped[1] * speed, red());
+    // The cap applies to total speed. VETERAN preserves stick direction with radial shaping;
+    // the other presets retain per-axis shaping, whose corner inputs can otherwise exceed the cap.
     double cap = speed * profile.maxSpeed();
     double askedSpeed = Math.hypot(asked[0], asked[1]);
     if (askedSpeed > cap && askedSpeed > 0.0) {

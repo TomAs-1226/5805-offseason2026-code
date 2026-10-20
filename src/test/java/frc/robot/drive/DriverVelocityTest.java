@@ -2,6 +2,7 @@ package frc.robot.drive;
 
 import static org.junit.jupiter.api.Assertions.*;
 import frc.lib.catalyst.autonomy.VelocityLimiter;
+import frc.lib.catalyst.util.DriverProfile;
 import frc.lib.catalyst.physics.PhysicsCore;
 import frc.lib.catalyst.physics.constraints.PhysicsConstraints;
 import frc.lib.catalyst.physics.model.RobotModel;
@@ -10,6 +11,56 @@ import org.wpilib.math.geometry.Translation2d;
 import org.junit.jupiter.api.Test;
 
 class DriverVelocityTest {
+  @Test void veteranDoesNotEraseTheSmallComponentOfADiagonalStickInput() {
+    var profile = DriverProfile.builder().deadband(.02).build();
+    assertEquals(0, profile.apply(.01), 0, "previous per-axis deadband erases the sideways input");
+    var shaped = DriverVelocity.shapeTranslation(profile, DriverPreset.VETERAN, .8, .01);
+    assertTrue(shaped[1] > 0, "a small diagonal component remains outside the centre circle");
+    assertEquals(.01 / .8, shaped[1] / shaped[0], 1e-12);
+  }
+
+  @Test void veteranDeadbandIsACircleRatherThanTwoAxisStrips() {
+    var profile = DriverProfile.builder().deadband(.02).build();
+    assertArrayEquals(new double[] {0, 0},
+        DriverVelocity.shapeTranslation(profile, DriverPreset.VETERAN, .01, .01), 0);
+    var outside = DriverVelocity.shapeTranslation(profile, DriverPreset.VETERAN, .016, .016);
+    assertTrue(outside[0] > 0 && outside[1] > 0, "the diagonal is outside the circular deadband");
+    assertEquals(outside[0], outside[1], 1e-12);
+  }
+
+  @Test void veteranPreservesAllStickAnglesWithEveryCurveAndRespectsTheSpeedCap() {
+    for (var curve : DriverProfile.Curve.values()) {
+      var profile = DriverProfile.builder().deadband(.02).curve(curve).maxSpeed(.7).build();
+      for (int degrees = 0; degrees < 360; degrees++) {
+        double angle = Math.toRadians(degrees);
+        for (double radius : new double[] {.03, .2, .8, 1.0, 1.3}) {
+          double x = radius * Math.cos(angle), y = radius * Math.sin(angle);
+          var shaped = DriverVelocity.shapeTranslation(profile, DriverPreset.VETERAN, x, y);
+          assertEquals(0, x * shaped[1] - y * shaped[0], 1e-12, "direction must not bend toward an axis");
+          assertTrue(x * shaped[0] + y * shaped[1] > 0, "direction must not reverse or disappear");
+          assertTrue(Math.hypot(shaped[0], shaped[1]) <= .7 + 1e-12);
+        }
+      }
+    }
+  }
+
+  @Test void theOtherPresetsKeepTheirExistingTranslationFeel() {
+    var profile = DriverProfile.builder().deadband(.02).curve(DriverProfile.Curve.QUADRATIC).maxSpeed(.7).build();
+    for (var preset : new DriverPreset[] {DriverPreset.NEUTRAL, DriverPreset.NEW_DRIVER}) {
+      assertArrayEquals(new double[] {profile.apply(.8), profile.apply(.01)},
+          DriverVelocity.shapeTranslation(profile, preset, .8, .01), 0);
+    }
+  }
+
+  @Test void invalidStickCoordinatesCannotRequestTranslation() {
+    var profile = DriverProfile.builder().build();
+    for (var preset : DriverPreset.values()) {
+      for (double[] xy : new double[][] {{Double.NaN, 1}, {1, Double.POSITIVE_INFINITY}, {Double.NEGATIVE_INFINITY, 0}}) {
+        assertArrayEquals(new double[] {0, 0}, DriverVelocity.shapeTranslation(profile, preset, xy[0], xy[1]), 0);
+      }
+    }
+  }
+
   @Test void invalidNativeInputsBecomeOneZeroRequestInEitherLiveMode() {
     for (boolean closedLoop : new boolean[] {false, true}) {
       var drive = new FieldAbsoluteDrive(() -> closedLoop);

@@ -1,10 +1,24 @@
 package frc.robot.drive;
 
 import frc.lib.catalyst.autonomy.VelocityLimiter;
+import frc.lib.catalyst.util.DriverProfile;
 
-/** Apply a shooting speed cap before acceleration limiting, including its retained command. */
+/** Driver translation shaping and shot-speed limiting, including the retained command. */
 public final class DriverVelocity {
   private DriverVelocity() {}
+
+  /** VETERAN shapes the stick magnitude, preserving direction outside a circular centre deadband. */
+  public static double[] shapeTranslation(DriverProfile profile, DriverPreset preset,
+      double forward, double left) {
+    if (!Double.isFinite(forward) || !Double.isFinite(left)) return new double[] {0, 0};
+    if (preset != DriverPreset.VETERAN) {
+      return new double[] {profile.apply(forward), profile.apply(left)};
+    }
+    double radius = Math.hypot(forward, left);
+    if (!Double.isFinite(radius) || radius == 0) return new double[] {0, 0};
+    double magnitude = profile.apply(Math.min(radius, 1.0));
+    return new double[] {forward / radius * magnitude, left / radius * magnitude};
+  }
 
   public static double[] limit(VelocityLimiter limiter, double dt, double vx, double vy,
       double acceleration, double braking, double cap) {
