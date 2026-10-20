@@ -66,6 +66,19 @@ projected across its bounded known age. Missing gyro/motion remains unknown. Nat
 validates these control contracts; physical jitter, flight accuracy and traction still require the robot.
 
 
+The SOTF creep fix (2026-10-19) separates real slow travel from stationary sensor noise. Previously,
+measured travel below 0.10 m/s could freeze the aim reference and then catch up in bursts. Quieting
+now requires unique, fresh signed wheel/gyro observations over elapsed time; real motion uses the
+existing moving bearing band. Raw shot lead and readiness update on every usable observation.
+The drive governor also follows the actual live aim turn limit, including RB's reduction.
+
+Next robot check: with normal RT and the right stick centered, shoot stationary, creep left/right,
+then reverse and work up toward the existing 0.75 m/s scoring cap. Watch for catch-up turns or gaps
+in the stream. In recorded telemetry, Numbers/Aim/ZeroMotionConfirmed should clear during real
+travel; ReferenceRateRadps and BallisticRateRadps expose the reference versus physical aim swing.
+An interruption's actual RobotManager/BlockedBy still distinguishes heading from wheel/hood/pose.
+
+
 ## Current October 11 controls
 
 Hold RT: normal hub aim and shooting. While RT remains held, the right stick temporarily owns

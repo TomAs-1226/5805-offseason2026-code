@@ -1566,7 +1566,12 @@ public final class Numbers {
     CatalystLog.log("Numbers/Aim/MeasurementProjected", sample.valid());
     double[] asked = driverFieldVelocity();
     aiming.updateMeasuredMotion(now, robotManager.getState(), red(), sample.x(), sample.y(),
-        sample.headingRad(), gyroRate, asked[0], asked[1], sample.robotVx(), sample.robotVy());
+        sample.headingRad(), gyroRate, asked[0], asked[1], sample.robotVx(), sample.robotVy(),
+        freshNative ? nativeState.Timestamp : motion.timestampSeconds());
+    var trackedAim = shot.tracker().aim();
+    CatalystLog.log("Numbers/Aim/ZeroMotionConfirmed", shot.active() && shot.tracker().measuredZeroMotionConfirmed());
+    CatalystLog.log("Numbers/Aim/ReferenceRateRadps", shot.active() ? shot.tracker().referenceRateRadps() : Double.NaN);
+    CatalystLog.log("Numbers/Aim/BallisticRateRadps", shot.active() && trackedAim != null ? trackedAim.rateRadps() : Double.NaN);
     // From a pose nothing has placed, no distance: RobotManager keeps its own (2.79 m to the hub),
     // which is the shot to make from a known spot when the robot does not know where it is.
     double scoring = aiming.scoringDistanceM();

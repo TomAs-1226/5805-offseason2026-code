@@ -21,6 +21,16 @@ class NumbersShotBindingsTest {
     Thread.sleep(100);
     try {
       Numbers robot = new Numbers();
+      // The restored Y policy intentionally selects the guarded preset before a pose/range exists.
+      robot.robotManager.setLocalization(() -> false, () -> false);
+      robot.robotManager.setFeedingDistanceMeters(Double.NaN);
+      robot.updateShotHolds(false, true, false);
+      assertEquals(RobotManagerState.PREPARE_FALLBACK_FEED, robot.robotManager.getState());
+      robot.updateShotHolds(false, false, false);
+      assertEquals(RobotManagerState.IDLE, robot.robotManager.getState());
+      // Exercise the tracked-pose arbitration contract explicitly; do not assume boot has a fix.
+      robot.robotManager.setLocalization(() -> true, () -> true);
+      robot.robotManager.setFeedingDistanceMeters(8.71);
       robot.updateShotHolds(false, true, false);
       assertEquals(RobotManagerState.PREPARE_FEED, robot.robotManager.getState());
       robot.updateShotHolds(false, true, true);

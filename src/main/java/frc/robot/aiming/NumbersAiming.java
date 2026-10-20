@@ -149,7 +149,7 @@ public final class NumbersAiming implements AimingStatus {
      */
     public void update(double now, RobotManagerState state, boolean red, double x, double y, double headingRad,
             double gyroRateRadps, double driverVx, double driverVy, double speedMps) {
-        updateMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy, speedMps, null);
+        updateMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy, speedMps, null, now);
     }
 
     /**
@@ -159,17 +159,25 @@ public final class NumbersAiming implements AimingStatus {
     public void updateMeasuredMotion(double now, RobotManagerState state, boolean red, double x, double y,
             double headingRad, double gyroRateRadps, double driverVx, double driverVy,
             double measuredRobotVx, double measuredRobotVy) {
+        updateMeasuredMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                measuredRobotVx, measuredRobotVy, now);
+    }
+
+    /** Production preserves the coherent native/Physics Core sensor-frame timestamp. */
+    public void updateMeasuredMotion(double now, RobotManagerState state, boolean red, double x, double y,
+            double headingRad, double gyroRateRadps, double driverVx, double driverVy,
+            double measuredRobotVx, double measuredRobotVy, double sampleTimestamp) {
         double c = Math.cos(headingRad);
         double s = Math.sin(headingRad);
         double[] measuredField = {measuredRobotVx * c - measuredRobotVy * s,
                 measuredRobotVx * s + measuredRobotVy * c};
         updateMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
-                Math.hypot(measuredRobotVx, measuredRobotVy), measuredField);
+                Math.hypot(measuredRobotVx, measuredRobotVy), measuredField, sampleTimestamp);
     }
 
     private void updateMotion(double now, RobotManagerState state, boolean red, double x, double y,
             double headingRad, double gyroRateRadps, double driverVx, double driverVy, double speedMps,
-            double[] measuredField) {
+            double[] measuredField, double sampleTimestamp) {
         this.x = x;
         this.y = y;
         this.headingRad = headingRad;
@@ -199,7 +207,7 @@ public final class NumbersAiming implements AimingStatus {
             aim.update(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, target[0], target[1]);
         } else {
             aim.updateMeasuredMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
-                    measuredField[0], measuredField[1], target[0], target[1]);
+                    measuredField[0], measuredField[1], target[0], target[1], sampleTimestamp);
         }
         publish(target);
     }

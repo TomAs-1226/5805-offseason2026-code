@@ -19,6 +19,24 @@ class NumbersAimingTest {
     }
 
     @Test
+    void productionSensorFrameIdentityReachesStillnessWithoutCountingRepeatedControllerTicks() {
+        NumbersAiming a = aiming();
+        double x = NumbersAiming.BLUE_HUB[0] + 3, y = NumbersAiming.BLUE_HUB[1];
+        for (int i = 0; i < 50; i++) {
+            a.updateMeasuredMotion(i * .02, RobotManagerState.PREPARE_SCORE, false,
+                    x, y, 0, 0, 0, 0, 0, 0, 100);
+            assertFalse(a.shotAim().tracker().measuredZeroMotionConfirmed(),
+                    "all three layers must preserve a single cached native sensor frame");
+        }
+        for (int i = 1; i <= 25; i++)
+            a.updateMeasuredMotion(1 + i * .02, RobotManagerState.PREPARE_SCORE, false,
+                    x, y, 0, 0, 0, 0, 0, 0, 100 + i * .02);
+        assertTrue(a.shotAim().tracker().measuredZeroMotionConfirmed());
+        a.shotAim().tracker().measurementBasisChanged();
+        assertFalse(a.shotAim().tracker().measuredZeroMotionConfirmed());
+    }
+
+    @Test
     void measuredRobotVelocityUsesFieldHeadingWithoutAnExtraAllianceFlip() {
         double flight = ShotAim.effectiveTimeOfFlight(1.2);
         for (boolean red : new boolean[] {false, true}) {

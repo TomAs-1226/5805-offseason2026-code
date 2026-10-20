@@ -566,3 +566,57 @@ invalid autonomous feed range, real-pad RT/Y priority, held-only shooting and th
 shooting simulation. Offline assemble and the devtools version check passed. Independent review
 confirmed the final clock recovery and guarded shuttle behavior. A deployment artifact must also
 identify the saved commit before loading; no physical deployment was attempted in this follow-up.
+
+## 2026-10-19 SOTF creep response and measured stillness
+
+Reproduced a controller defect before changing production: a perfect 0.02 m/s transverse creep
+froze the reference on 219 of 250 measured steady-state updates and let heading error reach
+1.190411 degrees. The instantaneous <=0.10 m/s test classified actual creep as stationary, so
+quieting zeroed the reference's rate until the bearing left its noise band, then chased in bursts.
+
+MeasuredStillness now evaluates signed field velocity and gyro over a short elapsed-time window,
+with persistent quiet evidence before suppressing reference motion. Real nonzero creep uses
+the existing moving bearing band; an exact-zero first frame still retains the old stationary
+bearing-noise confirmation. Only confirmed rest may zero reference dynamics. Raw ballistic
+velocity, gyro lever-arm lead, range, convergence and shot readiness are unchanged and live.
+This is not an extra Kalman pose estimator or a long filter on the shot's physical inputs.
+
+Production preserves the coherent native/Physics Core measurement timestamp through NumbersAiming,
+ShotAim and HeadingTracker. Repeated controller ticks cannot create new sensor evidence. Gaps,
+backward time, invalid frames and source changes clear stillness history. Persistent confirmation
+also prevents a slow direction reversal's momentary zero signed mean from being called stationary.
+
+The translation governor now uses the same live yaw-rate ceiling sent to Phoenix, including RB's
+lower ceiling. Previously its constructor default could disagree with the live controller limit.
+This is a separate feasibility correction, not proof of the primary scoring-speed stutter cause.
+New active-only diagnostics: Numbers/Aim/ZeroMotionConfirmed, ReferenceRateRadps and BallisticRateRadps.
+
+In the ideal reference-following unit model, fixed creep has zero frozen updates and maximum
+steady-state heading error 0.051251-0.066270 degrees across +/-0.02, +/-0.09, 0.099 and 0.101 m/s.
+Startup tests additionally bound departure from confirmed rest to 100 ms while verifying raw
+lead/readiness react on the first new observation. These numbers are model evidence; they do
+not quantify physical tracking, camera noise, loaded flywheel recovery or shot accuracy.
+
+The broader checks exposed an old button-test assumption that Y boot always had tracked pose.
+Its setup now explicitly checks unknown-pose Y fallback first, then supplies tracked pose/range
+for the original chord arbitration assertions. No original arbitration assertions were removed.
+
+Validation: 190 regressions across 27 classes passed across the combined run and
+an unchanged isolated native-button rerun, with zero final skipped/errors/failures. The combined
+run had 189 passes and one native-button diagnostic failure (expected OUT OF ZONE, actual POSE LOST
+after simulated reposition). That same class passed the preceding integration run; it then
+passed alone without code, assertion or pose-guard changes. Original failing output is retained
+under outputs/sotf-reference-integration-2026-10-19.log. The failing class also recorded stale
+Pigeon/drive signals and extensive synchronous simulator warnings. Exact failure-frame motion
+telemetry was unavailable, so timing sensitivity is supported without proving the precise cause.
+No motion threshold or assertion was widened to hide this result. Offline assemble and devtools
+version checks passed. Coverage includes stationary bearing/noise,
+small true starts, reversals, stale/repeated frames, clock epochs and source changes, both alliances,
+native aiming requests, whole-robot moving shots, held controls, restored RT/Y policy, FMS authority,
+manual shots, no-tag carry and loaded-wheel readiness. Independent review found no remaining
+concrete blocker. Shot tables, saved trims, motor/heading gains, enable guards and Pigeon mounting
+were not changed. No physical deployment was attempted during this offline follow-up.
+
+Filtering reference: https://docs.wpilib.org/en/latest/docs/software/advanced-controls/filters/linear-filter.html .
+WPILib documents the phase lag introduced by smoothing; this fix limits filtering to deciding
+when a reference may be quiet and preserves immediate measured ballistics.

@@ -320,6 +320,8 @@ public final class HeadingTracker {
     }
 
     private boolean controlApplied = true;
+    private final MeasuredStillness measuredStillness = new MeasuredStillness();
+    private boolean measuredZeroMotionConfirmed;
 
     /** Whether the preceding drive loop actually handed this controller's request to the drivetrain. */
     public void setControlApplied(boolean applied) {
@@ -328,6 +330,8 @@ public final class HeadingTracker {
 
     /** A different valid pose/velocity basis is not physical acceleration or a steering disturbance. */
     public void measurementBasisChanged() {
+        measuredStillness.reset();
+        measuredZeroMotionConfirmed = false;
         lastGoalRate = Double.NaN;
         goalAccel = 0;
         requestCount = 0;
@@ -349,6 +353,8 @@ public final class HeadingTracker {
 
     /** Start again from the robot as it is at the next {@link #update}: at the start of each aiming command. */
     public void reset() {
+        measuredStillness.reset();
+        measuredZeroMotionConfirmed = false;
         started = false;
         chasing = false;
         stationaryOutsideSince = Double.NaN;
@@ -388,7 +394,7 @@ public final class HeadingTracker {
      */
     public void update(double now, double x, double y, double headingRad, double gyroRateRadps, double vx,
             double vy, double tx, double ty) {
-        updateMotion(now, x, y, headingRad, gyroRateRadps, vx, vy, tx, ty, false);
+        updateMotion(now, x, y, headingRad, gyroRateRadps, vx, vy, tx, ty, false, now);
     }
 
     /**
@@ -399,11 +405,18 @@ public final class HeadingTracker {
      */
     public void updateMeasuredMotion(double now, double x, double y, double headingRad,
             double gyroRateRadps, double measuredVx, double measuredVy, double tx, double ty) {
-        updateMotion(now, x, y, headingRad, gyroRateRadps, measuredVx, measuredVy, tx, ty, true);
+        updateMeasuredMotion(now, x, y, headingRad, gyroRateRadps, measuredVx, measuredVy, tx, ty, now);
+    }
+
+    /** Production supplies the unique coherent sensor-frame timestamp, not another controller tick. */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double measuredVx, double measuredVy, double tx, double ty,
+            double sampleTimestamp) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, measuredVx, measuredVy, tx, ty, true, sampleTimestamp);
     }
 
     private void updateMotion(double now, double x, double y, double headingRad, double gyroRateRadps,
-            double vx, double vy, double tx, double ty, boolean measuredMotion) {
+            double vx, double vy, double tx, double ty, boolean measuredMotion, double sampleTimestamp) {
         // A value that is not a number - a pose the estimator lost, a target never set - would otherwise ride
         // the reference and the learned share into every loop after it. Such a loop is not used: the tracker
         // starts again from the next good one, and aim() reads null until then. The legacy command
@@ -464,10 +477,19 @@ public final class HeadingTracker {
 
         // ------------------------------------------------ the reference
         double error = refRad - goalRad;
-        double band = config.bandMovingRad + (config.bandStillRad - config.bandMovingRad)
-                * Math.max(0.0, 1.0 - speed / config.bandFadeMps);
-        boolean stationary = Math.hypot(vx, vy) <= .10 && Double.isFinite(gyroRateRadps)
-                && Math.abs(gyroRateRadps) <= .15 && Math.abs(refRate) <= .15;
+        boolean measuredZeroMotion = measuredMotion
+                && measuredStillness.observe(now, sampleTimestamp, vx, vy, gyroRateRadps);
+        boolean exactZeroFrame = vx == 0 && vy == 0 && gyroRateRadps == 0;
+        boolean quietMotion = Math.hypot(vx, vy) <= .10 && Double.isFinite(gyroRateRadps)
+                && Math.abs(gyroRateRadps) <= .15
+                && (!measuredMotion || measuredZeroMotion || exactZeroFrame);
+        measuredZeroMotionConfirmed = measuredMotion && measuredZeroMotion && quietMotion;
+        double band = measuredMotion && !quietMotion ? config.bandMovingRad
+                : config.bandMovingRad + (config.bandStillRad - config.bandMovingRad)
+                    * Math.max(0.0, 1.0 - speed / config.bandFadeMps);
+        // Small signed wheel/gyro noise may cancel at rest; a real .02-.10 m/s creep does not.
+        // Only zero-motion evidence may freeze reference dynamics. Raw aim/readiness stays live.
+        boolean stationary = quietMotion && Math.abs(refRate) <= .15;
         if (chasing) {
             chasing = Math.abs(error) > band * config.bandInnerShare;
             stationaryOutsideSince = Double.NaN;
@@ -488,7 +510,9 @@ public final class HeadingTracker {
                 if (chasing) stationaryOutsideSince = Double.NaN;
             }
         }
-        boolean quietMeasuredMotion = measuredMotion && stationary && !chasing;
+        // An exact-zero first frame may retain bearing-noise confirmation, but cannot certify
+        // reference freezing until the independent timestamped window actually proves rest.
+        boolean quietMeasuredMotion = measuredZeroMotionConfirmed && stationary && !chasing;
         if (quietMeasuredMotion) {
             // A parked wheel/gyro measurement is not exactly zero. The bearing band alone only
             // removes the positional pull: its noisy analytic rate and differentiated acceleration
@@ -666,6 +690,9 @@ public final class HeadingTracker {
     public double deliveredShare() {
         return delivered;
     }
+
+    /** Diagnostic only: observed rest may quiet the reference, never certify a shot. */
+    public boolean measuredZeroMotionConfirmed() { return measuredZeroMotionConfirmed; }
 
     /** Whether the reference is closing on the aim (outside its noise band) or only moving with its swing. */
     public boolean chasing() {

@@ -63,6 +63,24 @@ class ShotAimTest {
     }
 
     @Test
+    void governorUsesTheLiveYawBudgetAndTracksItsReductionAndRestore() {
+        ShotAim a = measuredAim();
+        a.start(ShotAim.Mode.FEED, 0);
+        a.tracker().config().maxRateRadps(.5);
+        a.updateMeasuredMotion(0, HUB_X + 3, HUB_Y, 0, 0, 0, 4, 0, 0, HUB_X, HUB_Y);
+        assertEquals(.75 * .5 * 3, a.shaper().capTargetMps(), 1e-9,
+                "bearing swing must fit the live yaw limit, not the constructor's3rad/s");
+        a.tracker().config().maxRateRadps(.35);
+        a.setDriverSpeedScale(.7);
+        a.updateMeasuredMotion(.02, HUB_X + 3, HUB_Y, 0, 0, 0, 2.8, 0, 0, HUB_X, HUB_Y);
+        assertEquals(.75 * .35 * 3, a.shaper().capTargetMps(), 1e-9);
+        a.tracker().config().maxRateRadps(3.5);
+        a.setDriverSpeedScale(1);
+        a.updateMeasuredMotion(.04, HUB_X + 3, HUB_Y, 0, 0, 0, 4, 0, 0, HUB_X, HUB_Y);
+        assertTrue(a.shaper().capTargetMps() > 4, "releasing the reduced yaw budget restores headroom");
+    }
+
+    @Test
     void missingMeasuredMotionRejectsReadinessAndFacingUntilTheNextValidObservation() {
         ShotAim a = measuredAim();
         a.updateMeasuredMotion(0, HUB_X + 3, HUB_Y, 0, 0, 0, 0, 0, 0, HUB_X, HUB_Y);

@@ -173,7 +173,7 @@ public final class ShotAim {
      */
     public void update(double now, double x, double y, double headingRad, double gyroRateRadps, double driverVx,
             double driverVy, double tx, double ty) {
-        updateMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, tx, ty, null);
+        updateMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, tx, ty, null, now);
     }
 
     /**
@@ -183,12 +183,21 @@ public final class ShotAim {
     public void updateMeasuredMotion(double now, double x, double y, double headingRad,
             double gyroRateRadps, double driverVx, double driverVy, double measuredVx, double measuredVy,
             double tx, double ty) {
+        updateMeasuredMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                measuredVx, measuredVy, tx, ty, now);
+    }
+
+    /** Preserve sensor-frame identity through the command/ballistics split. */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double driverVx, double driverVy, double measuredVx, double measuredVy,
+            double tx, double ty, double sampleTimestamp) {
         updateMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, tx, ty,
-                new double[] {measuredVx, measuredVy});
+                new double[] {measuredVx, measuredVy}, sampleTimestamp);
     }
 
     private void updateMotion(double now, double x, double y, double headingRad, double gyroRateRadps,
-            double driverVx, double driverVy, double tx, double ty, double[] measuredVelocity) {
+            double driverVx, double driverVy, double tx, double ty, double[] measuredVelocity,
+            double sampleTimestamp) {
         if (!active) {
             return;
         }
@@ -211,6 +220,9 @@ public final class ShotAim {
 
         // The governor/allocation still shape the driver's command. Ballistic compensation on
         // the robot uses independently measured motion; the legacy command-driven harness remains.
+        // The governor must reserve yaw against the same live limit Phoenix will actually apply,
+        // including the reduced driver intake/RB ceiling, rather than its constructor default.
+        shaper.config().maxTurnRadps(tracker.config().maxRateRadps());
         double[] g = shaper.govern(dt, vx, vy, x, y, tx, ty);
         // A configured acceleration shaper can retain a velocity above a newly lowered ceiling.
         g = limitTranslation(g[0], g[1]);
@@ -219,7 +231,7 @@ public final class ShotAim {
             tracker.update(now, x, y, shooterHeading, gyroRateRadps, g[0], g[1], tx, ty);
         } else {
             tracker.updateMeasuredMotion(now, x, y, shooterHeading, gyroRateRadps,
-                    measuredVelocity[0], measuredVelocity[1], tx, ty);
+                    measuredVelocity[0], measuredVelocity[1], tx, ty, sampleTimestamp);
         }
         HeadingTracker.Aim aim = tracker.aim();
         if (aim == null || !Double.isFinite(tracker.directionRad()) || !Double.isFinite(tracker.feedforwardRadps())) {
