@@ -78,7 +78,7 @@ The map is the driver's own, chosen 2026-10-04.
 | Input | Does |
 |---|---|
 | Left stick | Drive, field-centric |
-| Right stick | Turn. At rest, the robot holds its heading while you drive. Push it and the turn is yours at once. The aim takes over the turning while the robot shoots; at assist level FULL the bump assist squares it to a bump |
+| Right stick | Turn. LIGHT/FULL hold heading while you drive; VETERAN starts with assists OFF, without heading hold or bump snapping. Shooting aim and explicitly held intake-facing remain available |
 | RT (hold), or D-pad up (hold) | Shoot at the hub, and only the hub. D-pad up is the fallback for a pad whose triggers do not arrive. Outside our zone it waits and the screen says OUT OF ZONE; it never turns into a shuttle by itself. Let go and it stops |
 | Y (hold) | Shuttle toward our zone, from anywhere. It never turns into a hub shot by itself |
 | LT (hold), or D-pad down (hold) | Intake. D-pad down is the fallback for a pad whose triggers do not arrive |
@@ -108,7 +108,7 @@ warm-up takes it again. Your turn stick still wins at once.
 | Was | Now |
 |---|---|
 | Speed limit (100 / 70 / 45%) | The driver profile's speed cap, `/Catalyst/Numbers/Driver/SpeedCap` (0.2 to 1.0). Set it from the laptop or Catalyst Console, or change `DriverPreset` in code |
-| Assist level (OFF / LIGHT / FULL) | The driver profile's level. Every profile starts on LIGHT; to change it, change `DriverPreset` in code |
+| Assist level (OFF / LIGHT / FULL) | The driver profile's level. VETERAN starts on OFF; NEUTRAL and NEW_DRIVER start on LIGHT. Change `DriverPreset` in code to change those defaults |
 | Homing the hood and the deploy | Gone. Nothing drives into a stop. The zero is taken at power-on, so switch on with the intake stowed and the hood down. If that was not done, the pit runs Bring-up > Zero intake here and Zero hood here |
 | We won auto / we lost auto | Gone. When the field does not say who won auto, the robot shoots whenever shoot is held; the driver watches the hub |
 
@@ -116,8 +116,8 @@ There is no second pad: the operator taking the drive and the operator's heading
 
 ## How much the robot helps
 
-The **assist level** is set by the driver profile (see below), in code. It starts on LIGHT. It is not
-on the pad.
+The **assist level** is set by the driver profile (see below), in code. VETERAN starts on OFF;
+NEUTRAL and NEW_DRIVER start on LIGHT. It is not on the pad.
 
 | Level | What the robot does |
 |---|---|
@@ -141,10 +141,11 @@ A profile is a set of numbers for one kind of driver. NEUTRAL runs when nobody c
 |---|---|---|---|---|---|
 | NEUTRAL | 100% | 10 m/s^2 | 12 m/s^2 | 5.0 | LIGHT |
 | NEW_DRIVER | 70% | 6 m/s^2 | 9 m/s^2 | 6.0 | LIGHT |
-| VETERAN | 100% | 12 m/s^2 | 14 m/s^2 | 4.0 | LIGHT |
+| VETERAN | 100% | 12 m/s^2 | 14 m/s^2 | 4.0 | OFF |
 
-**Every profile starts on LIGHT**, because FULL's two assists have not run on the robot. Raising it
-means changing `DriverPreset` in code.
+**VETERAN is unassisted manual driving:** no automatic heading hold, bump snap or trench steering.
+Its smoothing/hold settings are inactive while assists are OFF. Shooting aim and held LB intake-facing
+are still explicit driver actions. NEUTRAL and NEW_DRIVER retain LIGHT; none starts on FULL.
 
 To choose one, write its name (any case) to the NetworkTables string `/Catalyst/Numbers/Driver/Profile`.
 A name it does not know changes nothing. Choosing a profile writes its numbers into the live knobs, and

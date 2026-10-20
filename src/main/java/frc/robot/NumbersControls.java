@@ -21,7 +21,7 @@ final class NumbersControls {
   static List<Control> bindings() {
     List<Control> c = new ArrayList<>();
     c.add(Control.driver("Left stick", "Drive, field-centric"));
-    c.add(Control.driver("Right stick", "Turn. At rest, the robot holds its heading; the aim turns it while it shoots"));
+    c.add(Control.driver("Right stick", "Turn. LIGHT/FULL hold heading while driving; VETERAN starts with assists OFF. Shooting aim still turns while held"));
     c.add(Control.driver("RT", "Shoot while held: scores in our zone, feeds toward it from anywhere else. Let go and it stops"));
     c.add(Control.driver("Y", "Shuttle toward our zone while held; never switches to hub scoring. Needs a usable pose"));
     c.add(Control.driver("LT", "Intake while held. The intake stays out when let go"));
