@@ -31,37 +31,6 @@ class RebuiltFieldAnswersTest {
     }
 
     @Test
-    void aClearCornerWinsEvenWhenTheOldWallLaneIsAlsoClearForBothAlliances() {
-        for (boolean red : new boolean[] {true, false}) {
-            Translation2d robot = red ? new Translation2d(14, 2)
-                    : new Translation2d(2.541, 6.069);
-            RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red);
-            Translation2d corner = RebuiltField.backupFeedLeft(red);
-            assertFalse(RebuiltField.feedPathObstructed(robot, corner));
-            assertFalse(RebuiltField.feedPathObstructed(robot, RebuiltField.feedLeft(red)));
-            assertArrayEquals(new double[] {corner.getX(), corner.getY()},
-                    answers.feedTarget(robot.getX(), robot.getY()), 1e-9);
-            assertTrue(answers.feedPathClear(robot.getX(), robot.getY()));
-        }
-    }
-
-    @Test
-    void whenBothSameSidePathsAreBlockedTheDeterministicCornerDoesNotPermitFeed() {
-        for (boolean red : new boolean[] {true, false}) {
-            Translation2d robot = red ? new Translation2d(10, 4.0345)
-                    : new Translation2d(6.541, 4.0345);
-            RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red);
-            Translation2d corner = RebuiltField.backupFeedLeft(red);
-            assertTrue(RebuiltField.feedPathObstructed(robot, corner));
-            assertTrue(RebuiltField.feedPathObstructed(robot, RebuiltField.feedLeft(red)));
-            double[] chosen = answers.feedTarget(robot.getX(), robot.getY());
-            assertArrayEquals(new double[] {corner.getX(), corner.getY()}, chosen, 1e-9);
-            assertFalse(answers.feedPathClear(robot.getX(), robot.getY()));
-            assertArrayEquals(chosen, answers.feedTarget(robot.getX(), robot.getY()), 1e-9);
-        }
-    }
-
-    @Test
     void redAnswersMatchRebuiltFieldWithRedTrue() {
         RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> true);
 
@@ -84,9 +53,9 @@ class RebuiltFieldAnswersTest {
         // 4.0 is past (less than) BLUE_TRENCH_BUMP_HUB_X (4.6256321).
         assertTrue(answers.inAllianceZone(4.0, 4.0));
 
-        // (2.0, 5.5) picks the same-side Blue cornerward target; its path is clear.
+        // (2.0, 5.5) picks Blue FEED_LEFT and that path is clear (RebuiltFieldTest).
         assertTrue(answers.feedPathClear(2.0, 5.5));
-        assertArrayEquals(new double[] {1.391, 7.069}, answers.feedTarget(2.0, 5.5), 1e-9);
+        assertArrayEquals(new double[] {0.791, 5.069}, answers.feedTarget(2.0, 5.5), 1e-9);
 
         assertTrue(answers.nearTrench(4.6256321, 0.6444996), "same trench zones regardless of alliance");
     }
@@ -107,7 +76,7 @@ class RebuiltFieldAnswersTest {
         currentlyRed[0] = true;
         assertEquals(15.15, answers.feedTarget(10.0, 4.0345)[0], 1e-9, "red backup target's x");
         currentlyRed[0] = false;
-        assertEquals(1.391, answers.feedTarget(2.0, 5.5)[0], 1e-9, "blue corner target's x, same instance");
+        assertEquals(0.791, answers.feedTarget(2.0, 5.5)[0], 1e-9, "blue target's x, same instance");
     }
     @Test
     void midfieldNoiseDoesNotSwitchShuttleSidesButDeliberateCrossingDoesForBothAlliances() {

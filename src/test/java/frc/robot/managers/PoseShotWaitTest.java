@@ -434,7 +434,7 @@ class PoseShotWaitTest {
   }
 
   @Test
-  void manualShuttleRejectsUnknownMotionTiltAndAutonomousAndNeverReplacesNormalY() throws Exception {
+  void manualShuttleAndYFallbackRejectUnknownMotionTiltAndAutonomous() throws Exception {
     robot.holdScore(false);
     robot.holdShoot(false);
     robot.holdShuttle(false);
@@ -444,11 +444,12 @@ class PoseShotWaitTest {
     shooter.measuredRpm = Double.NaN;
     manualTurnRateRadps = 0;
     try {
+      manualSpeedMps = Double.NaN;
       robot.holdShuttle(true);
       tick();
-      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
-      assertEquals("POSE LOST", robot.blockedBy());
-      assertFalse(feeder.shooting, "normalY never silently selects blindshuttle");
+      assertEquals(RobotManagerState.PREPARE_FALLBACK_FEED, robot.getState());
+      assertEquals("DRIVE SPEED UNKNOWN", robot.blockedBy());
+      assertFalse(feeder.shooting, "Y fallback never invents stationary motion");
       robot.holdShuttle(false);
       for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY, -.1}) {
         manualSpeedMps = invalid;
@@ -808,9 +809,10 @@ class PoseShotWaitTest {
       shooter.measuredRpm = 2050.0; // Inside the active 300 RPM tolerance, outside prepare's tighter one.
       healthy = false;
       tick();
-      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
+      assertEquals(RobotManagerState.PREPARE_FALLBACK_FEED, robot.getState());
+      assertFalse(feeder.shooting);
       healthy = true;
-      tick(); // Pose recovered before the falling debounce expired.
+      tick(); // Reacquiring tracked aim always re-enters PREPARE, never borrows active readiness.
       assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(),
           "cannot borrow the active-speed debounce to restart at an under-speed wheel");
       assertFalse(feeder.shooting);
@@ -975,65 +977,172 @@ class PoseShotWaitTest {
   }
 
   @Test
-  void scoreAndExplicitShuttleWaitResumeAndStopOnPoseLossEvenWithoutOptionalCancellation() {
-    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean(); // Initialize before editing the simulation flag.
+  void hubScoreWaitsResumesAndStopsOnPoseLossWithoutOptionalCancellation() {
+    resetHeldTest();
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
     var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
     cancel.setBoolean(false);
     try {
-      for (boolean shuttle : new boolean[] {false, true}) {
-        robot.holdScore(false);
-        robot.holdShuttle(false);
-        healthy = false;
-        headingReady = false;
-        if (shuttle) robot.holdShuttle(true);
-        else robot.holdScore(true);
-        RobotManagerState prepare = shuttle ? RobotManagerState.PREPARE_FEED : RobotManagerState.PREPARE_SCORE;
-        RobotManagerState active = shuttle ? RobotManagerState.FEED : RobotManagerState.SCORE;
-        tick();
-        assertEquals(prepare, robot.getState(), "normal held request waits instead of selecting blind fallback");
-        assertEquals("POSE LOST", robot.blockedBy(), "pose blocker precedes inactive heading readiness");
-        assertFalse(feeder.shooting);
-
-        healthy = true;
-        headingReady = true;
-        tick();
-        tick();
-        assertEquals(active, robot.getState(), "recovery resumes without a new button press");
-        assertTrue(feeder.shooting);
-
-        healthy = false;
-        headingReady = false;
-        tick();
-        assertEquals(prepare, robot.getState(), "pose loss stops even with CancelInProgressShot false");
-        assertFalse(feeder.shooting);
-        healthy = true;
-        headingReady = true;
-        tick();
-        tick();
-        assertEquals(active, robot.getState());
-        if (shuttle) robot.holdShuttle(false);
-        else robot.holdScore(false);
-        tick();
-        assertEquals(RobotManagerState.IDLE, robot.getState());
-        assertFalse(feeder.shooting, "releasing remains the stop");
-      }
-
-      healthy = false;
-      headingReady = false;
-      robot.holdForceShoot(true);
-      tick();
-      tick();
-      assertEquals(RobotManagerState.FORCE_SCORE, robot.getState(), "explicit held force shot remains available");
+      healthy = headingReady = false;
+      robot.holdScore(true); tick();
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertEquals("POSE LOST", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      healthy = headingReady = true; tick(); tick();
+      assertEquals(RobotManagerState.SCORE, robot.getState());
       assertTrue(feeder.shooting);
-      robot.holdForceShoot(false);
-      tick();
+      healthy = headingReady = false; tick();
+      assertEquals(RobotManagerState.PREPARE_SCORE, robot.getState());
+      assertFalse(feeder.shooting);
+      healthy = headingReady = true; tick(); tick();
+      assertEquals(RobotManagerState.SCORE, robot.getState());
+      robot.holdScore(false); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+      healthy = headingReady = false;
+      controlledHub.matchSeconds = 45; // Known inactive shift: explicit close force remains available.
+      robot.holdForceShoot(true); tick(); tick();
+      assertEquals(RobotManagerState.FORCE_SCORE, robot.getState());
+      assertTrue(feeder.shooting);
+      robot.holdForceShoot(false); tick();
       assertEquals(RobotManagerState.IDLE, robot.getState());
       assertFalse(feeder.shooting);
     } finally {
-      cancel.setBoolean(true);
-      robot.holdScore(false);
-      robot.holdShuttle(false);
-      robot.holdForceShoot(false);
+      cancel.setBoolean(true); resetHeldTest();
     }
   }
+
+  @Test
+  void heldYUsesLiveRangeThenFixedManualFallbackAndReacquiresAimBeforeFeeding() {
+    resetHeldTest();
+    manualSpeedMps = manualTurnRateRadps = 0;
+    try {
+      robot.setFeedingDistanceMeters(6.0);
+      robot.holdShuttle(true); tick(); tick();
+      assertEquals(RobotManagerState.FEED, robot.getState());
+      assertEquals(ShooterConfig.feedingRpm(6), shooter.target * 60, 1e-9);
+      assertEquals(frc.robot.hood.HoodConfig.DISTANCE_TO_FEED_DEG.get(6), hood.requestedAngle, 1e-9);
+      healthy = headingReady = false;
+      robot.setFeedingDistanceMeters(Double.NaN);
+      manualSpeedMps = .5; tick(); tick();
+      assertEquals(RobotManagerState.PREPARE_FALLBACK_FEED, robot.getState());
+      assertEquals("STOP TO SHUTTLE", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      assertEquals(ShooterConfig.feedingRpm(8.71), shooter.target * 60, 1e-9);
+      assertEquals(frc.robot.hood.HoodConfig.DISTANCE_TO_FEED_DEG.get(8.71), hood.requestedAngle, 1e-9);
+      manualSpeedMps = 0; tick(); tick();
+      assertEquals(RobotManagerState.FALLBACK_FEED, robot.getState());
+      assertTrue(feeder.shooting, "held Y permits stationary manual aim when pose/range is unavailable");
+      robot.holdManualShuttle(false); tick();
+      assertEquals(RobotManagerState.FALLBACK_FEED, robot.getState(), "the chord poll cannot cancel held Y");
+      manualTurnRateRadps = .36; tick();
+      assertEquals("STOP TO SHUTTLE", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      manualTurnRateRadps = 0; tick(); tick();
+      assertTrue(feeder.shooting);
+      healthy = true;
+      robot.setFeedingDistanceMeters(7.355); tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
+      assertFalse(feeder.shooting, "new live range and target must reacquire readiness before feed");
+      tick();
+      assertEquals("HEADING", robot.blockedBy());
+      assertFalse(feeder.shooting);
+      headingReady = true; tick(); tick();
+      assertEquals(RobotManagerState.FEED, robot.getState());
+      assertEquals(ShooterConfig.feedingRpm(7.355), shooter.target * 60, 1e-9);
+      robot.holdShuttle(false); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting);
+    } finally {
+      manualSpeedMps = manualTurnRateRadps = Double.NaN; resetHeldTest();
+    }
+  }
+
+  @Test
+  void cachedZeroMotionCannotAuthorizeYFallbackAfterItsNativeFrameExpires() {
+    resetHeldTest();
+    healthy = false;
+    robot.setFeedingDistanceMeters(Double.NaN);
+    double[] age = {0};
+    robot.setMeasuredChassisSpeedMps(() -> frc.robot.drive.ShuttleMotion.observe(true, age[0], 0, 0, 0).speedMps());
+    robot.setMeasuredChassisTurnRateRadps(() -> frc.robot.drive.ShuttleMotion.observe(true, age[0], 0, 0, 0).turnRateRadps());
+    try {
+      robot.holdShuttle(true); tick(); tick();
+      assertEquals(RobotManagerState.FALLBACK_FEED, robot.getState());
+      assertTrue(feeder.shooting);
+      age[0] = .101; tick();
+      assertEquals(RobotManagerState.PREPARE_FALLBACK_FEED, robot.getState());
+      assertEquals("DRIVE SPEED UNKNOWN", robot.blockedBy());
+      assertFalse(feeder.shooting, "cached zeros cannot keep a fallback shot running");
+      age[0] = 0; tick(); tick();
+      assertTrue(feeder.shooting, "fresh stationary motion permits the held fallback again");
+      robot.holdShuttle(false); tick();
+      assertFalse(feeder.shooting);
+    } finally {
+      robot.setMeasuredChassisSpeedMps(() -> manualSpeedMps);
+      robot.setMeasuredChassisTurnRateRadps(() -> manualTurnRateRadps);
+      resetHeldTest();
+    }
+  }
+
+  @Test
+  void ordinaryAutoFeedCannotUseBlindPresetWhenRangeIsInvalidEvenWithoutCancellation() throws Exception {
+    resetHeldTest();
+    FeatureFlags.CANCEL_IN_PROGRESS_SHOT.getAsBoolean();
+    var cancel = NetworkTableInstance.getDefault().getEntry("/FeatureFlags/CancelInProgressShot");
+    cancel.setBoolean(false);
+    try {
+      DriverStationSim.setRobotMode(RobotMode.AUTONOMOUS);
+      DriverStationSim.notifyNewData(); Thread.sleep(100);
+      inAllianceZone = false;
+      robot.setFeedingDistanceMeters(8.71);
+      robot.prepareFeedRequest(); tick(); tick();
+      assertEquals(RobotManagerState.FEED, robot.getState());
+      assertTrue(feeder.shooting);
+      for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 0, -1}) {
+        robot.setFeedingDistanceMeters(invalid); tick(); tick();
+        assertEquals(RobotManagerState.PREPARE_FEED, robot.getState());
+        assertEquals("FEED RANGE UNKNOWN", robot.blockedBy());
+        assertFalse(feeder.shooting, "auto never borrows Y's manual fallback permission");
+        robot.setFeedingDistanceMeters(8.71); tick(); tick();
+        assertEquals(RobotManagerState.FEED, robot.getState());
+      }
+    } finally {
+      robot.idleRequest(); cancel.setBoolean(true);
+      DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
+      DriverStationSim.notifyNewData(); Thread.sleep(100); resetHeldTest();
+    }
+  }
+
+  @Test
+  void unavailableRangeUsesPresetEvenWithHealthyPoseAndCannotLatchIntoAuto() throws Exception {
+    resetHeldTest();
+    manualSpeedMps = manualTurnRateRadps = 0;
+    try {
+      for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 0, -1}) {
+        robot.setFeedingDistanceMeters(invalid);
+        robot.holdShuttle(true); tick(); tick();
+        assertEquals(RobotManagerState.FALLBACK_FEED, robot.getState());
+        assertEquals(ShooterConfig.feedingRpm(8.71), shooter.target * 60, 1e-9);
+        assertTrue(Double.isFinite(hood.requestedAngle));
+        robot.holdShuttle(false); tick();
+        assertEquals(RobotManagerState.IDLE, robot.getState());
+        assertFalse(feeder.shooting);
+      }
+      robot.holdShuttle(true); tick(); tick();
+      DriverStationSim.setRobotMode(RobotMode.AUTONOMOUS);
+      DriverStationSim.notifyNewData(); Thread.sleep(100); tick();
+      assertEquals(RobotManagerState.IDLE, robot.getState());
+      assertFalse(feeder.shooting, "teleop fallback cannot carry into autonomous");
+      robot.setFeedingDistanceMeters(Double.NaN);
+      robot.prepareFeedRequest(); tick();
+      assertEquals(RobotManagerState.PREPARE_FEED, robot.getState(), "auto never chooses the blind Y fallback");
+      assertFalse(feeder.shooting);
+    } finally {
+      DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
+      DriverStationSim.notifyNewData(); Thread.sleep(100);
+      manualSpeedMps = manualTurnRateRadps = Double.NaN; resetHeldTest();
+    }
+  }
+
 }

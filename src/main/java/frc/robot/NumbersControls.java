@@ -22,8 +22,8 @@ final class NumbersControls {
     List<Control> c = new ArrayList<>();
     c.add(Control.driver("Left stick", "Drive, field-centric; circular center deadband preserves every diagonal"));
     c.add(Control.driver("Right stick", "Turn. LIGHT/FULL hold heading while driving; VETERAN starts with assists OFF. Shooting aim still turns while held"));
-    c.add(Control.driver("RT", "Hold to pre-spin immediately; scores in our zone, shuttles toward our corner elsewhere. With known FMS shifts, feeds so balls arrive at activation. Release stops"));
-    c.add(Control.driver("Y", "Shuttle toward our zone while held; never switches to hub scoring. Needs a usable pose"));
+    c.add(Control.driver("RT", "Hub scoring only while held; immediate pre-spin. Waits only for reliable FMS shifts, otherwise timing allows shooting. Release stops"));
+    c.add(Control.driver("Y", "Shuttle while held: previous targets with live distance/aim when usable; otherwise stationary driver-aimed 8.71 m preset. Release stops"));
     c.add(Control.driver("LT", "Intake while held. The intake stays out when let go"));
     c.add(new Control("LT + right-stick click", "Extra reach +0.10 inch for this deployment; release the click and keep intaking", "Driver", true));
     c.add(new Control("LT + left-stick click", "Extra reach +0.20 inch for this deployment; D-pad up/retract resets it", "Driver", true));

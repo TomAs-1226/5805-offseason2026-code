@@ -39,8 +39,8 @@ class HubActivityArrivalTest {
   @Test void unknownNonFmsPracticeDoesNotAcquireAMatchEndTimer() {
     assertTrue(HubActivity.arrivalIsActive(164, 1.2, Optional.empty()));
     assertTrue(HubActivity.arrivalIsActive(900, 1.2, Optional.empty(), false));
-    assertFalse(HubActivity.arrivalIsActive(164, 1.2, Optional.empty(), true),
-        "a valid attached FMS clock still ends a real match without a winner message");
+    assertTrue(HubActivity.arrivalIsActive(164, 1.2, Optional.empty(), true),
+        "a clock alone cannot authorize a veto without the winner");
     assertFalse(HubActivity.arrivalIsActive(164, 1.2, Optional.of(true)),
         "known simulated schedule retains its tested match-end cutoff");
   }
@@ -50,16 +50,23 @@ class HubActivityArrivalTest {
     assertTrue(HubActivity.arrivalIsActive(900, 1.2, Optional.of(false), false));
     assertFalse(HubActivity.arrivalIsActive(900, 1.2, Optional.of(true), true));
     assertFalse(HubActivity.arrivalIsActive(900, 1.2, Optional.of(false), true));
-    assertFalse(HubActivity.arrivalIsActive(40, 1.2, Optional.of(true), false),
-        "retained winner still follows its existing shift ladder before the nominal end");
+    assertTrue(HubActivity.arrivalIsActive(40, 1.2, Optional.of(true), false),
+        "retained winner without a reliable current schedule cannot veto any shot");
     assertTrue(HubActivity.arrivalIsActive(65, 1.2, Optional.of(true), false));
   }
 
-  @Test void invalidTimingCannotCreateAValidArrival() {
+  @Test void invalidTimingCannotStrandShootingBecauseTheTimingVetoFailsOpen() {
     for (double invalid : new double[] {Double.NaN, Double.POSITIVE_INFINITY, -1}) {
-      assertFalse(HubActivity.arrivalIsActive(invalid, 1.2, Optional.of(true)));
-      assertFalse(HubActivity.arrivalIsActive(40, invalid, Optional.of(true)));
+      assertTrue(HubActivity.arrivalIsActive(invalid, 1.2, Optional.of(true)));
+      assertTrue(HubActivity.arrivalIsActive(40, invalid, Optional.of(true)));
     }
-    assertFalse(HubActivity.arrivalIsActive(40, 9, Optional.of(true)));
+    assertTrue(HubActivity.arrivalIsActive(40, 9, Optional.of(true)));
+  }
+  @Test void onlyAReliableKnownScheduleCanWaitForTheShift() {
+    assertTrue(HubActivity.arrivalIsActive(40, 1.2, Optional.of(true), false));
+    assertTrue(HubActivity.arrivalIsActive(40, 1.2, Optional.empty(), true));
+    assertFalse(HubActivity.arrivalIsActive(40, 1.2, Optional.of(true), true));
+    assertTrue(HubActivity.arrivalIsActive(56.81, 1.2, Optional.of(true), true));
+    assertTrue(HubActivity.arrivalIsActive(40, Double.NaN, Optional.of(true), true));
   }
 }

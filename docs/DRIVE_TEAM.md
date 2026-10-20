@@ -15,8 +15,8 @@ notes below contain superseded mappings; use this table at the robot.
 |---|---|
 | Left stick | Field-relative translation, circular 0.02 center deadband; all profiles preserve diagonal angle |
 | Right stick | Manual rotation; overrides auto aim while held, keeps shooter spinning; fresh post-turn fix required to feed again |
-| RT held | Pre-spin immediately. Trusted home-zone pose selects hub score; neutral/opponent zone selects cornerward shuttle. Release stops feeding |
-| Y held | Dedicated tracked shuttle toward our side, even in our zone |
+| RT held | Hub scoring only; pre-spin immediately. Only a reliable FMS inactive shift may wait. Release stops; RT never switches to shuttle |
+| Y held | Shuttle only, using the previous wall-side target/backup and live distance when usable; otherwise stationary driver-aimed 8.71 m preset |
 | LT held | Normal intake; release stops rollers and leaves carriage out |
 | RB held | Boosted intake collection (+1 V, bounded to 9 V before existing 0.96 output scale). Drive/strafe/turn use 70% normal speeds; release restores normal |
 | LB held | Intake plus face travel direction; RB can boost it, including reduced turn-rate limits |
@@ -31,16 +31,27 @@ notes below contain superseded mappings; use this table at the robot.
 
 RT hub feeding uses the current score flight-time table **plus 0.15 s feeder travel**, so the
 predicted arrival falls in an active shift. The held trigger never needs a new press at activation.
-The exact shift schedule needs the FMS auto-winner message; unknown winner remains permissive
-rather than inventing a schedule. Pit/non-FMS bypasses remain. Flight times are inherited estimates;
+Only a current reliable FMS schedule can impose that wait: DS/FMS attached, explicit alliance,
+valid single-character R/B result, no contradictory winner, and fresh consistent advancing clock.
+Missing/malformed/contradictory data, stale/racing clock or invalid flight-time calculation make
+the timing gate permissive. This gate never controls robot loading, startup or enable. Pit/non-FMS
+bypasses remain. The existing D-pad-right close force shot bypasses timing as a manual fallback;
+it retains wheel and hood readiness and uses the fixed 1.42 m shot, not a live long-range solution.
+Flight times are inherited estimates;
 FMS time has approximately one-second reporting resolution, so actual arrival precision needs
 hardware measurement. Pre-spin alone never bypasses pose, heading, hood or speed readiness.
 
-Shuttle prefers the same-side cornerward target if its path is clear, otherwise the existing
-wall-side lane. Obstructed paths still wait. A 0.25 m center-line hysteresis prevents alternating
-corner selection from small pose changes. Only installed, configured cameras are used; future
-cameras are not automatically enabled. Existing bounded odometry carry survives brief tag loss;
-this change does not turn stale/untrusted localization into shooting permission.
+Shuttle restores the previous wall-side primary destination, using its same-side backup when
+the primary is obstructed. The existing 0.25 m side hysteresis and path check remain. With usable
+pose/range, Y uses the unchanged shuttle RPM/hood tables at live distance, including existing
+bounded odometry carry. When pose or range is unavailable, explicitly held teleop Y uses the
+existing **8.71 m (28.6 ft)** preset: base 2300 RPM/40 degrees, with saved feed trims still applied.
+The driver aims it; auto aim stops in that fallback. Feeding requires freshly measured speed
+at most 0.2 m/s, turn rate at most 0.35 rad/s, level chassis and ready wheel/hood. A cached zero-speed
+frame is unknown motion, not proof the robot stopped. Restored live data returns through tracked
+PREPARE and must reacquire heading/speed/hood before feeding. Release always stops. Neither RT
+nor autonomous silently selects this preset. Y wins while held alongside RT; releasing Y can
+restore a still-held hub-only RT. Only installed cameras are used; future cameras stay unconfigured.
 
 The new additive `/Catalyst/Numbers/Shooter/ScoreRpmOffset` defaults to **-5 RPM** after all saved
 score trims. It affects normal hub score, SOTF, auto hub shots and the close force shot, with no

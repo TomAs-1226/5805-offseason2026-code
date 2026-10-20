@@ -30,6 +30,10 @@ public class HubActivity {
   private final Timer teleopTimer = new Timer();
   private final Timer autoTimer = new Timer();
   private final HubMatchClock matchClock = new HubMatchClock();
+  private final WinnerConsistency winnerConsistency = new WinnerConsistency();
+  private boolean scheduleReliable;
+  private boolean observedFmsThisMatch;
+  private String scheduleReason = "NO VERIFIED SCHEDULE";
 
   private double timeSinceMatchStart = 0.0;
   private double timeUntilNextShift = 0.0;
@@ -72,6 +76,8 @@ public class HubActivity {
   public void autonomousInit() {
     autoTimer.restart();
     matchClock.reset();
+    winnerConsistency.reset();
+    observedFmsThisMatch = false;
     hasStartedMatch = true;
     timeSinceMatchStart = FmsUtil.MATCH_TIME_AT_AUTO_START;
   }
@@ -101,15 +107,35 @@ public class HubActivity {
       timeSinceMatchStart = teleopTimer.get() + FmsUtil.MATCH_TIME_AT_TELEOP_START;
     }
 
-    timeSinceMatchStart = matchClock.update(timeSinceMatchStart, RobotState.isFMSAttached(),
+    boolean fmsAttached = RobotState.isFMSAttached();
+    boolean dsAttached = RobotState.isDSAttached();
+    boolean simulation = RobotBase.isSimulation();
+    if (fmsAttached) observedFmsThisMatch = true;
+    Optional<Alliance> alliance = MatchState.getAlliance();
+    timeSinceMatchStart = matchClock.update(timeSinceMatchStart, fmsAttached && dsAttached,
         RobotState.isEnabled(), RobotState.isAutonomous(), RobotState.isTeleop(), MatchState.getMatchTime());
 
-    winner = resolveWinner(
-        gameData(), isRedAlliance(), RobotBase.isSimulation(),
+    // A simulated FMS disconnect must fail open, not invent a replacement SIM_DEFAULT winner.
+    boolean defaultSimulation = simulation && !observedFmsThisMatch;
+    Winner candidate = resolveWinner(gameData(), alliance, fmsAttached, defaultSimulation,
         DSOptions.DEFAULT_WON_AUTO.getAsBoolean());
-    // The next shift BOUNDARY is the same whoever won, so an unknown winner still counts down right.
+    // FMS defines game data as empty until AUTO assessment finishes; never latch an old result
+    // carried through a new autonomous period as this match's winner.
+    candidate = winnerForCurrentPeriod(candidate, dsAttached, RobotState.isTeleopEnabled(), timeSinceMatchStart);
+    winner = winnerConsistency.accept(candidate, alliance);
+    boolean simulatedSchedule = defaultSimulation && !fmsAttached
+        && winner.source() == WinnerSource.SIM_DEFAULT && winner.wonAuto().isPresent();
+    scheduleReliable = reliableSchedule(dsAttached, RobotState.isTeleopEnabled(), fmsAttached,
+        defaultSimulation, alliance, winner, matchClock.synchronizedToFms(), winnerConsistency.contradicted());
+    scheduleReason = scheduleReliable ? simulatedSchedule ? "SIMULATED SCHEDULE" : "VERIFIED FMS SCHEDULE"
+        : !dsAttached ? "DS DISCONNECTED" : winnerConsistency.contradicted() ? "WINNER CONTRADICTION"
+        : !fmsAttached && !defaultSimulation ? "NO FMS" : alliance.isEmpty() && !simulatedSchedule ? "ALLIANCE UNKNOWN"
+        : winner.wonAuto().isEmpty() ? "WINNER UNKNOWN" : matchClock.reason();
+    // A guessed schedule must not masquerade as a known driver countdown.
     timeUntilNextShift =
-        FmsUtil.timeUntilNextShiftChange(timeSinceMatchStart, winner.wonAuto().orElse(true));
+        scheduleReliable
+            ? FmsUtil.timeUntilNextShiftChange(timeSinceMatchStart, winner.wonAuto().orElseThrow())
+            : Double.NaN;
     actualHubActive = calculateActualHubActive();
     currentShift = calculateCurrentShift();
     shouldBeastMode =
@@ -128,6 +154,9 @@ public class HubActivity {
     // Driver-facing telemetry. 581 used DogLog.forceNt (push to NT even with logging off); Catalyst's
     // default sink is NetworkTables, so plain CatalystLog.log lands in the same place.
     CatalystLog.log("HubActivity/ClockSource", matchClock.synchronizedToFms() ? "FMS_SYNCED_LOCAL" : "LOCAL");
+    CatalystLog.log("HubActivity/ScheduleReliable", scheduleReliable);
+    CatalystLog.log("HubActivity/ScheduleReason", scheduleReason);
+    CatalystLog.log("HubActivity/ClockReason", matchClock.reason());
     CatalystLog.log("HubActivity/CurrentShift", currentShift);
     CatalystLog.log("HubActivity/TimeUntilNextShift", timeUntilNextShift);
     CatalystLog.log("HubActivity/TimeSinceMatchStart", timeSinceMatchStart);
@@ -160,11 +189,11 @@ public class HubActivity {
   }
 
   /**
-   * Ground-truth hub state right now, for driver feedback (LED colour) and logging.
+   * Best-known hub state for driver feedback; unknown schedule is permissive and logged explicitly.
    *
    * <p>Unlike {@link #willBeActiveIn(double)} this has NO pit override — the LED must show the real
-   * field state even on the bench. That asymmetry is 581's: pit mode forces the shot GATE open
-   * without lying about the actual hub.
+   * field estimate when known. ScheduleReliable distinguishes an unknown permissive state from a
+   * verified field result; pit mode forces the shot GATE open separately.
    *
    * @return true if the hub accepts scoring at this instant
    */
@@ -179,7 +208,8 @@ public class HubActivity {
    *
    * <p>Mirrors 581 {@code getTOFBasedHubActive}: {@code PIT_FUNCTIONALITY} forces true (bench-test
    * bypass — must never be left on-field), and hub logic disabled or autonomous also forces true.
-   * Otherwise the predicted arrival must land in an active shift. The inherited ±2 s OR
+   * Otherwise a reliable known schedule may wait for an active predicted arrival; missing or bad
+   * timing inputs leave this veto open. The inherited ±2 s OR
    * window permitted feeding several seconds before activation and after the shift ended.
    *
    * @param tofSeconds total predicted arrival delay (feeder travel plus distance-dependent flight)
@@ -192,29 +222,25 @@ public class HubActivity {
     if (!DSOptions.USE_HUB_STATE.getAsBoolean() || RobotState.isAutonomous()) {
       return true;
     }
-    Optional<Boolean> won = winner.wonAuto();
-    boolean knownMatchClock = RobotState.isFMSAttached() && matchClock.synchronizedToFms()
-        || RobotBase.isSimulation() && won.isPresent();
-    return arrivalIsActive(timeSinceMatchStart, tofSeconds, won, knownMatchClock);
+    return arrivalIsActive(timeSinceMatchStart, tofSeconds, winner.wonAuto(), scheduleReliable);
   }
 
-  /** Pure arrival policy, also used by the manager's held-shot regression tests. */
+  /** Explicit scheduled-policy seam for arithmetic/manager tests. Production supplies trust separately. */
   public static boolean arrivalIsActive(
       double matchSeconds, double arrivalDelaySeconds, Optional<Boolean> wonAuto) {
-    return arrivalIsActive(matchSeconds, arrivalDelaySeconds, wonAuto, wonAuto.isPresent());
+    return arrivalIsActive(matchSeconds, arrivalDelaySeconds, wonAuto, true);
   }
 
-  /** Only a known live/simulated match clock imposes a match-end cutoff, not retained game data. */
+  /** Timing is a veto only for a reliable known schedule; unavailable inputs never strand a shot. */
   public static boolean arrivalIsActive(double matchSeconds, double arrivalDelaySeconds,
-      Optional<Boolean> wonAuto, boolean knownMatchClock) {
+      Optional<Boolean> wonAuto, boolean reliableSchedule) {
+    if (!reliableSchedule || wonAuto.isEmpty()) return true;
     if (!Double.isFinite(matchSeconds) || matchSeconds < 0.0
         || !Double.isFinite(arrivalDelaySeconds) || arrivalDelaySeconds < 0.0
-        || arrivalDelaySeconds > 5.0) return false;
+        || arrivalDelaySeconds > 5.0) return true;
     double arrival = matchSeconds + arrivalDelaySeconds;
-    // Teleop-only practice can outlast a match, even with retained FMS game data. Only an actual
-    // synchronized FMS match (or explicitly scheduled simulation) can impose the end cutoff.
-    if (arrival >= FmsUtil.ENDGAME_DURATION && knownMatchClock) return false;
-    return wonAuto.isEmpty() || FmsUtil.isHubActive(arrival, wonAuto.get());
+    if (arrival >= FmsUtil.ENDGAME_DURATION) return false;
+    return FmsUtil.isHubActive(arrival, wonAuto.orElseThrow());
   }
 
   /**
@@ -241,8 +267,7 @@ public class HubActivity {
     if (!DSOptions.USE_HUB_STATE.getAsBoolean() || RobotState.isAutonomous()) {
       return true;
     }
-    Optional<Boolean> won = winner.wonAuto();
-    return won.isEmpty() || FmsUtil.isHubActive(timeSinceMatchStart, won.get());
+    return !scheduleReliable || FmsUtil.isHubActive(timeSinceMatchStart, winner.wonAuto().orElseThrow());
   }
 
   // The DS-state guard 581 kept at the top of FmsUtil.currentShift, applied here so FmsUtil stays
@@ -251,7 +276,7 @@ public class HubActivity {
     if (RobotState.isDisabled() || !RobotState.isTeleop()) {
       return "";
     }
-    return FmsUtil.currentShift(timeSinceMatchStart, winner.wonAuto());
+    return scheduleReliable ? FmsUtil.currentShift(timeSinceMatchStart, winner.wonAuto()) : "UNKNOWN";
   }
 
   /**
@@ -266,27 +291,60 @@ public class HubActivity {
    * unknown the hub gate stays open: a wasted ball in an inactive shift costs less than a full
    * hopper held through an active one.
    */
-  static Winner resolveWinner(
-      Optional<String> gameData,
-      boolean red,
-      boolean simulation,
-      boolean simDefaultWonAuto) {
-    String data = gameData.orElse("").trim();
-    if (!data.isEmpty()) {
-      switch (Character.toUpperCase(data.charAt(0))) {
-        case 'R' -> {
-          return new Winner(Optional.of(red), WinnerSource.FMS);
-        }
-        case 'B' -> {
-          return new Winner(Optional.of(!red), WinnerSource.FMS);
-        }
-        default -> {}
-      }
-    }
-    if (simulation) {
+  static Winner resolveWinner(Optional<String> gameData, boolean red,
+      boolean simulation, boolean simDefaultWonAuto) {
+    return resolveWinner(gameData, Optional.of(red ? Alliance.RED : Alliance.BLUE),
+        !simulation, simulation, simDefaultWonAuto);
+  }
+
+  static Winner resolveWinner(Optional<String> gameData, Optional<Alliance> alliance,
+      boolean fmsAttached, boolean simulation, boolean simDefaultWonAuto) {
+    if (simulation && !fmsAttached) {
       return new Winner(Optional.of(simDefaultWonAuto), WinnerSource.SIM_DEFAULT);
     }
-    return new Winner(Optional.empty(), WinnerSource.UNKNOWN);
+    if (!fmsAttached || alliance.isEmpty()) return unknownWinner();
+    String data = gameData.orElse("").trim();
+    if (!(data.equalsIgnoreCase("R") || data.equalsIgnoreCase("B"))) return unknownWinner();
+    boolean redWon = data.equalsIgnoreCase("R");
+    return new Winner(Optional.of(redWon == (alliance.orElseThrow() == Alliance.RED)), WinnerSource.FMS);
+  }
+
+  static Winner winnerForCurrentPeriod(Winner candidate, boolean dsAttached,
+      boolean teleopEnabled, double matchSeconds) {
+    if (candidate.source() == WinnerSource.FMS && (!dsAttached || !teleopEnabled
+        || !Double.isFinite(matchSeconds) || matchSeconds < FmsUtil.MATCH_TIME_AT_TELEOP_START))
+      return unknownWinner();
+    return candidate;
+  }
+
+  static boolean reliableSchedule(boolean dsAttached, boolean teleopEnabled, boolean fmsAttached,
+      boolean simulation, Optional<Alliance> alliance, Winner winner, boolean freshClock,
+      boolean winnerContradicted) {
+    if (!dsAttached || !teleopEnabled || winnerContradicted || winner.wonAuto().isEmpty()) return false;
+    if (simulation && !fmsAttached && winner.source() == WinnerSource.SIM_DEFAULT) return true;
+    return fmsAttached && alliance.isPresent() && winner.source() == WinnerSource.FMS && freshClock;
+  }
+
+  private static Winner unknownWinner() { return new Winner(Optional.empty(), WinnerSource.UNKNOWN); }
+
+  /** A contradictory winner/alliance cannot become a new authoritative schedule within one match. */
+  static final class WinnerConsistency {
+    private Optional<Boolean> firstWinner = Optional.empty();
+    private Optional<Alliance> firstAlliance = Optional.empty();
+    private boolean contradicted;
+    void reset() { firstWinner = Optional.empty(); firstAlliance = Optional.empty(); contradicted = false; }
+    boolean contradicted() { return contradicted; }
+    Winner accept(Winner candidate, Optional<Alliance> alliance) {
+      if (contradicted) return unknownWinner();
+      if (candidate.source() != WinnerSource.FMS || candidate.wonAuto().isEmpty()) return candidate;
+      if (firstWinner.isPresent() && (!firstWinner.equals(candidate.wonAuto()) || !firstAlliance.equals(alliance))) {
+        contradicted = true;
+        return unknownWinner();
+      }
+      firstWinner = candidate.wonAuto();
+      firstAlliance = alliance;
+      return candidate;
+    }
   }
 
   /**
@@ -302,8 +360,4 @@ public class HubActivity {
     }
   }
 
-  // Port of 581 FmsUtil.isRedAlliance: defaults to RED when the alliance is unknown.
-  private boolean isRedAlliance() {
-    return MatchState.getAlliance().orElse(Alliance.RED) == Alliance.RED;
-  }
 }

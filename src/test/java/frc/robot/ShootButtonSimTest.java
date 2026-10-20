@@ -21,7 +21,7 @@ import org.wpilib.simulation.GamepadSim;
 /**
  * The driver's own map (2026-10-04), through the buttons themselves: the whole robot in simulation,
  * the Drive mode's bindings, and one simulated pad - there is no operator. The robot shoots only
- * while RT is down (one press must not leave it shooting), feeds from outside our zone on the same trigger, and the
+ * while RT is down (one press must not leave it shooting), targets only our hub, and the
  * force shot (D-pad right) and the unjam (B) last as long as their buttons too. Shoot never turns
  * into a shuttle by itself, nor a shuttle into a shot: the driver chose the two buttons.
  *
@@ -168,13 +168,13 @@ class ShootButtonSimTest {
     pull(driver, true, 0.0);
     settle(robot);
 
-    // ---- Outside our zone the same trigger feeds toward our zone (the driver's sheet, 2026-10-07:
-    // "scores in our zone; feeds anywhere else"), and only while it is down.
+    // ---- RT never becomes shuttle outside our zone; it keeps a hub prespin and waits to return.
     robot.drive.resetPose(outOfZone);
     settle(robot);
     pull(driver, true, 1.0);
     settle(robot);
-    runIn(robot, SHUTTLING, 40, "RT held outside our zone");
+    runIn(robot, EnumSet.of(RobotManagerState.PREPARE_SCORE), 40, "RT outside our zone stays hub-only");
+    assertEquals("OUT OF ZONE", robot.robotManager.blockedBy());
     pull(driver, true, 0.0);
     settle(robot);
     runIn(robot, IDLE, 20, "RT let go outside our zone");
@@ -186,10 +186,16 @@ class ShootButtonSimTest {
     driver.notifyNewData();
     settle(robot);
     runIn(robot, SHUTTLING, 10, "Y held inside our zone");
+    pull(driver, true, 1.0);
+    settle(robot);
+    runIn(robot, SHUTTLING, 5, "Y keeps shuttle ownership with RT held too");
     driver.setFaceUpButton(false);
     driver.notifyNewData();
     settle(robot);
-    runIn(robot, IDLE, 10, "Y released inside our zone");
+    runIn(robot, SCORING, 5, "Y release restores the still-held hub-only RT");
+    pull(driver, true, 0.0);
+    settle(robot);
+    runIn(robot, IDLE, 10, "both released inside our zone");
 
     // ---- The force shot, D-pad right (the pad's small right bumper).
     driver.setDpadRightButton(true);

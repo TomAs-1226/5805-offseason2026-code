@@ -473,11 +473,8 @@ public final class Numbers {
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
     hopperManager.setCollectionPrespin(() -> robotManager.getState() == RobotManagerState.WARMUP_SCORE);
     robotManager.setChassisInclination(() -> freshChassisAngle(true), () -> freshChassisAngle(false));
-    robotManager.setMeasuredChassisSpeedMps(() -> {
-      var speeds = drive.getChassisSpeeds();
-      return Math.hypot(speeds.vx, speeds.vy);
-    });
-    robotManager.setMeasuredChassisTurnRateRadps(() -> drive.getChassisSpeeds().omega);
+    robotManager.setMeasuredChassisSpeedMps(() -> freshShuttleMotion().speedMps());
+    robotManager.setMeasuredChassisTurnRateRadps(() -> freshShuttleMotion().turnRateRadps());
 
     // The battery and the shot, as 581 has them for this robot (frc.robot.power, frc.robot.aiming):
     // RobotManager asks the power manager for a state on each transition, and asks the aim its
@@ -1218,6 +1215,14 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/PivotForwardM", pivot);
   }
 
+  /** A retained zero-speed frame must never authorize the driver-aimed shuttle fallback. */
+  private frc.robot.drive.ShuttleMotion freshShuttleMotion() {
+    var measured = drivetrain.getStateCopy();
+    return frc.robot.drive.ShuttleMotion.observe(drivetrain.isOdometryValid(),
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - measured.Timestamp,
+        measured.Velocity.vx, measured.Velocity.vy, freshFaceYawRate());
+  }
+
   /** No blocking CAN read: damping uses fresh cached gyro rate, or native simulated motion. */
   private double freshFaceYawRate() {
     if (RobotBase.isSimulation()) {
@@ -1572,10 +1577,14 @@ public final class Numbers {
       robotManager.setScoringDistanceMeters(scoring);
     }
     double feeding = aiming.feedingDistanceM();
-    // Keep the last usable shuttle prespin range through lost/unhealthy pose. HEALTHY includes
-    // independently checked, bounded odometry carry; no camera heartbeat is required here.
-    if (posePlaced && (motionUsable() || freshNative) && shootingPoseHealthy() && Double.isFinite(feeding)) {
+    // A fresh trusted distance includes bounded odometry carry; a camera heartbeat is not needed.
+    // Explicitly invalidate it when unavailable so Y uses its documented fixed-distance fallback,
+    // rather than silently reusing a stale range from a different part of the field.
+    if (posePlaced && (motionUsable() || freshNative) && shootingPoseHealthy()
+        && sample.valid() && Double.isFinite(feeding) && feeding > 0) {
       robotManager.setFeedingDistanceMeters(feeding);
+    } else {
+      robotManager.setFeedingDistanceMeters(Double.NaN);
     }
   }
 
@@ -1939,7 +1948,10 @@ public final class Numbers {
     if (!manualShuttle) {
       robotManager.holdManualShuttle(false);
     }
-    robotManager.holdShoot(shoot && !manualShuttle && !defend);
+    // RT is hub-only. Dedicated Y/force requests own the shot while held; releasing one may
+    // restore a still-held RT as a fresh normal-score request, never a silent zone-based shuttle.
+    robotManager.holdShoot(false);
+    robotManager.holdScore(shoot && !shuttle && !force && !defend);
     robotManager.holdShuttle(shuttle && !manualShuttle && !defend);
     // Releasing Y after a shuttle must stop, rather than turn the remaining D-pad press into a
     // close hub shot. The driver must release and press D-pad right again to request that shot.

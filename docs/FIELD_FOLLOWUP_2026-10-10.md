@@ -530,3 +530,39 @@ the deployment distribution. Independent reviews covered both implementation are
 integration. A final controls-manifest check and saved-commit rebuild follow the source validation.
 Deployment has not been attempted because the robot is unavailable. Physical shot/jitter, active
 shift arrival accuracy and boosted-intake behavior remain shop checks, not simulation claims.
+
+
+## 2026-10-19 RT/Y rollback and fail-open shift authority
+
+Thomas confirmed RT hub-only and Y shuttle-only, while keeping calculated shift waits only when
+FMS data is reliable. Previous wall-side primary/obstruction-backup shuttle targets are restored;
+the added corner-first preference is removed. Existing side hysteresis and tables remain.
+
+Held Y uses live range/aim when available, then the existing 8.71 m stationary manual preset when
+pose/range is unavailable; it returns through tracked PREPARE on recovery. Only explicit enabled
+teleop Y or the original manual chord can authorize preset transport. RT and autonomous never
+select it. Normal feed now requires a valid live range even when optional cancellation is off.
+Fresh native translation and fresh gyro rate are mandatory for fallback stationarity; stale zero
+frames cannot authorize feeding. Wheel, hood, chassis and release guards remain.
+
+HubActivity reads MatchState.getGameData(), the official single-character R/B alliance whose hub
+is inactive first, normally supplied about 3 seconds after AUTO. Authority requires explicit
+alliance plus DS/FMS, a current noncontradictory result, and fresh advancing FMS countdown whose
+per-step AND cumulative progression matches local elapsed time within integer-clock uncertainty.
+Missing/invalid/stale/racing/conflicting data fail open. Recovery qualifies a good clock sequence;
+no timing uncertainty can become a permanent shot lockout. The known inactive shift still waits,
+as requested. The existing close force shot bypasses hub timing; preflight/enable are unaffected.
+
+Primary reference: https://docs.wpilib.org/en/latest/docs/yearly-overview/2026-game-data.html .
+A valid-looking retained R/B identical to a new result cannot be distinguished by the one-character
+protocol alone; current-period and live clock checks reduce that risk without claiming impossible
+certainty. Physical accuracy and match outcome still require the robot; these are software contracts.
+
+Validation for this follow-up: 96 targeted robot regressions across 15 classes passed with
+zero failures, errors or skipped tests. Coverage includes the actual alpha7 HAL/DriverStationSim
+game-data path on both alliances, scheduled arrival, FMS disconnect/recovery, contradictory and
+malformed data, sustained raced clocks, live-to-preset shuttle recovery, stale-zero motion rejection,
+invalid autonomous feed range, real-pad RT/Y priority, held-only shooting and the whole-robot
+shooting simulation. Offline assemble and the devtools version check passed. Independent review
+confirmed the final clock recovery and guarded shuttle behavior. A deployment artifact must also
+identify the saved commit before loading; no physical deployment was attempted in this follow-up.

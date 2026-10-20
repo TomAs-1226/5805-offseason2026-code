@@ -278,11 +278,15 @@ public class RobotManager {
             : RobotManagerState.PREPARE_FALLBACK_SCORE;
       }
 
-      case PREPARE_FALLBACK_FEED, FALLBACK_FEED ->
-          // Explicit manual aim only: never turn from an unknown pose or inherit a moving shot.
-          (manualFeedBlocker() == null)
-              ? RobotManagerState.FALLBACK_FEED
-              : RobotManagerState.PREPARE_FALLBACK_FEED;
+      case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> {
+        // Y recovers live distance/aim without a re-press. The explicit manual chord stays manual.
+        if (shuttleHeld && !manualShuttleHeld && shuttleTrackingUsable()) {
+          yield RobotManagerState.PREPARE_FEED;
+        }
+        // A blind fallback is driver-aimed and stationary, with normal wheel/hood readiness.
+        yield manualFeedBlocker() == null ? RobotManagerState.FALLBACK_FEED
+            : RobotManagerState.PREPARE_FALLBACK_FEED;
+      }
 
       case PREPARE_SCORE -> {
         logScoringTransition();
@@ -328,6 +332,9 @@ public class RobotManager {
       }
 
       case PREPARE_FEED -> {
+        if (shuttleHeld && manualFeedHeld() && !manualShuttleHeld && !shuttleTrackingUsable()) {
+          yield RobotManagerState.PREPARE_FALLBACK_FEED;
+        }
         logFeedTransition();
         if (!localizationHealthy() || (shootHeld && !localizationTrustworthy())) yield currentState;
         // Inverse zone guard: entering the alliance zone flips feeding back to scoring, unconditional
@@ -339,7 +346,10 @@ public class RobotManager {
       }
 
       case FEED -> {
-        if (!localizationHealthy() || !chassisLevelForShot()
+        if (shuttleHeld && manualFeedHeld() && !manualShuttleHeld && !shuttleTrackingUsable()) {
+          yield RobotManagerState.PREPARE_FALLBACK_FEED;
+        }
+        if (!localizationHealthy() || !validFeedingDistance() || !chassisLevelForShot()
             || (shootHeld && !localizationTrustworthy())) yield RobotManagerState.PREPARE_FEED;
         // 581 defect, kept deliberately: the zone guard runs BEFORE logFeedTransition() here (the
         // reverse of PREPARE_FEED), so the log is skipped on the frame it flips to scoring.
@@ -567,6 +577,7 @@ public class RobotManager {
   /** The first of the feed gate's terms that fails, or null when it is open. */
   private String feedBlocker() {
     if (!localizationHealthy()) return "POSE LOST";
+    if (!validFeedingDistance()) return "FEED RANGE UNKNOWN";
     if (shootHeld && !localizationTrustworthy()) return "POSE NOT TRUSTED";
     if (!Double.isFinite(chassisInclinationDeg)) return "IMU NOT READY";
     if (!chassisLevelForShot()) return "ROBOT TILTED";
@@ -580,7 +591,7 @@ public class RobotManager {
   }
 
   private String manualFeedBlocker() {
-    if (!manualShuttleHeld || !RobotState.isTeleop() || !RobotState.isEnabled()) return "HOLD MANUAL SHUTTLE";
+    if (!manualFeedHeld()) return "HOLD MANUAL SHUTTLE";
     if (!Double.isFinite(observedChassisSpeedMps) || observedChassisSpeedMps < 0.0) return "DRIVE SPEED UNKNOWN";
     if (!Double.isFinite(observedChassisTurnRateRadps)) return "DRIVE SPEED UNKNOWN";
     if (observedChassisSpeedMps > MAX_MANUAL_FEED_SPEED_MPS
@@ -791,8 +802,25 @@ public class RobotManager {
         RobotState.isAutonomous());
   }
 
+  private boolean validFeedingDistance() {
+    return Double.isFinite(feedingDistanceMeters) && feedingDistanceMeters > 0;
+  }
+
+  private boolean shuttleTrackingUsable() {
+    return localizationHealthy() && validFeedingDistance();
+  }
+
+  private boolean manualFeedHeld() {
+    return (manualShuttleHeld || shuttleHeld) && RobotState.isTeleop() && RobotState.isEnabled();
+  }
+
+  private double effectiveFeedingDistanceMeters() {
+    return Double.isFinite(feedingDistanceMeters) && feedingDistanceMeters > 0
+        ? feedingDistanceMeters : PRESET_FEED_DISTANCE;
+  }
+
   private double feedRpm() {
-    return feedRpm(feedingDistanceMeters);
+    return feedRpm(effectiveFeedingDistanceMeters());
   }
 
   private double feedRpm(double distanceMeters) {
@@ -1106,13 +1134,15 @@ public class RobotManager {
   /**
    * The driver's shuttle button, as a level: feeding toward our zone, and only that. As {@link
    * #holdShoot}, for {@link #prepareFeedRequest()}; held inside the alliance zone it does not flip
-   * to scoring.
+   * to scoring. Lost pose/range selects the existing stationary driver-aimed preset until live
+   * tracking becomes available again.
    */
   public void holdShuttle(boolean held) {
     boolean pressed = held && !shuttleHeld;
     shuttleHeld = held;
     if (pressed) {
-      prepareFeedRequest();
+      if (!shuttleTrackingUsable() && manualFeedHeld()) prepareManualFeedRequest();
+      else prepareFeedRequest();
     }
     endUnheldRequest();
   }
@@ -1155,7 +1185,7 @@ public class RobotManager {
    */
   private void endUnheldRequest() {
     boolean manualFeedUnheld = (state == RobotManagerState.PREPARE_FALLBACK_FEED
-        || state == RobotManagerState.FALLBACK_FEED) && (!manualShuttleHeld || !RobotState.isTeleop());
+        || state == RobotManagerState.FALLBACK_FEED) && !manualFeedHeld();
     if (manualFeedUnheld || (!RobotState.isAutonomous() && !heldFor(state))) {
       idleRequest();
     }
@@ -1180,7 +1210,7 @@ public class RobotManager {
       // The score-or-feed button holds either pipeline; the split buttons hold their own only.
       case PREPARE_SCORE, SCORE, PREPARE_FALLBACK_SCORE, FALLBACK_SCORE -> shootHeld || scoreHeld;
       case PREPARE_FEED, FEED -> shootHeld || shuttleHeld;
-      case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> manualShuttleHeld && RobotState.isTeleop();
+      case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> manualFeedHeld();
       // In bring-up the driver's button is a force shot too (prepareScoreOrFeedRequest, holdScore).
       case PREPARE_FORCE_SCORE, FORCE_SCORE ->
           forceShootHeld || ((shootHeld || scoreHeld) && FeatureFlags.BRING_UP.getAsBoolean());
@@ -1211,7 +1241,7 @@ public class RobotManager {
     }
   }
 
-  /** Begins normal feeding; lost pose waits in PREPARE and never chooses the preset blind lob. */
+  /** Begins normal feeding. Only explicit teleop Y may select the guarded manual preset fallback. */
   public void prepareFeedRequest() {
     if (state != RobotManagerState.FALLBACK_FEED && state != RobotManagerState.FEED) {
       setStateFromRequest(RobotManagerState.PREPARE_FEED);
@@ -1223,14 +1253,14 @@ public class RobotManager {
     boolean pressed = held && !manualShuttleHeld;
     manualShuttleHeld = held && RobotState.isTeleop() && RobotState.isEnabled();
     if (pressed && manualShuttleHeld) prepareManualFeedRequest();
-    if (!manualShuttleHeld && (state == RobotManagerState.PREPARE_FALLBACK_FEED
+    if (!manualShuttleHeld && !shuttleHeld && (state == RobotManagerState.PREPARE_FALLBACK_FEED
         || state == RobotManagerState.FALLBACK_FEED)) idleRequest();
     endUnheldRequest();
   }
 
-  /** Only the explicit held teleop manual-shuttle control can enter the preset pipeline. */
+  /** Explicit held Y (when range is unavailable), or Y+force, owns the preset pipeline. */
   public void prepareManualFeedRequest() {
-    if (!manualShuttleHeld || !RobotState.isTeleop() || !RobotState.isEnabled()) return;
+    if (!manualFeedHeld()) return;
     if (state != RobotManagerState.FALLBACK_FEED) {
       setStateFromRequest(RobotManagerState.PREPARE_FALLBACK_FEED);
     }
@@ -1383,7 +1413,7 @@ public class RobotManager {
     // Hood.setAngleDeg still applies the existing measured travel/stall clamp.
     if (state.isFeeding() || state == RobotManagerState.WARMUP_FEED) {
       double distance = state == RobotManagerState.PREPARE_FALLBACK_FEED
-          || state == RobotManagerState.FALLBACK_FEED ? PRESET_FEED_DISTANCE : feedingDistanceMeters;
+          || state == RobotManagerState.FALLBACK_FEED ? PRESET_FEED_DISTANCE : effectiveFeedingDistanceMeters();
       return HoodConfig.DISTANCE_TO_FEED_DEG.get(distance);
     }
     double tableAngle = switch (state) {
@@ -1462,6 +1492,13 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ShootHeld", shootHeld || scoreHeld);
     CatalystLog.log("RobotManager/ShuttleHeld", shuttleHeld);
     CatalystLog.log("RobotManager/ManualShuttleHeld", manualShuttleHeld);
+    boolean presetFeed = state == RobotManagerState.PREPARE_FALLBACK_FEED
+        || state == RobotManagerState.FALLBACK_FEED;
+    CatalystLog.log("RobotManager/ShuttleManualAim", presetFeed);
+    CatalystLog.log("RobotManager/ShuttleDistanceSource", presetFeed ? "FIXED_8.71M"
+        : shuttleTrackingUsable() ? "LIVE_POSE" : "UNAVAILABLE");
+    CatalystLog.log("RobotManager/ShuttleTargetDistanceMeters",
+        presetFeed ? PRESET_FEED_DISTANCE : effectiveFeedingDistanceMeters());
     CatalystLog.log("RobotManager/ManualShuttleSpeedMps", observedChassisSpeedMps);
     CatalystLog.log("RobotManager/ManualShuttleTurnRateRadps", observedChassisTurnRateRadps);
     CatalystLog.log("RobotManager/ShotFeedforwardRequestedAmps", requestedShotFeedforwardAmps);
