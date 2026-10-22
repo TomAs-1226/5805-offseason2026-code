@@ -8,6 +8,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 class HubTagModeAndSteadinessTest {
+  @Test void heldScoreHubPolicyKeepsSideGlobalTagsEligible() throws Exception {
+    assertTrue(org.wpilib.hardware.hal.HAL.initialize());
+    org.wpilib.simulation.SimHooks.resumeTiming();
+    var nt=org.wpilib.networktables.NetworkTableInstance.getDefault();
+    var names=java.util.List.of("limelight-test-rear-global","limelight-test-left-global","limelight-test-right-global");
+    var mode=new HubTagMode(names,java.util.Set.of(names.get(0)));
+    for(int i=0;i<2;i++) {
+      nt.getTable(names.get(0)).getEntry("rawfiducials").setDoubleArray(new double[]{20,i*.01,0,1,3,3,0});
+      nt.getTable(names.get(1)).getEntry("rawfiducials").setDoubleArray(new double[]{14,i*.01,0,1,3,3,0});
+      nt.flush();Thread.sleep(5);
+      mode.update(true,true,false); // Same held-SCORE/prepare trigger used by Numbers.
+      if(i==0) Thread.sleep(120);
+    }
+    assertEquals(HubTagMode.Mode.HUB_TAGS,mode.mode());
+    assertArrayEquals(HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS),
+        nt.getTable(names.get(0)).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+    for(String side:names.subList(1,3))
+      assertArrayEquals(HubTagMode.ALL_TAGS,
+          nt.getTable(side).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]),
+          "a side camera retains tag14 and every other global field tag while scoring");
+    mode.update(false,true,false);
+    assertArrayEquals(HubTagMode.ALL_TAGS,
+        nt.getTable(names.get(0)).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+  }
 
   @Test
   void frameFreshnessUsesNanosecondsAndRejectsMissingFutureAndOldRecords() {

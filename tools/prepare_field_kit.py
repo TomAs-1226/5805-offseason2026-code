@@ -43,6 +43,7 @@ def main():
     shutil.copy2(ROOT/'docs/GAMEDAY_2026-10-10.md', dest/'Game Day Checks.txt')
     shutil.copy2(ROOT/'docs/SHOT_INVESTIGATION_2026-10-10.md', dest/'Shot Investigation.txt')
     shutil.copy2(ROOT/'docs/FIVE_MINUTE_SHOT_TUNING.md', dest/'Five Minute Shots.txt')
+    shutil.copy2(ROOT/'docs/THREE_CAMERA_SHOP_2026-10-22.md', dest/'Three Camera Shop.txt')
     shutil.copy2(ROOT/'tools/field-assets/FRC2026_WELDED.fmap', dest/'FRC2026_WELDED.fmap')
     launcher = ('@echo off\nsetlocal\n'
                 'set "PYTHONPATH=%~dp0runtime"\n'
@@ -70,7 +71,8 @@ def main():
         'This is not a portable installer for a different computer.\n\n'
         'Local network: Systemcore 10.58.5.2; Limelight 10.58.5.13:5801.\n'
         'If unreachable, power camera and connect to robot LAN; laptop must be on 10.58.5.x/24,\n'
-        'using an unused address (not .2 or .13). Wait for camera startup; do not reset it.\n'
+        'using an unused address (not .2, .11, .12 or .13). Wait for camera startup; do not reset it.\n'
+        'Three Camera Shop.txt covers the planned left .12 / right .11 additions and offline setup previews.\n'
         'An Internet connection is irrelevant to the robot LAN. Do not update packages at the field.\n\n'
         'PRE-DEPLOY CHECK: fully-in sensor zero differs from the 7-inch park (2 inches out).\n'
         'Confirm its power-on reference. Agitation: halfway in, confirmed quarter-inch reset,\n'
@@ -85,6 +87,8 @@ def main():
         f'Source: {ROOT}\nMeasurements: {ROOT / "recordings/field-calibration"}\n', encoding='utf-8')
     files = [ROOT/'tools/field_calibration.py', ROOT/'tools/field_kit.py', ROOT/'tools/shot_tuning.py', ROOT/'tools/deploy.py',
              ROOT/'tools/preflight.py', ROOT/'tools/record.py', ROOT/'tools/ds_topics.py',
+             ROOT/'tools/camera_manifest.py', ROOT/'tools/multicamera_setup.py',
+             ROOT/'src/main/java/frc/robot/Constants.java', ROOT/'docs/THREE_CAMERA_SHOP_2026-10-22.md',
              ROOT/'docs/GAMEDAY_2026-10-10.md', ROOT/'docs/FIVE_MINUTE_SHOT_TUNING.md', ROOT/'docs/SHOT_INVESTIGATION_2026-10-10.md', ROOT/'docs/FIELD_CALIBRATION.md', ROOT/'docs/FIELD_QUICKSTART.md', ROOT/'tools/field-assets/FRC2026_WELDED.fmap']
     manifest = {'robot_source': str(ROOT), 'robot_commit': git(ROOT, 'rev-parse', 'HEAD'),
                 'source_dirty': bool(git(ROOT, 'status', '--porcelain', '--untracked-files=no')),

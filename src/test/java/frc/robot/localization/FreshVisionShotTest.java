@@ -201,13 +201,66 @@ class FreshVisionShotTest {
     gate.record(1.35,14,4,.01,.05,0,0);gate.record(1.4,14,4,.01,.05,0,0);
     assertTrue(gate.canScore(1.42,.01,0,0,1.15));
   }
-  @Test void badQualityOrDisagreeingFixRevokesFreshVisionImmediately() {
+  @Test void weakerPrecisionPreservesPriorEvidenceButInvalidOrDisagreeingFramesRevokeIt() {
     var gate=moving(0,0,0,0);gate.record(1.31,14,4,.16,.05,0,0);
     assertFalse(gate.canAim(1.32,.01,0,.9));
     gate=moving(0,0,0,0);gate.record(1.31,14,4,.01,.101,0,0);
-    assertFalse(gate.canScore(1.32,.01,0,0,.9));
+    assertTrue(gate.canScore(1.32,.01,0,0,.9));
+    assertEquals(1.3,gate.captureSeconds(),1e-9,"weaker precision cannot refresh the accepted capture");
     gate=moving(0,0,0,0);gate.record(1.31,Double.NaN,4,.01,.05,0,0);
     assertFalse(gate.canAim(1.32,.01,0,.9));
+  }
+
+  @Test void losingOneOfTwoTagsAtThreeMetersKeepsOnlyTheExistingBoundedCarry() {
+    var gate=cameraQualified(.6);
+    double capture=gate.captureSeconds();
+    double singleTagSigma=.05*(1+.15*3*3);
+    assertEquals(.05875,singleTagSigma/2,1e-9);
+    assertEquals(.1175,singleTagSigma,1e-9);
+    for(int i=51;i<=200;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,.6,0);
+      double weakCapture=now-.08;
+      gate.recordCamera(weakCapture,9+.6*(weakCapture-1),4,.02,singleTagSigma);
+      assertEquals(capture,gate.captureSeconds(),0,"remaining weak tag never refreshes capture time");
+      if(now<=capture+FreshVisionShot.CARRY_SECONDS)
+        assertTrue(gate.canScore(now,0,.6,0,.9),"tag-count handoff keeps the existing qualified carry");
+    }
+    assertFalse(gate.canScore(3,0,.6,0,.9),"continuous weaker frames cannot extend the time budget");
+  }
+
+  @Test void contradictoryWeakFramesAndFaultsStillRevokePriorCarry() {
+    var gate=cameraQualified(.6);
+    gate.recordMotion(1.51,.6,0);
+    gate.recordCamera(1.43,9+.6*.43+.14,4,.02,.1175);
+    assertFalse(gate.canScore(1.51,0,.6,0,.9));
+    assertEquals("weaker camera contradicts measured motion",gate.captureStatus());
+    gate=cameraQualified(.6);
+    gate.recordCamera(gate.captureSeconds(),9+.6*.42+.11,4,.02,.1175);
+    assertFalse(gate.canScore(1.5,0,.6,0,.9),"equal-time disagreement is checked before sigma");
+    gate=cameraQualified(.6);gate.invalidateBefore(1.51);
+    gate.recordCamera(1.52,9+.6*.52,4,.02,.1175);
+    assertFalse(gate.canAim(1.52,0,.6,.9));
+    gate=cameraQualified(.6);gate.recordMotion(1.51,Double.NaN,0);
+    gate.recordCamera(1.43,9+.6*.43,4,.02,.1175);
+    assertFalse(gate.canAim(1.51,0,.6,.9));
+  }
+
+  @Test void allPeerOrdersDetectWeakFirstAndNonFirstPairConflictsWithoutCountingPeersAsFixes() {
+    var orders=java.util.List.of(new int[]{0,1,2},new int[]{0,2,1},new int[]{1,0,2},
+        new int[]{1,2,0},new int[]{2,0,1},new int[]{2,1,0});
+    for(int[] order:orders) {
+      var conflict=cameraQualified(0);
+      double[] x={9,9.09,8.91}; double[] sigma={.1175,.06,.06};
+      for(int i:order) conflict.recordCamera(1.44,x[i],4,.02,sigma[i]);
+      assertFalse(conflict.canScore(1.5,0,0,0,.9),"pairwise conflict must not depend on first camera");
+      assertEquals("simultaneous camera disagreement",conflict.captureStatus());
+      var agreeing=cameraQualified(0);
+      double[] close={9,9.01,8.99};
+      for(int i:order) agreeing.recordCamera(1.44,close[i],4,.02,sigma[i]);
+      assertTrue(agreeing.canScore(1.5,0,0,0,.9));
+      assertEquals(1.44,agreeing.captureSeconds(),0,"agreeing peer order supplies only one capture time");
+    }
   }
   @Test void captureGapsAndDuplicateFramesCannotManufactureAMotionWindow() {
     var gate=new FreshVisionShot();
@@ -215,6 +268,37 @@ class FreshVisionShotTest {
     assertFalse(gate.canScore(1.02,.01,0,0,.9));
     gate=moving(0,0,0,0);gate.record(1.5,14,4,.01,.05,0,0);
     assertFalse(gate.canScore(1.52,.01,0,0,.9));
+  }
+
+  @Test void equalCaptureConflictingCameraRevokesAlreadyQualifiedShotAndCarry() {
+    var gate=moving(0,0,0,0);
+    assertTrue(gate.canScore(1.32,.01,0,0,.9));
+    double capture=gate.captureSeconds();
+    gate.record(capture,14.11,4,.01,.05,0,0);
+    assertFalse(gate.canAim(1.32,.01,0,.9));
+    assertEquals("simultaneous camera disagreement",gate.captureStatus());
+    gate.record(capture,14,4,.01,.05,0,0);
+    assertFalse(gate.canScore(1.32,.01,0,0,.9),"a replay cannot undo the conflict epoch");
+  }
+
+  @Test void pendingEqualCaptureConflictCannotBecomeEvidenceWhenMotionArrives() {
+    var gate=new FreshVisionShot();
+    gate.recordMotion(1,0,0);
+    gate.recordCamera(1.02,14,4,.01,.05);
+    gate.recordCamera(1.02,14.11,4,.01,.05);
+    gate.recordMotion(1.02,0,0);
+    assertTrue(Double.isNaN(gate.captureSeconds()));
+    assertEquals("simultaneous camera disagreement",gate.captureStatus());
+  }
+
+  @Test void agreeingEqualCapturePeersDoNotManufactureElapsedCameraMotion() {
+    var gate=new FreshVisionShot();
+    gate.recordMotion(1,0,0);
+    gate.recordCamera(1,14,4,.01,.05);
+    gate.recordCamera(1,14.01,4,.01,.05);
+    gate.recordCamera(1,13.99,4,.01,.05);
+    assertEquals(1,gate.captureSeconds(),0);
+    assertFalse(gate.canScore(1.02,.01,0,0,.9));
   }
   @Test void manualTurnStillNeedsANewPostTurnCameraCapture() {
     var gate=moving(0,0,0,0);var steering=new ManualShotReacquisition();

@@ -69,7 +69,7 @@ def main():
             if choice == '1':
                 run([sys.executable, calib, 'doctor'])
             elif choice == '2':
-                run([sys.executable, ROOT/'tools/preflight.py', '--camera', '10.58.5.13'])
+                run([sys.executable, ROOT/'tools/preflight.py'])
             elif choice == '3':
                 link = Path.home()/'Desktop/Catalyst Console.lnk'
                 if not link.exists():

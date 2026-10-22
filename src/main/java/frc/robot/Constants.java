@@ -391,8 +391,9 @@ public final class Constants {
    * ({@code comp-bot/.../vision/CameraConfigs.java}). 581's fourth camera, the ground camera that
    * finds game pieces, is not here on purpose: it must never feed the pose.
    *
-   * <p>Every camera is a PLACEHOLDER - its name, its address and its mount are 581's, not ours. A
-   * wrong mount is a confidently wrong pose, not an error: after the first drive, compare
+   * <p>Thomas confirms all three mounts match 581 (2026-10-22). They remain PLACEHOLDERs until
+   * the shop known-pose and slow-spin checks validate each installed camera. A
+   * wrong mount is a confidently wrong pose: compare
    * {@code /Catalyst/Vision/<camera>/RobotToCamera} with the robot and the cameras with each other.
    */
   public static final class Vision {
@@ -406,24 +407,28 @@ public final class Constants {
      * @param mount robot centre on the floor to lens, NWU: metres X forward, Y left, Z up; then
      *     roll, pitch, yaw, right-handed - so a camera tilted UP has a NEGATIVE pitch
      */
-    public record Camera(String name, String address, Transform3d mount) {}
+    public record Camera(String name, String address, Transform3d mount) {
+      public String role() { return name.equals("limelight-shooter") ? "rear" : name.replace("limelight-", ""); }
+      public String streamUrl() { return "http://" + address + ":5800/"; }
+    }
 
     // Thomas confirmed matching rear-camera geometry with 581 on 2026-10-08. Use this transform
     // as the initial configuration; the placeholder records that its pose has not been checked here.
     public static final Camera SHOOTER = placeholder("Vision.SHOOTER",
         new Camera("limelight-shooter", "10.58.5.13", from581(-12.6378, -0.0002, 16.156, 20.0, 180.0, 0.0)));
+    // Side addresses are a unique planned assignment, not a discovery of connected hardware.
     public static final Camera LEFT = placeholder("Vision.LEFT",
         new Camera("limelight-left", "10.58.5.12", from581(-7.5115, -13.9087, 16.5995, 15.0, 90.0, 0.0)));
     public static final Camera RIGHT = placeholder("Vision.RIGHT",
-        new Camera("limelight-right", "10.58.5.13", from581(-7.5111, 13.9087, 16.5995, 15.0, -90.0, 0.0)));
+        new Camera("limelight-right", "10.58.5.11", from581(-7.5111, 13.9087, 16.5995, 15.0, -90.0, 0.0)));
 
     /**
-     * Every pose camera on the robot, in the order VisionSubsystem is given them. Numbers runs the
-     * shooter camera alone (the team, 2026-10-07); LEFT and RIGHT stay defined for the day they are
-     * fitted, and go back in this list then. A camera listed and absent is a standing error on the
+     * Every installed pose camera, in the order VisionSubsystem is given them. The three-camera
+     * preparation candidate retains each camera's independent qualification and health checks.
+     * A camera listed and absent is a standing error on the
      * Driver Station and a failed line in the system check.
      */
-    public static final List<Camera> ALL = List.of(SHOOTER);
+    public static final List<Camera> ALL = List.of(SHOOTER, LEFT, RIGHT);
 
     /** Camera CPU temperature at which vision health calls it hot. LL4s throttle above ~85 C. */
     public static final double CAMERA_HOT_CELSIUS = 80.0;

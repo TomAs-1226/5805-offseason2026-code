@@ -59,6 +59,7 @@ public final class ShotAim {
     private double lastT = Double.NaN;
     private double modeCap = Double.POSITIVE_INFINITY;
     private double driverSpeedScale = 1.0;
+    private java.util.function.DoubleSupplier translationCap = () -> Double.POSITIVE_INFINITY;
     private double exitBehindM = EXIT_BEHIND_M;
     private boolean deciding;
     private double[] sendVelocity = {0.0, 0.0};
@@ -83,6 +84,11 @@ public final class ShotAim {
 
     public AimDriveShaper shaper() {
         return shaper;
+    }
+
+    /** Independent operator drive ceiling; it remains effective if pose loss stops aiming. */
+    public void setTranslationCap(java.util.function.DoubleSupplier cap) {
+        translationCap = java.util.Objects.requireNonNull(cap);
     }
 
     /** Scale the shot's translation ceiling; Numbers already scales the driver's request itself. */
@@ -257,7 +263,7 @@ public final class ShotAim {
 
     /** The field velocity to send the drivetrain this loop, m/s: the driver's, capped and shaped for the aim. */
     public double[] velocity() {
-        return sendVelocity.clone();
+        return limitTranslation(sendVelocity[0], sendVelocity[1]);
     }
 
     /** The heading to hand Phoenix's facing request, rad - the robot's front, so the shooter faces the aim. */
@@ -325,7 +331,12 @@ public final class ShotAim {
 
     /** The speed cap on the driver right now, m/s: 581's for the mode and the governor's, whichever is lower. */
     public double capMps() {
-        return active ? Math.min(modeCap * driverSpeedScale, shaper.capMps()) : Double.POSITIVE_INFINITY;
+        double external;
+        try { external = translationCap.getAsDouble(); }
+        catch (RuntimeException failure) { external = 0; }
+        if (external != Double.POSITIVE_INFINITY && (!Double.isFinite(external) || external < 0)) external = 0;
+        return Math.min(active ? Math.min(modeCap * driverSpeedScale, shaper.capMps())
+            : Double.POSITIVE_INFINITY, external);
     }
 
     /** Keep the shot's translation limit when the driver or path owns heading instead of the aim. */

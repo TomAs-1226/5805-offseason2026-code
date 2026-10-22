@@ -11,6 +11,12 @@ import org.wpilib.math.geometry.Translation2d;
 import org.junit.jupiter.api.Test;
 
 class DriverVelocityTest {
+  @Test void shadowRawTranslationOnlyUsesTheExplicitHeldHubCeiling() {
+    assertArrayEquals(new double[]{3,4},DriverVelocity.cap(3,4,Double.POSITIVE_INFINITY),0,
+        "Y/feed or released hub request retains raw shadow semantics");
+    var capped=DriverVelocity.cap(3,4,.75);
+    assertEquals(.75,Math.hypot(capped[0],capped[1]),1e-12);
+  }
   @Test void veteranDoesNotEraseTheSmallComponentOfADiagonalStickInput() {
     var profile = DriverProfile.builder().deadband(.02).build();
     assertEquals(0, profile.apply(.01), 0, "previous per-axis deadband erases the sideways input");

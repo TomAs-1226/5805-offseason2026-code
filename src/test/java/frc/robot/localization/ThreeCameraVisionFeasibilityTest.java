@@ -16,6 +16,15 @@ import org.wpilib.system.Timer;
 
 /** Feasibility of the existing fusion plumbing, not LL4 hardware or an implemented ARES navigator. */
 class ThreeCameraVisionFeasibilityTest {
+  @org.junit.jupiter.api.BeforeAll static void stableCaptureClock() {
+    assertTrue(org.wpilib.hardware.hal.HAL.initialize());
+    org.wpilib.simulation.SimHooks.pauseTiming();
+    org.wpilib.simulation.SimHooks.stepTimingAsync(2);
+  }
+  @org.junit.jupiter.api.AfterAll static void restoreClock() {
+    org.wpilib.simulation.SimHooks.resumeTiming();
+    org.wpilib.hardware.hal.HAL.shutdown();
+  }
   private static final Pose2d HERE = new Pose2d(3, 2, Rotation2d.ZERO);
   private record Frame(String name, double x, double capture, boolean connected) implements CameraSource {
     @Override public String getName() { return name; }

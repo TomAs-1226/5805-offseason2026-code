@@ -7,6 +7,16 @@ import frc.lib.catalyst.util.DriverProfile;
 public final class DriverVelocity {
   private DriverVelocity() {}
 
+  /** One explicit ceiling without importing an aim's separate mode limits into raw shadow driving. */
+  public static double[] cap(double vx,double vy,double cap) {
+    double speed=Math.hypot(vx,vy);
+    if(Double.isFinite(cap) && cap>=0 && speed>cap) {
+      double scale=cap/speed;
+      return new double[]{vx*scale,vy*scale};
+    }
+    return new double[]{vx,vy};
+  }
+
   /** Shape magnitude once for every profile; a circular deadband never flattens diagonal inputs. */
   public static double[] shapeTranslation(DriverProfile profile, DriverPreset preset,
       double forward, double left) {

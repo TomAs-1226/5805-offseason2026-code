@@ -138,6 +138,16 @@ class NumbersShootingSimTest {
     run(robot, 20);
     assertEquals("DRIVER", NetworkTableInstance.getDefault()
         .getEntry("/Catalyst/Numbers/Shared/HeadingOwner").getString(""));
+    var diagnosticFrame = robot.drivetrain.getStateCopy();
+    System.out.printf("[shooting diagnostic] nativeAge=%.9f vx=%.9f vy=%.9f omega=%.9f timestamp=%.9f shotActive=%s shotCap=%.9f%n",
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-diagnosticFrame.Timestamp,
+        diagnosticFrame.Velocity.vx,diagnosticFrame.Velocity.vy,diagnosticFrame.Velocity.omega,
+        diagnosticFrame.Timestamp,robot.aiming.shotAim().active(),robot.aiming.shotAim().capMps());
+    for(String key:java.util.List.of("Numbers/Shared/HeadingOwner","Numbers/Shared/AskedSpeedMps",
+        "Numbers/Shared/MeasuredSpeedMps","Numbers/Shared/NativeVelocityAgeSeconds",
+        "Numbers/Shared/AccelLimitMps2","Numbers/Shared/DecelLimitMps2","Numbers/Shared/Reason",
+        "Numbers/Aim/MotionSource","Drive/SpeedCapMps","Numbers/DriverView/State"))
+      System.out.println("[shooting diagnostic] "+key+"="+NetworkTableInstance.getDefault().getEntry("/Catalyst/"+key).getValue());
     assertTrue(speed(robot) > 0.1 && speed(robot) <= ShotAim.SCORE_SPEED_CAP_MPS + 0.1,
         "manual heading still caps scoring translation: " + speed(robot));
     System.out.printf("[shooting] manual-turn translation=%.6f m/s cap=%.6f m/s%n",

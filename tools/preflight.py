@@ -37,7 +37,8 @@ FIELD_CENTRE = (8.2705, 4.0345)
 RED_HUB_TAGS = {2, 3, 4, 5, 8, 9, 10, 11}
 BLUE_HUB_TAGS = {18, 19, 20, 21, 24, 25, 26, 27}
 # Last confirmed shop address for the fitted rear shooter camera.
-CAMERAS = {"limelight-shooter": "10.58.5.13"}  # confirmed by Thomas in the current shop session
+from camera_manifest import cameras as camera_plan
+CAMERAS = {c['name']: c['address'] for c in camera_plan()}  # side assignments require shop verification
 NUMBERS = "/Catalyst/Numbers/"
 
 results = []
@@ -383,7 +384,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--robot", default="10.58.5.2")
     ap.add_argument("--camera", action="append", help="a Limelight's address; repeat for each "
-                    "(default: the one rear shooter camera in Constants.Vision)")
+                    "(default: all three planned cameras in Constants.Vision)")
     ap.add_argument("--listen", type=float, default=3.0, help="seconds to watch live signals")
     args = ap.parse_args(argv)
 

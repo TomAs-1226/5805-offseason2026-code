@@ -26,14 +26,14 @@ try:
 except ImportError:  # pragma: no cover - depends on the laptop
     sys.exit("record needs pyntcore: pip install pyntcore")
 
-# Numbers has one rear shooter Limelight.
-CAMERAS = ["limelight-shooter"]  # the one camera fitted (2026-10-07)
+from camera_manifest import cameras as camera_plan
+CAMERAS = [c['name'] for c in camera_plan()]
 CORE = [
     "/DriverStation/ControlWord",
     "/FMSInfo/ControlWord",
     "/Catalyst/Swerve/HeadingDeg", "/Catalyst/Physics/PoseArray", "/Catalyst/Swerve/Pose",
     "/Catalyst/Swerve/ChassisVelocities", "/Catalyst/Swerve/ModuleStates", "/Catalyst/Swerve/ModuleTargets",
-    *[f"/{c}/{k}" for c in CAMERAS for k in ("tv", "tid")],
+    *[f"/{c}/{k}" for c in CAMERAS for k in ("tv", "tid", "hb", "rawfiducials", "botpose_orb_wpiblue")],
     *[f"/Catalyst/Vision/{c}/{k}" for c in CAMERAS for k in ("InnovationXY", "InnovationRot", "TagCount", "Status")],
     "/Catalyst/Numbers/Speed", "/Catalyst/Numbers/SpeedScale", "/Catalyst/Numbers/BatteryVolts",
     "/Catalyst/Loop/Robot/AverageMs", "/Catalyst/Systemcore/BatteryVolts",
@@ -43,7 +43,8 @@ PREFIXES = ["/Catalyst/RobotManager/", "/Catalyst/HopperManager/", "/Catalyst/Ho
             "/Catalyst/HubActivity/", "/Catalyst/Aim/", "/Catalyst/Shooter/", "/Catalyst/ShooterPrimary/",
             "/Catalyst/Numbers/Shooter/", "/Catalyst/Numbers/Hopper/",
             "/Catalyst/Numbers/Localization/", "/Catalyst/Numbers/Shared/",
-            "/Catalyst/Numbers/Shot/", "/Catalyst/Numbers/Auto/",
+            "/Catalyst/Numbers/Shot/", "/Catalyst/Numbers/Auto/", "/Catalyst/Numbers/Cameras/",
+            "/Catalyst/Numbers/DriverView/", "/Catalyst/Vision/Health/", "/Catalyst/Vision/Agreement/",
             "/Catalyst/Feeder/", "/Catalyst/FeederMotor/"]
 OUT = Path(__file__).resolve().parent.parent / "recordings"
 OPTS = ntcore.PubSubOptions(periodic=0.01, sendAll=True, keepDuplicates=True)

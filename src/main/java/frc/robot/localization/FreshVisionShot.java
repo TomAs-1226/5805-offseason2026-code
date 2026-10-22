@@ -10,6 +10,9 @@ public final class FreshVisionShot {
   private record Capture(double time,double x,double y,double disagreement,double sigma) {}
   private final ArrayDeque<Motion> motion=new ArrayDeque<>();
   private final ArrayDeque<Capture> pending=new ArrayDeque<>();
+  /** Spatial contradiction only; these never count as qualifying temporal camera evidence. */
+  private record Peer(double time,double x,double y) {}
+  private final ArrayDeque<Peer> peers=new ArrayDeque<>();
   private String captureStatus="no camera capture";
   private record Delta(double x,double y,double travel) {}
   private Fix carryAnchor;
@@ -22,6 +25,7 @@ public final class FreshVisionShot {
     if(!Double.isFinite(epoch)) return;
     carryInvalidBefore=Math.max(carryInvalidBefore,epoch);
     carryAnchor=null;
+    peers.removeIf(p->p.time()<=epoch);
   }
   public static final double CARRY_SECONDS=1.5;
   public static final double CARRY_METERS=1.0;
@@ -32,10 +36,11 @@ public final class FreshVisionShot {
     invalidBefore=epoch;
     fixes.removeIf(f->f.time()<=epoch);
     pending.removeIf(c->c.time()<=epoch);
+    peers.removeIf(p->p.time()<=epoch);
     if(carryAnchor!=null && carryWindowStart<=epoch) carryAnchor=null;
   }
 
-  private void clearEvidence() {fixes.clear();pending.clear();carryAnchor=null;}
+  private void clearEvidence() {fixes.clear();pending.clear();peers.clear();carryAnchor=null;}
 
 
   /** Coherent measured wheel velocity, on the same robot clock as camera capture timestamps. */
@@ -59,11 +64,15 @@ public final class FreshVisionShot {
   /** Queue a qualified capture until measured motion brackets its actual capture time. */
   public void recordCamera(double capture,double x,double y,double disagreement,double sigma) {
     if(!finite(capture,x,y,disagreement,sigma) || capture<0 || disagreement<0
-        || disagreement>.15 || sigma<=0 || sigma>.10
+        || disagreement>.15 || sigma<=0
         || x<0 || x>16.541 || y<0 || y>8.069) {
       clearEvidence();captureStatus="camera quality/agreement rejected";return;
     }
     if(capture<=invalidBefore) return;
+    if(simultaneousConflict(capture,x,y)) return;
+    Motion velocity=velocityAt(capture);
+    if(ignoreWeakerFrame(capture,x,y,sigma,velocity==null?Double.NaN:velocity.vx(),
+        velocity==null?Double.NaN:velocity.vy())) return;
     if(!fixes.isEmpty() && capture<=fixes.getLast().time()
         || !pending.isEmpty() && capture<=pending.getLast().time()) return;
     pending.addLast(new Capture(capture,x,y,disagreement,sigma));
@@ -101,6 +110,51 @@ public final class FreshVisionShot {
   }
 
   public String captureStatus() {return captureStatus;}
+
+  /** Equal-time cameras are one temporal sample, but a contradictory peer must revoke it. */
+  private boolean simultaneousConflict(double capture,double x,double y) {
+    boolean conflict=false;
+    for(Fix f:fixes) if(capture==f.time() && Math.hypot(x-f.x(),y-f.y())>.10) conflict=true;
+    for(Capture c:pending) if(capture==c.time() && Math.hypot(x-c.x(),y-c.y())>.10) conflict=true;
+    for(Peer p:peers) if(capture==p.time() && Math.hypot(x-p.x(),y-p.y())>.10) conflict=true;
+    if(conflict) {
+      invalidateBefore(capture);
+      carryAnchor=null;
+      captureStatus="simultaneous camera disagreement";
+    } else if(velocityAt(capture)!=null) {
+      // No future or unbracketed frame enters the cache. Accepted helpers still keep their own
+      // monotonic capture rules; a weak peer supplies no certificate, timestamp or motion sample.
+      peers.removeIf(p->capture-p.time()>.40);
+      boolean duplicate=false;
+      for(Peer p:peers) if(p.time()==capture && p.x()==x && p.y()==y) duplicate=true;
+      if(!duplicate) peers.addLast(new Peer(capture,x,y));
+      while(peers.size()>128) peers.removeFirst();
+    }
+    return conflict;
+  }
+
+  /** Less precise remaining tags cannot refresh a certificate, but are not by themselves a fault. */
+  private boolean ignoreWeakerFrame(double capture,double x,double y,double sigma,double vx,double vy) {
+    if(sigma<=.10) return false;
+    if(!fixes.isEmpty()) {
+      Fix last=fixes.getLast();
+      double dt=capture-last.time();
+      Delta delta=dt>=0?integrate(last.time(),capture):null;
+      double expectedX=Double.NaN,expectedY=Double.NaN;
+      if(delta!=null) {expectedX=last.x()+delta.x();expectedY=last.y()+delta.y();}
+      else if(dt>=0 && dt<=.15 && finite(vx,vy)) {
+        expectedX=last.x()+(last.vx()+vx)*.5*dt;
+        expectedY=last.y()+(last.vy()+vy)*.5*dt;
+      }
+      if(Double.isFinite(expectedX) && Math.hypot(x-expectedX,y-expectedY)>.10) {
+        clearEvidence();invalidateBefore(capture);
+        captureStatus="weaker camera contradicts measured motion";
+        return true;
+      }
+    }
+    captureStatus="weaker camera frame ignored; prior budgets unchanged";
+    return true;
+  }
 
   /** Integrate measured field velocity over complete observed intervals, never a commanded speed. */
   private Delta integrate(double from,double to) {
@@ -143,9 +197,11 @@ public final class FreshVisionShot {
   /** Only already-filtered real-camera poses, with measured field-relative wheel velocity. */
   public void record(double capture,double x,double y,double disagreement,double sigma,double vx,double vy) {
     if(!finite(capture,x,y,disagreement,sigma,vx,vy) || capture<0 || disagreement<0
-        || disagreement>.15 || sigma<=0 || sigma>.10
+        || disagreement>.15 || sigma<=0
         || x<0 || x>16.541 || y<0 || y>8.069) { clearEvidence(); return; }
     if(capture<=invalidBefore) return;
+    if(simultaneousConflict(capture,x,y)) return;
+    if(ignoreWeakerFrame(capture,x,y,sigma,vx,vy)) return;
     if(carryAnchor!=null && capture>carryAnchor.time()) {
       Delta d=integrate(carryAnchor.time(),capture);
       if(d==null) carryAnchor=null;

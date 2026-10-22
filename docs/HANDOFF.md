@@ -1,5 +1,15 @@
 # Numbers: handoff, 2026-10-08
 
+## October 22: three-camera source preparation
+
+See [three-camera shop preparation](THREE_CAMERA_SHOP_2026-10-22.md) for the LEFT/rear/RIGHT LL4
+identities, confirmed same-as-581 starting mounts, shared fusion path, setup previews and hardware
+acceptance steps. The new multicamera candidate is not deployed or physically validated.
+The last recorded physical deployment is **8cbc66d** on October 20, superseding the older
+deployment identifiers below: `outputs/deployment-2026-10-20-8cbc66d.json` records disabled guard,
+successful post-restart commit verification and no actuation tests. Installed camera identities,
+OS/API, accelerator presence, map selection and new side mounts still require shop verification.
+
 ## October 19: shot-only odometry carry candidate
 
 The latest [moving-shot follow-up](SOTF_FOLLOWUP_2026-10-19.md) addresses the camera-only shot

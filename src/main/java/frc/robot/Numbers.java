@@ -183,6 +183,20 @@ public final class Numbers {
   /** Null unless Constants.Power.PDH_PRESENT. */
   public final PowerDistribution pdh;
   public final VisionSubsystem vision;
+  private final NumbersDriverView driverView = new NumbersDriverView();
+
+  /** Shared read-only perception for auto/ARES consumers; no camera owns a drive or aim request. */
+  public record CameraRigSnapshot(java.util.List<Constants.Vision.Camera> cameras,
+      frc.lib.catalyst.subsystems.vision.VisionHealth.Summary health,
+      Pose2d nativePose, Pose2d controlPose, double acceptedFixAgeSeconds,
+      boolean motionUsable, boolean localizationTrusted) {}
+
+  /** Uses the same fused native/shadow poses and localization gates as existing autonomous hooks. */
+  public CameraRigSnapshot cameraRig() {
+    return new CameraRigSnapshot(Constants.Vision.ALL, vision.health(), drive.getPose(),
+        physics.motion().pose(), localization.secondsSinceFix(Timer.getTimestamp()),
+        motionUsable(), localization.trustworthy() && motionUsable());
+  }
   // The CANrange stays here so managers depend on validated BooleanSuppliers, not a device.
   // Numbers uses CANrange42 for bulk occupancy; it has no separate SmartIO tower sensor.
   private final CANrange hopperCanRange;
@@ -485,6 +499,7 @@ public final class Numbers {
         new ShotAim(new AimDriveShaper(
             new AimDriveShaper.Config().maxModuleSpeed(drive.getMaxSpeedMPS()), wheelPositions())),
         new AimedDrive(this::teleopVelocityMode));
+    aiming.shotAim().setTranslationCap(this::heldHubTranslationCap);
     aiming.setField(new RebuiltFieldAnswers(Numbers::red));
     aiming.setPosePlaced(() -> posePlaced);
     aiming.setTimeOfFlightTables(
@@ -531,7 +546,8 @@ public final class Numbers {
         .build();
 
     vision = new VisionSubsystem(visionConfig());
-    hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList());
+    hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList(),
+        java.util.Set.of(Constants.Vision.SHOOTER.name()));
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
     robotManager.setLocalization(this::shootingPoseHealthy, this::shootingPoseTrustworthy);
@@ -621,6 +637,7 @@ public final class Numbers {
 
   /** Every loop, enabled or not, from Robot.robotPeriodic(). */
   void periodic() {
+    publishCameraHealth();
     tuning.periodic(!RobotState.isEnabled(), Timer.getTimestamp());
     intake.periodic(); // Keep both roller loads fresh and enforce jam recovery while managers are paused.
     shooter.updateTuning();
@@ -719,6 +736,15 @@ public final class Numbers {
       hopperManager.periodic();
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
+    var viewMotion = physics.motion();
+    driverView.update(new NumbersDriverView.Input(Timer.getTimestamp(), viewMotion.timestampSeconds(),
+        viewMotion.pose().getX(), viewMotion.pose().getY(), viewMotion.pose().getRotation().getRadians(),
+        localization.healthy() && motionUsable() && !managersPaused,
+        org.wpilib.driverstation.MatchState.getAlliance()
+            .map(a -> a == org.wpilib.driverstation.Alliance.RED ? "red" : "blue").orElse("unknown"),
+        RobotState.isEnabled(), RobotState.isTeleop(), lastSharedTime,
+        rawVelocity[0], rawVelocity[1], rawOmega))
+        .ifPresent(s -> CatalystLog.log(NumbersDriverView.LOG_KEY, s.json()));
     CatalystLog.log("Numbers/Shot/ChassisInclinationDeg", robotManager.chassisInclinationDeg());
     CatalystLog.log("Numbers/Shot/ChassisLevel", robotManager.chassisLevelForShot());
     CatalystLog.log("Numbers/Shot/ChassisInclinationLimitDeg", RobotManager.MAX_NORMAL_SHOT_INCLINATION_DEG);
@@ -933,7 +959,8 @@ public final class Numbers {
           if (frc.robot.config.DSOptions.ASSIST_SHADOW.get()) {
             // Shadow mode: the decision is computed and logged; the sticks alone drive.
             double[] raw = rawVelocity;
-            teleopFieldDrive.apply(drivetrain, raw[0], raw[1], rawOmega);
+            double[] limited = frc.robot.drive.DriverVelocity.cap(raw[0], raw[1], heldHubTranslationCap());
+            teleopFieldDrive.apply(drivetrain, limited[0], limited[1], rawOmega);
             return;
           }
           double[] v = aiming.shotAim().limitTranslation(sharedVelocity[0], sharedVelocity[1]);
@@ -953,6 +980,17 @@ public final class Numbers {
   /** Autonomous always retains its established native open-loop requests. */
   private boolean teleopVelocityMode() {
     return RobotState.isTeleop() && closedLoopVelocity.get(true);
+  }
+
+  /** Holding hub shoot caps translation during pre-spin, manual yaw and pose/readiness loss. */
+  private double heldHubTranslationCap() {
+    return RobotState.isEnabled() && RobotState.isTeleop() && !defend && robotManager.hubRequestHeld()
+        ? ShotAim.SCORE_SPEED_CAP_MPS * driverSpeedScale() : Double.POSITIVE_INFINITY;
+  }
+
+  /** Read-only command evidence; this is what was issued, not a measured physical speed. */
+  frc.robot.drive.FieldAbsoluteDrive.RequestSnapshot lastTeleopRequest() {
+    return teleopFieldDrive.lastRequest();
   }
 
   /**
@@ -2360,11 +2398,13 @@ public final class Numbers {
   /** Native fusion and the actual aiming pose must agree with the SAME accepted capture. */
   static double acceptedShadowVisionAgreement(PhysicsCore core, PoseObservation observation,
       double nativeDisagreementMeters) {
+    var previous = core.lastAcceptedShadowPoseFix();
     if (!Double.isFinite(nativeDisagreementMeters) || nativeDisagreementMeters < 0
         || !core.observe(observation)) return Double.NaN;
     if (!core.gyroWheelOdometryControlsMotion()) return nativeDisagreementMeters;
     var accepted = core.lastAcceptedShadowPoseFix();
-    if (accepted.isEmpty() || accepted.get().timestampSeconds() != observation.timestampSeconds())
+    if (accepted.isEmpty() || accepted.get().timestampSeconds() != observation.timestampSeconds()
+        || previous.isPresent() && accepted.get() == previous.get())
       return Double.NaN;
     return Math.max(nativeDisagreementMeters, accepted.get().innovationMeters());
   }
@@ -2372,7 +2412,26 @@ public final class Numbers {
   /** Explicit fused MegaTag2 policy; a primary 2D tag/tx never supplies the robot's shot bearing. */
   static frc.lib.catalyst.subsystems.vision.LimelightSource newTagCamera(Constants.Vision.Camera camera) {
     CatalystLog.log("Numbers/Vision/" + camera.name() + "/RequestedPoseMode", "MegaTag2");
+    String path = "Numbers/Cameras/" + camera.name() + "/";
+    CatalystLog.log(path + "Role", camera.role());
+    CatalystLog.log(path + "Address", camera.address());
+    CatalystLog.log(path + "StreamUrl", camera.streamUrl());
     return new frc.lib.catalyst.subsystems.vision.LimelightSource(camera.name(), camera.mount(), true);
+  }
+
+  /** Measured frame freshness is separate from an accepted pose or a configured stream URL. */
+  private void publishCameraHealth() {
+    var summary = vision.health();
+    if (summary == null) return;
+    for (var report : summary.reports()) {
+      String path = "Numbers/Cameras/" + report.name() + "/";
+      double age = report.secondsSinceFrame().orElse(Double.NaN);
+      CatalystLog.log(path + "Connected", report.connected());
+      CatalystLog.log(path + "Health", report.state().name());
+      CatalystLog.log(path + "FreshKnown", Double.isFinite(age));
+      CatalystLog.log(path + "Fresh", report.connected() && Double.isFinite(age) && age >= 0 && age <= .25);
+      CatalystLog.log(path + "FrameAgeSeconds", age);
+    }
   }
 
   /**

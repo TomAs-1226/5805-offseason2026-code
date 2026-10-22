@@ -22,7 +22,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-CAMERAS = ["limelight-shooter"]
+from camera_manifest import cameras as camera_plan
+CAMERAS = [c['name'] for c in camera_plan()]
 
 
 def number(s):

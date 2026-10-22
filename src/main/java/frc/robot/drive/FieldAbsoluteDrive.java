@@ -7,6 +7,9 @@ import java.util.function.BooleanSupplier;
 
 /** Numbers' live teleop velocity mode; all inputs are already in the Blue field frame. */
 public final class FieldAbsoluteDrive {
+  public record RequestSnapshot(double timestampSeconds, double fieldVxMps, double fieldVyMps,
+      double omegaRadps) {}
+  private volatile RequestSnapshot lastRequest;
   private final BooleanSupplier closedLoopVelocity;
   private final SwerveRequest.FieldCentric field = new SwerveRequest.FieldCentric()
       .withForwardPerspective(SwerveRequest.ForwardPerspectiveValue.BlueAlliance);
@@ -33,6 +36,11 @@ public final class FieldAbsoluteDrive {
   }
 
   public void apply(SwerveDrivetrain<?, ?, ?> drivetrain, double vx, double vy, double omega) {
-    drivetrain.setControl(request(vx, vy, omega));
+    var next = request(vx, vy, omega);
+    drivetrain.setControl(next);
+    lastRequest = new RequestSnapshot(org.wpilib.system.Timer.getTimestamp(), next.VelocityX,
+        next.VelocityY, next.RotationalRate);
   }
+
+  public RequestSnapshot lastRequest() { return lastRequest; }
 }

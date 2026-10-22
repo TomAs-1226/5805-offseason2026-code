@@ -13,9 +13,9 @@ import org.wpilib.networktables.NetworkTableInstance;
 
 /**
  * 581's hub-tag mode ({@code comp-bot/.../vision/Vision.java}, {@code Limelight.java}): while the
- * robot scores, every camera is told to solve from our own hub's eight tags and nothing else, so the
+ * robot scores, the selected scoring camera is told to solve from our own hub's eight tags, so the
  * pose the shot is aimed from comes from the tags nearest the target and no far tag can pull it away
- * mid-shot. Outside a shot every camera uses all 32 tags.
+ * mid-shot. Side localization cameras keep all 32 tags; outside a shot every camera does too.
  *
  * <p>As 581 does, the switch waits for a hub tag to be in view (debounced) - asking cameras that
  * see no hub tag to use only hub tags would leave them blind. Until then they keep all tags.
@@ -45,16 +45,23 @@ public final class HubTagMode {
 
   private final List<DoubleArrayPublisher> filters = new ArrayList<>();
   private final List<DoubleArraySubscriber> raw = new ArrayList<>();
+  private final List<Boolean> hubFiltered = new ArrayList<>();
   private final Debouncer seeingHubTag = new Debouncer(0.1, DebounceType.BOTH);
   private Mode mode = Mode.ALL_TAGS;
   private double[] written;
 
   /** @param cameraNames the cameras' NetworkTables names, e.g. {@code limelight-shooter} */
   public HubTagMode(List<String> cameraNames) {
+    this(cameraNames, Set.copyOf(cameraNames));
+  }
+
+  /** Only selected cameras narrow to hub tags; side localization cameras retain global tags. */
+  public HubTagMode(List<String> cameraNames, Set<String> hubFilteredNames) {
     for (String name : cameraNames) {
       NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
       filters.add(table.getDoubleArrayTopic("fiducial_id_filters_set").publish());
       raw.add(table.getDoubleArrayTopic("rawfiducials").subscribe(new double[0]));
+      hubFiltered.add(hubFilteredNames.contains(name));
     }
     write(ALL_TAGS);
   }
@@ -71,12 +78,13 @@ public final class HubTagMode {
     boolean seeing = false;
     Set<Integer> visible = new java.util.TreeSet<>();
     long nowNanos = org.wpilib.networktables.NetworkTablesJNI.now();
-    for (DoubleArraySubscriber s : raw) {
+    for (int camera = 0; camera < raw.size(); camera++) {
+      DoubleArraySubscriber s = raw.get(camera);
       var frame = s.getAtomic();
       if (freshFrame(nowNanos, frame.timestamp)) {
         // A retained detector record is not evidence that the camera still sees a hub tag.
         // Selection and visibility diagnostics must use the same fresh observation.
-        seeing |= seesAny(frame.value, hub);
+        seeing |= hubFiltered.get(camera) && seesAny(frame.value, hub);
         for (double id : visibleHubIds(frame.value, hub)) visible.add((int) id);
       }
     }
@@ -138,8 +146,8 @@ public final class HubTagMode {
       return;
     }
     written = ids;
-    for (DoubleArrayPublisher p : filters) {
-      p.set(ids);
+    for (int camera = 0; camera < filters.size(); camera++) {
+      filters.get(camera).set(hubFiltered.get(camera) ? ids : ALL_TAGS);
     }
   }
 

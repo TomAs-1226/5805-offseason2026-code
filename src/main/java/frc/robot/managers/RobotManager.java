@@ -991,6 +991,11 @@ public class RobotManager {
         && (state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE);
   }
 
+  /** Operator hub request survives pose/readiness fallback; button arbitration owns these flags. */
+  public boolean hubRequestHeld() {
+    return shootHeld || scoreHeld;
+  }
+
   private String normalScoreSteeringBlocker() {
     if (!RobotState.isTeleop() || !normalScoreHeld()) return null;
     if (manualScoreTurning.getAsBoolean()) return "MANUAL TURN";

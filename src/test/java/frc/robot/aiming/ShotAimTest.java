@@ -9,6 +9,53 @@ import org.junit.jupiter.api.Test;
 /** Numbers' shot aim: 581's shot model for this robot on V8's heading control. */
 class ShotAimTest {
 
+    @Test void independentHeldHubCapSurvivesStoppedAimAndReleasesThroughExistingLimiter() {
+        ShotAim a=aim();
+        boolean[] held={true}; double[] scale={1};
+        a.setTranslationCap(()->held[0]?ShotAim.SCORE_SPEED_CAP_MPS*scale[0]:Double.POSITIVE_INFINITY);
+        assertFalse(a.active());
+        assertEquals(.75,a.capMps(),1e-12);
+        assertEquals(.75,Math.hypot(a.limitTranslation(3,4)[0],a.limitTranslation(3,4)[1]),1e-12);
+        a.start(ShotAim.Mode.SCORE,0);a.stop();
+        assertEquals(.75,a.capMps(),1e-12,"pose loss stopping aim cannot remove a held drive cap");
+        scale[0]=.70;
+        assertEquals(.525,a.capMps(),1e-12);
+        var limiter=new frc.lib.catalyst.autonomy.VelocityLimiter();
+        limiter.reset(4,0);
+        var capped=frc.robot.drive.DriverVelocity.limit(limiter,.02,4,0,2,2,a.capMps());
+        assertEquals(.525,capped[0],1e-12);
+        held[0]=false;
+        assertEquals(Double.POSITIVE_INFINITY,a.capMps());
+        var released=frc.robot.drive.DriverVelocity.limit(limiter,.02,4,0,2,2,a.capMps());
+        assertTrue(released[0]>.525 && released[0]<=.565+1e-12,"release keeps the existing acceleration ramp");
+    }
+
+    @Test void invalidIndependentCapFailsClosedInsteadOfUncappingOrThrowing() {
+        ShotAim a=aim();
+        for(double invalid:new double[]{Double.NaN,Double.NEGATIVE_INFINITY,-1}) {
+            a.setTranslationCap(()->invalid);
+            assertEquals(0,a.capMps(),0);
+            assertEquals(0,Math.hypot(a.limitTranslation(3,4)[0],a.limitTranslation(3,4)[1]),0);
+        }
+        a.setTranslationCap(()->{throw new IllegalStateException("test failure");});
+        assertEquals(0,a.capMps(),0);
+    }
+
+    @Test void newlyHeldCapBoundsTheCachedNativeVelocityBeforeTheNextAimUpdate() {
+        ShotAim a=aim();
+        double[] heldCap={Double.POSITIVE_INFINITY};
+        a.setTranslationCap(()->heldCap[0]);
+        a.start(ShotAim.Mode.FEED,0);
+        for(int i=0;i<60;i++) a.updateMeasuredMotion(i*.02,HUB_X+3,HUB_Y,0,0,
+                -5,0,0,0,HUB_X,HUB_Y);
+        assertEquals(4,Math.hypot(a.velocity()[0],a.velocity()[1]),1e-12);
+        heldCap[0]=ShotAim.SCORE_SPEED_CAP_MPS;
+        double[] request=a.velocity();
+        assertEquals(.75,Math.hypot(request[0],request[1]),1e-12,
+                "AimedDrive reads this cached command directly between aim updates");
+        assertTrue(request[0]<0,"the boundary cap preserves driver direction");
+    }
+
     private static final double HUB_X = 10.0;
     private static final double HUB_Y = 4.0;
     /** Numbers' wheel positions for the tests, m: 581's practice-bot constants, which Numbers' placeholders hold. */

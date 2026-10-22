@@ -40,4 +40,11 @@ class NumbersVisionEvidenceTest {
     assertEquals(.03,Numbers.acceptedShadowVisionAgreement(c,fix,.03),1e-9);
     assertTrue(Double.isNaN(Numbers.acceptedShadowVisionAgreement(c,fix,0)));
   }
+  @Test void differentCameraAtSameCaptureCannotBorrowEarlierShadowAcceptance() {
+    var c=core();
+    var first=new PoseObservation(new Pose2d(.02,0,Rotation2d.ZERO),.02,.1,"rear");
+    assertEquals(.03,Numbers.acceptedShadowVisionAgreement(c,first,.03),1e-9);
+    var peer=new PoseObservation(new Pose2d(.14,0,Rotation2d.ZERO),.02,.1,"left");
+    assertTrue(Double.isNaN(Numbers.acceptedShadowVisionAgreement(c,peer,0)));
+  }
 }
