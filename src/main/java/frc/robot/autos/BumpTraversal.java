@@ -5,8 +5,9 @@ import java.util.List;
 
 /** Bounded physical-incline check with an explicit deployed or tucked crossing policy. */
 final class BumpTraversal {
-    static final double LOADED_SPEED_MPS = 3.5;
-    static final double RUNUP_ACCEL_MPS2 = 5.0;
+    static final double LOADED_SPEED_MPS = 4.2;
+    static final double RUNUP_ACCEL_MPS2 = 7.0;
+    static final double CROSSING_ACCEL_MPS2 = 5.0;
     static final double RUNUP_SECONDS = .60;
     private static final double BODY_HALF_M = .432;
     private static final double RAMP_HALF_M = 44.4 * .0254 / 2;
@@ -227,7 +228,7 @@ final class BumpTraversal {
         }
         // A level crest still needs forward transit until the planned whole body is off the ramp.
         double speed = tilted ? LOADED_SPEED_MPS : AutoRoutines.BUMP_SPEED;
-        commandedSpeed = Math.min(speed, commandedSpeed + PathFollower.Limits.DEFAULT.accelMps2() * dt);
+        commandedSpeed = Math.min(speed, commandedSpeed + CROSSING_ACCEL_MPS2 * dt);
         status = tilted ? "CROSSING RAMP" : "CLEARING RAMP";
         return crossingMotion(commandedSpeed, y);
     }

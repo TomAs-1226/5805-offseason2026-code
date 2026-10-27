@@ -1,5 +1,9 @@
 # Numbers: handoff, 2026-10-08
 
+## October 26: startup vision and throughput candidate
+
+See [startup, auto and transport throughput](STARTUP_AUTO_THROUGHPUT_2026-10-26.md) for the offline candidate and shop sequence. Targeted checks, native Blue/Red auto simulations, independent review and offline assembly pass. The robot was offline; this work is not deployed or physically qualified. Preserve existing calibration and complete the temporary practice-map restoration separately.
+
 ## October 22: three-camera source preparation
 
 See [three-camera shop preparation](THREE_CAMERA_SHOP_2026-10-22.md) for the LEFT/rear/RIGHT LL4

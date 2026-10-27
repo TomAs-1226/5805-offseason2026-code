@@ -1,5 +1,9 @@
 # Deltas, defects, and deliberate divergences
 
+## October 26 startup and throughput candidate
+
+The Numbers-only offline candidate verifies startup vision seeding while disabled, increases selected auto pace, and adds bounded, saved floor/indexer shooting voltage controls. See [startup, auto and transport throughput](STARTUP_AUTO_THROUGHPUT_2026-10-26.md) for source scope and shop checks. No Catalyst library behavior changed. Targeted software checks, independent review and offline assembly pass; deployment and physical qualification remain pending.
+
 ## October 15: deployed sideways bump crossings
 
 The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older

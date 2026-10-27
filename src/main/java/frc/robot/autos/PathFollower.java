@@ -45,7 +45,7 @@ public final class PathFollower {
      */
     public record Limits(double accelMps2, double decelMps2, double cornerFloorMps, double endToleranceM) {
         /** First values for Numbers: well inside what a 60 kg swerve on carpet does. */
-        public static final Limits DEFAULT = new Limits(3.5, 3.0, 0.7, 0.07);
+        public static final Limits DEFAULT = new Limits(3.5, 4.0, 0.7, 0.07);
     }
 
     /**

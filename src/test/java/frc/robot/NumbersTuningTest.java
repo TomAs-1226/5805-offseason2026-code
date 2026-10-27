@@ -11,6 +11,29 @@ import org.junit.jupiter.api.io.TempDir;
 import org.wpilib.networktables.NetworkTableInstance;
 
 class NumbersTuningTest {
+  @Test void shootingTransportSavesOnlyDisabledAndReloadsWithoutChangingShotTune() throws Exception {
+    Path file = directory.resolve("transport.properties");
+    try (var nt = NetworkTableInstance.create()) {
+      NumbersTuning tuning = new NumbersTuning(nt, file);
+      assertEquals(11.5, nt.getEntry(frc.robot.conveyor.Conveyor.SHOOT_VOLTS_KEY).getDouble(0));
+      assertEquals(11.0, nt.getEntry(frc.robot.feeder.Feeder.SHOOT_VOLTS_KEY).getDouble(0));
+      nt.getEntry(frc.robot.conveyor.Conveyor.SHOOT_VOLTS_KEY).setDouble(11.8);
+      nt.getEntry(frc.robot.feeder.Feeder.SHOOT_VOLTS_KEY).setDouble(11.2);
+      nt.getEntry(ShooterConfig.RPM_TRIM_KEY).setDouble(1.08);
+      tuning.periodic(false, 0);
+      tuning.periodic(false, 1);
+      assertFalse(Files.exists(file), "an enabled volley must never perform a tuning file write");
+      tuning.periodic(true, 1.1);
+      assertFalse(tuning.pending());
+    }
+    try (var restarted = NetworkTableInstance.create()) {
+      new NumbersTuning(restarted, file);
+      assertEquals(11.8, restarted.getEntry(frc.robot.conveyor.Conveyor.SHOOT_VOLTS_KEY).getDouble(0));
+      assertEquals(11.2, restarted.getEntry(frc.robot.feeder.Feeder.SHOOT_VOLTS_KEY).getDouble(0));
+      assertEquals(1.08, restarted.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
+    }
+  }
+
   @TempDir Path directory;
 
   @Test void additiveScoringCorrectionDefaultsWithoutRewritingOldTuneAndPersistsWhenEdited() throws Exception {

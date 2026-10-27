@@ -2,6 +2,8 @@ package frc.robot.feeder;
 
 import frc.lib.catalyst.mechanisms.RollerMechanism;
 import frc.robot.Constants;
+import org.wpilib.networktables.NetworkTableEntry;
+import org.wpilib.networktables.NetworkTableInstance;
 
 /**
  * Feeder roller subsystem: the last stage that pushes fuel into the shooter wheels.
@@ -18,7 +20,10 @@ public class Feeder {
 
   // 581 FeederState voltages (frc.robot.feeder.FeederState), as 581's comp bot had them on
   // 2026-09-18. BALL_FILLING and INTAKING were 1.0 and -1.0 V when this robot was ported in July.
-  private static final double SHOOT_VOLTAGE = 10.5; // SHOOT
+  public static final String SHOOT_VOLTS_KEY = "/Catalyst/Numbers/Hopper/IndexerShootVolts";
+  public static final double DEFAULT_SHOOT_VOLTS = 11.0;
+  public static final double MIN_SHOOT_VOLTS = 8.0;
+  public static final double MAX_SHOOT_VOLTS = 12.0;
   private static final double BALL_FILLING_VOLTAGE = 1.5; // BALL_FILLING
   // INTAKING is NEGATIVE: the feeder runs backward while intaking to push fuel back down and stop
   // it reaching the shooter prematurely.
@@ -33,6 +38,8 @@ public class Feeder {
   private static final double SUPPLY_CURRENT_LIMIT_AMPS = 10.0;
 
   private final RollerMechanism mechanism;
+  private final NetworkTableEntry shootVolts =
+      NetworkTableInstance.getDefault().getEntry(SHOOT_VOLTS_KEY);
 
   /** Constructs the feeder and its two aligned rollers from {@link Constants} CAN IDs. */
   public Feeder() {
@@ -52,9 +59,11 @@ public class Feeder {
                 .build());
   }
 
-  /** Runs at 10.5 V to push fuel into the shooter (581 FeederState.SHOOT). */
+  /** Runs the saved shooting voltage (11 V default), after the manager's readiness checks. */
   public void shoot() {
-    mechanism.getMotor().setVoltage(SHOOT_VOLTAGE);
+    double volts = shootVolts.getDouble(DEFAULT_SHOOT_VOLTS);
+    mechanism.getMotor().setVoltage(Double.isFinite(volts)
+        ? Math.clamp(volts, MIN_SHOOT_VOLTS, MAX_SHOOT_VOLTS) : DEFAULT_SHOOT_VOLTS);
   }
 
   /** Creeps at 1 V to stage fuel up to the tower (581 FeederState.BALL_FILLING). */

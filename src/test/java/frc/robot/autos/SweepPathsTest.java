@@ -560,7 +560,7 @@ class SweepPathsTest {
     void traversalPaceIncreasesWithoutFasterShallowTurnInOrBrakingOnTheRamp() {
         List<List<PathPoint>> shallow = AutoRoutines.trenchBumpPaths(false, false);
         List<List<PathPoint>> deep = AutoRoutines.trenchBumpPaths(false, true);
-        assertEquals(3.4, shallow.get(0).get(1).maxSpeedMps(), 1e-9);
+        assertEquals(4.0, shallow.get(0).get(1).maxSpeedMps(), 1e-9);
         assertEquals(2.2, shallow.get(0).get(2).maxSpeedMps(), 1e-9);
         assertEquals(2.6, shallow.get(0).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.6, shallow.get(0).get(4).maxSpeedMps(), 1e-9);
@@ -579,7 +579,7 @@ class SweepPathsTest {
         for (List<List<PathPoint>> paths : List.of(shallow, deep)) {
             for (int out : new int[] {0, 3}) {
                 List<PathPoint> points = paths.get(out);
-                assertEquals(3.2, points.get(points.size() - 1).maxSpeedMps(), 1e-9);
+                assertEquals(3.6, points.get(points.size() - 1).maxSpeedMps(), 1e-9);
             }
             List<PathPoint> back = paths.get(1);
             double stopX = back.get(back.size() - 1).x();

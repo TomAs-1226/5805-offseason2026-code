@@ -370,7 +370,7 @@ class AutoRoutinesTest {
             assertEquals(7.60, path.get(4).x(), EPS);
             for (int i = 0; i < path.size(); i++) {
                 assertEquals(right ? 90 : -90, path.get(i).headingDeg(), EPS);
-                assertTrue(path.get(i).maxSpeedMps() <= (i < 2 ? 3.4 : 3.2),
+                assertTrue(path.get(i).maxSpeedMps() <= (i < 2 ? 4.0 : 3.6),
                         "same trench/sweep caps as current collection autos");
             }
         }
@@ -432,7 +432,7 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    double maximum = i == 0 ? 1.4 : 0.9;
+                    double maximum = i == 0 ? 1.4 : 1.1;
                     assertEquals(new RoutineStep.AimedShot(0.6, maximum, i == 1),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
@@ -449,15 +449,15 @@ class AutoRoutinesTest {
     void firstVolleySpendsOnlySpareTimeAndNeverShortensItsOrdinaryMinimum() {
         assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
         assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(8), EPS);
-        assertEquals(.8, AutoRoutines.firstVolleyFinishSeconds(9.6), EPS);
+        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(9.6), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.0), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
-        for (double elapsed = 0; elapsed <= 9.8; elapsed += .025) {
+        for (double elapsed = 0; elapsed <= 9.6; elapsed += .025) {
             double finish = AutoRoutines.firstVolleyFinishSeconds(elapsed);
             assertTrue(finish >= .6 && finish <= 1.4);
-            assertTrue(elapsed + finish <= 10.4 + EPS,
+            assertTrue(elapsed + finish <= 10.2 + EPS,
                     "when the minimum fits, preserve .1 s for admission handoff");
         }
         for (boolean right : new boolean[] {false, true}) {

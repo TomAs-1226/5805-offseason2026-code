@@ -24,7 +24,7 @@ class BumpRunUpTest {
         var path=points(right,red,leg);var c=BumpTraversal.find(path);var guard=new BumpTraversal(path);
         assertEquals(1.4,speed(tick(guard,c,0,1.4)),1e-9);
         var fast=tick(guard,c,.02,1.4);
-        assertEquals(1.5,speed(fast),1e-9);
+        assertEquals(1.54,speed(fast),1e-9);
         assertTrue(speed(fast)>1.4+PathFollower.Limits.DEFAULT.accelMps2()*.02);
         assertEquals(c.direction(),Math.signum(fast.vx()));
         assertTrue(guard.controlsApproach());
@@ -49,7 +49,7 @@ class BumpRunUpTest {
     var path=points(false,true,1);var c=BumpTraversal.find(path);var guard=new BumpTraversal(path);
     BumpTraversal.Result fast=tick(guard,c,0,1.4);
     for(int i=1;i<=20;i++) fast=tick(guard,c,i*.02,1.4);
-    assertEquals(3.4,speed(fast),1e-9);
+    assertEquals(4.2,speed(fast),1e-9);
     var ramp=guard.update(output(c,1.4,c.entryProgressM()+.8,false),
         c.centerX()-c.direction()*.90,c.laneY(),c.headingDeg(),4,true,.42);
     assertTrue(ramp.physicalCrossing());assertFalse(guard.controlsApproach());
@@ -94,9 +94,9 @@ class BumpRunUpTest {
       for(int leg:new int[]{1,3,4}) {
         var path=points(right,red,leg);var c=BumpTraversal.find(path);var guard=new BumpTraversal(path);
         tick(guard,c,0,1.4);
-        assertEquals(1.5,speed(tick(guard,c,.02,1.4)),1e-9);
+        assertEquals(1.54,speed(tick(guard,c,.02,1.4)),1e-9);
         var delayed=tick(guard,c,.14,1.4);
-        assertEquals(2.0,speed(delayed),1e-9,"120ms delay uses at most100ms acceleration integration");
+        assertEquals(2.24,speed(delayed),1e-9,"120ms delay uses at most100ms acceleration integration");
         assertEquals(c.direction(),Math.signum(delayed.vx()));
         assertEquals("RUN UP",guard.status());
         assertFalse(delayed.shotAllowed());assertFalse(delayed.completionAllowed());
@@ -104,9 +104,12 @@ class BumpRunUpTest {
 
         var elapsed=tick(guard,c,.62,1.4);
         assertEquals("RUN UP HANDOFF",guard.status(),"the .60s burst expires by actual time, not capped dt");
-        assertEquals(1.7,speed(elapsed),1e-9);
+        assertEquals(1.84,speed(elapsed),1e-9);
         var later=tick(guard,c,1.20,1.4);
-        assertEquals(1.4,speed(later),1e-9);
+        assertEquals(1.44,speed(later),1e-9);
+        assertEquals("RUN UP HANDOFF",guard.status(),"remaining momentum is ordinary deceleration, not a new burst");
+        var settled=tick(guard,c,1.5,1.4);
+        assertEquals(1.4,speed(settled),1e-9);
         assertFalse(guard.controlsApproach(),"a controller delay cannot renew the fast burst");
       }
   }
@@ -142,7 +145,7 @@ class BumpRunUpTest {
     for(int i=1;i<=20;i++) tick(guard,c,i*.02,1.4);
     var handoff=guard.update(output(c,1.4,c.entryProgressM()+1,false),
         c.centerX()-c.direction()*.50,c.laneY(),c.headingDeg(),0,true,.42);
-    assertEquals(3.4-PathFollower.Limits.DEFAULT.decelMps2()*.02,speed(handoff),1e-9);
+    assertEquals(4.2-PathFollower.Limits.DEFAULT.decelMps2()*.02,speed(handoff),1e-9);
     assertEquals("RUN UP HANDOFF",guard.status());
     var zero=tick(guard,c,.44,0);
     assertEquals(0,speed(zero),1e-9);assertFalse(guard.controlsApproach());

@@ -401,15 +401,15 @@ public final class AutoRoutines {
                 }).withName("Center back-and-shoot");
     }
     /** Reserve a complete short bump-out cycle, including its normal bounded stationary volley. */
-    static final double SWEEP_2_RESERVE_S = 9.3;
+    static final double SWEEP_2_RESERVE_S = 9.5;
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
 
-    private static final double TRENCH_SPEED = 3.4;
-    private static final double SWEEP_SPEED = 3.2;
+    private static final double TRENCH_SPEED = 4.0;
+    private static final double SWEEP_SPEED = 3.6;
     /** Preserve shallow turn-in bounds at the centre line; accelerate only once sweeping inward. */
     private static final double SHALLOW_ENTRY_SPEED = 2.6;
     /** Keep momentum through the ramp with the existing 70 A auto travel supply allowance. */
-    static final double BUMP_SPEED = 3.0;
+    static final double BUMP_SPEED = 3.4;
 
     /** Plan moving-shot legs at the requested half-speed scoring limit; other legs are unchanged. */
     private static final double SHOOTING_SPEED = frc.robot.aiming.ShotAim.SCORE_SPEED_CAP_MPS;
@@ -599,7 +599,7 @@ public final class AutoRoutines {
      * meaningful finish window whether or not the camera is fresh; all normal shot gates still apply.
      */
     private static final double BLIND_SHOT_SHORTEST_S = 0.6;
-    private static final double BLIND_SHOT_LONGEST_S = 0.9;
+    private static final double BLIND_SHOT_LONGEST_S = 1.1;
     private static final double FIRST_VOLLEY_MAX_S = 1.4;
     private static final double FIRST_VOLLEY_HANDOFF_S = .1;
 

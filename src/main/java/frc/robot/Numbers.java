@@ -697,6 +697,10 @@ public final class Numbers {
       Scheduler.getDefault().run();
       SystemCoreStatus.getInstance().publish();
     }
+    // Camera acquisition is a startup service, independent of enabling or mechanism homing.
+    CatalystLog.log("Numbers/Vision/StartupSeeded", vision.isSeeded());
+    CatalystLog.log("Numbers/Vision/AcquiringInitialPose",
+        frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get() && !vision.isSeeded());
     CatalystLog.log("Numbers/Localization/Recovery/Enabled", physics.visionRecoveryEnabled());
     CatalystLog.log("Numbers/Localization/Recovery/Count", physics.visionRecoveryCount());
     CatalystLog.log("Numbers/Localization/Recovery/Samples", (long) physics.visionRecoverySamples());
@@ -2304,6 +2308,7 @@ public final class Numbers {
       config.addCamera(newTagCamera(camera));
     }
     return config
+        .seedFromVision(true)
         .poseSink(new VisionPoseSink() {
           @Override
           public Pose2d getPose() {

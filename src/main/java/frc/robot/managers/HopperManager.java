@@ -451,6 +451,8 @@ public class HopperManager {
       case SCORE_AND_INTAKE, FEED_AND_INTAKE -> {
         // Feeding retains its forward collection assist; automatic clearing must not reverse it.
         intake.intakeWithoutJamRecovery();
+        conveyor.shoot();
+        feeder.shoot();
       }
       case PREPARE_SCORE -> {
         if (prepareCompactionAllowed && !scoreSweepFeedingStarted) {
@@ -471,6 +473,7 @@ public class HopperManager {
         deployPose = shouldBeastMode ? DeployPose.BEAST_MODE_COMPACTION : DeployPose.SCORE_COMPACTION;
         runScoreSweep();
         conveyor.shoot();
+        feeder.shoot();
       }
       case IDLE_STOWED -> {
         // 581 re-issues the full stow every loop as a latching guard.
@@ -479,6 +482,7 @@ public class HopperManager {
         feeder.idle();
       }
       case FEED -> {
+        feeder.shoot();
         if (timeout(compactionDelaySeconds.get())) {
           commandDeploy(DeployPose.FEED_COMPACTION);
           intake.idle();

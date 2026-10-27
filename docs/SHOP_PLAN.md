@@ -1,5 +1,9 @@
 # Shop plan: last session before the competition
 
+## October 26: startup vision and throughput candidate
+
+Use [startup, auto and transport throughput](STARTUP_AUTO_THROUGHPUT_2026-10-26.md) for disabled startup-seed, saved-voltage, loaded ball-flow and staged auto geometry checks. Software checks and offline assembly pass; deployment and physical qualification remain pending.
+
 ## October 15: deployed sideways bump crossings
 
 The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older

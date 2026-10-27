@@ -12,7 +12,7 @@ import org.wpilib.simulation.DriverStationSim;
 class NumbersThreeCameraFusionTest {
   @Test void allThreeMultiTagSourcesReachNativeAndFrameworkControlPose() throws Exception {
     assertTrue(HAL.initialize());
-    DriverStationSim.setDsAttached(true);
+    DriverStationSim.setDsAttached(false);
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
     Thread.sleep(100);
@@ -21,6 +21,8 @@ class NumbersThreeCameraFusionTest {
     robot.drive.resetPose(new Pose2d(3,3,Rotation2d.ZERO));
     for(int i=0;i<20;i++) {robot.periodic();Thread.sleep(20);}
     var nt=NetworkTableInstance.getDefault();
+    assertFalse(robot.vision.isSeeded(), "without tags startup must not invent a field position");
+    assertTrue(nt.getEntry("/Catalyst/Numbers/Vision/AcquiringInitialPose").getBoolean(false));
     // A single test-only shot consumer reads the actual shared fused pose; no camera owns an aim.
     var shotConsumer=new frc.robot.aiming.ShotAim(new frc.robot.aiming.AimDriveShaper(
         new frc.robot.aiming.AimDriveShaper.Config(),
@@ -31,6 +33,12 @@ class NumbersThreeCameraFusionTest {
     double minX=Double.POSITIVE_INFINITY,maxX=Double.NEGATIVE_INFINITY,maxYaw=0;
     double minReference=Double.POSITIVE_INFINITY,maxReference=Double.NEGATIVE_INFINITY;
     for(int frame=0;frame<30;frame++) {
+      if (frame == 5) {
+        assertTrue(robot.vision.isSeeded(), "startup periodic must seed before any DS attaches or enable");
+        assertTrue(robot.drive.getPose().getX() > 3.4);
+        DriverStationSim.setDsAttached(true);
+        DriverStationSim.notifyNewData();
+      }
       for(var camera:Constants.Vision.ALL) {
         var table=nt.getTable(camera.name());
         table.getEntry("tv").setDouble(1);
@@ -44,7 +52,8 @@ class NumbersThreeCameraFusionTest {
         table.getEntry("botpose_orb_wpiblue").setDoubleArray(pose);
       }
       nt.flush();Thread.sleep(20);
-      robot.vision.periodic();robot.periodic();
+      robot.periodic();
+      assertFalse(org.wpilib.driverstation.RobotState.isEnabled());
       var fused=robot.cameraRig().nativePose();
       shotConsumer.updateMeasuredMotion(org.wpilib.system.Timer.getTimestamp(),fused.getX(),fused.getY(),
           fused.getRotation().getRadians(),0,0,0,0,0,2.5,3);
@@ -66,6 +75,8 @@ class NumbersThreeCameraFusionTest {
     assertTrue(rig.controlPose().getX()>3.3,"the same observations reach PhysicsCore's framework pose");
     assertEquals(robot.physics.motion().pose(),rig.controlPose());
     assertTrue(Double.isFinite(rig.acceptedFixAgeSeconds()));
+    assertTrue(nt.getEntry("/Catalyst/Numbers/Vision/StartupSeeded").getBoolean(false));
+    assertFalse(nt.getEntry("/Catalyst/Numbers/Vision/AcquiringInitialPose").getBoolean(true));
     assertTrue(maxX-minX<.03,"2->1->2 solver tags do not oscillate the stationary fused pose");
     assertTrue(maxYaw<1,"changing primary/tag count does not steer the gyro heading");
     System.out.printf("[three-camera] stationary position spread=%.9fm yaw max=%.9fdeg reference spread=%.9fdeg%n",
@@ -82,7 +93,7 @@ class NumbersThreeCameraFusionTest {
         table.getEntry("botpose_orb_wpiblue").setDoubleArray(pose);
       }
       nt.flush();Thread.sleep(20);
-      robot.vision.periodic();robot.periodic();
+      robot.periodic();
     }
     assertTrue(robot.vision.getTotalAccepted()>=beforeDropout+20,
         "side camera poses keep refreshing when the rear stops publishing");

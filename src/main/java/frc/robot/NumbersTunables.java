@@ -14,7 +14,7 @@ import java.util.List;
  * EXPO), and the Console only draws sliders and switches.
  *
  * <p>Shot/intake settings have an explicit file-backed allowlist. Shooter gains apply only disabled;
- * raw motor voltages and setup requests are never saved or offered as shot tuning.
+ * only bounded shooting/collection outputs are saved; setup requests and manual test outputs are not.
  */
 final class NumbersTunables {
   private NumbersTunables() {}
@@ -174,6 +174,10 @@ final class NumbersTunables {
     t.add(Tunable.number(frc.robot.shooter.ShooterGainTuning.KV_KEY, "Flywheel kV (applies disabled)", shot,
         0.0, 1.0, 0.01, "A/rps"));
     String hopper = "Intake and hopper (saved on disable)";
+    t.add(Tunable.number(frc.robot.conveyor.Conveyor.SHOOT_VOLTS_KEY, "Shooting floor voltage", hopper,
+        frc.robot.conveyor.Conveyor.MIN_SHOOT_VOLTS, frc.robot.conveyor.Conveyor.MAX_SHOOT_VOLTS, 0.1, "V"));
+    t.add(Tunable.number(frc.robot.feeder.Feeder.SHOOT_VOLTS_KEY, "Shooting indexer voltage", hopper,
+        frc.robot.feeder.Feeder.MIN_SHOOT_VOLTS, frc.robot.feeder.Feeder.MAX_SHOOT_VOLTS, 0.1, "V"));
     t.add(Tunable.number(frc.robot.intake.Intake.COLLECTION_VOLTS_KEY, "Collection roller voltage", hopper,
         frc.robot.intake.Intake.MIN_COLLECTION_VOLTS, frc.robot.intake.Intake.MAX_COLLECTION_VOLTS, 0.1, "V"));
     t.add(Tunable.number(SWEEP_SECONDS, "Agitation reference sweep time", hopper, 0.0, 3.0, 0.05, "s"));

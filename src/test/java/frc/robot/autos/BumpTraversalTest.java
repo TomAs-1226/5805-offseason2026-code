@@ -31,7 +31,7 @@ class BumpTraversalTest {
         assertFalse(initial.completionAllowed());
         guard.update(output(-3, 180, false, 1), crossing.centerX(), crossing.laneY(), 180, 9, true, .1);
         var slipped = guard.update(output(0, 150, true, 100), 2.1, crossing.laneY(), 180, 9, true, .2);
-        assertEquals(-3.5, slipped.vx());
+        assertEquals(-4.0, slipped.vx());
         assertEquals(180, slipped.headingDeg());
         assertFalse(slipped.completionAllowed());
         assertFalse(slipped.shotAllowed());
@@ -81,7 +81,7 @@ class BumpTraversalTest {
         BumpTraversal guard = new BumpTraversal(points);
         guard.update(output(-3, 180, false, 1), crossing.centerX(), crossing.laneY(), 180, 9, true, 0);
         var crest = guard.update(output(-3, 180, false, 1), crossing.centerX(), crossing.laneY(), 180, 0, true, .1);
-        assertEquals(-AutoRoutines.BUMP_SPEED, crest.vx());
+        assertEquals(-3.4, crest.vx(), 1e-9, "level crests retain the nominal crossing speed cap");
         assertFalse(crest.completionAllowed());
         assertFalse(crest.shotAllowed());
         var noFix = new BumpTraversal(points).update(output(0, 150, true, 100), 2.1, 5.464,
@@ -104,10 +104,10 @@ class BumpTraversalTest {
                         assertEquals(3 * crossing.direction(), first.vx(), 1e-9);
                         var next = guard.update(output(3 * crossing.direction(), crossing.headingDeg(), false, 0),
                                 crossing.centerX(), crossing.laneY(), crossing.headingDeg(), 4, true, .1);
-                        assertTrue(Math.abs(next.vx()) <= 3.35 + 1e-9, "boost retains authored acceleration");
+                        assertEquals(3.5, Math.abs(next.vx()), 1e-9, "crossing gains at most 5m/s² for 100ms");
                         var result = guard.update(output(3 * crossing.direction(), crossing.headingDeg(), false, 0),
                                 crossing.centerX(), crossing.laneY(), crossing.headingDeg(), 4, true, .2);
-                        assertEquals(3.5 * crossing.direction(), result.vx(), 1e-9);
+                        assertEquals(4.0 * crossing.direction(), result.vx(), 1e-9);
                         assertEquals(0, result.vy());
                         assertEquals(crossing.headingDeg(), result.headingDeg());
                         assertFalse(result.completionAllowed());
@@ -159,7 +159,7 @@ class BumpTraversalTest {
                     c.centerX(), c.laneY(), c.headingDeg(), 8, true, 0);
             var delayed = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
                     c.centerX(), c.laneY(), c.headingDeg(), 8, true, .12);
-            assertEquals(3.35, Math.abs(delayed.vx()), 1e-9);
+            assertEquals(3.5, Math.abs(delayed.vx()), 1e-9);
             assertEquals(c.direction(), Math.signum(delayed.vx()));
             assertFalse(delayed.completionAllowed());
             assertFalse(delayed.shotAllowed());
@@ -238,7 +238,7 @@ class BumpTraversalTest {
                 assertEquals("OUTSIDE SAFE LANE", guard.status());
                 var restarting = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
                     c.centerX(), c.laneY() + .08, c.headingDeg(), 6, true, .12);
-                assertTrue(Math.hypot(restarting.vx(), restarting.vy()) <= .02 * 3.5 + 1e-9,
+                assertTrue(Math.hypot(restarting.vx(), restarting.vy()) <= .02 * 5.0 + 1e-9,
                     "lateral correction cannot exceed the fresh acceleration budget after a stop");
                 assertTrue(restarting.vy() < 0);
                 assertFalse(restarting.shotAllowed());
