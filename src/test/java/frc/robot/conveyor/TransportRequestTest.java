@@ -17,10 +17,10 @@ class TransportRequestTest {
     var feederMotor = indexer.getMechanism().getMotor().getTalonFX();
     try {
       floor.shoot(); indexer.shoot();
-      assertEquals(11.5, assertInstanceOf(VoltageOut.class, floorMotor.getAppliedControl()).Output, 1e-9);
-      assertEquals(11.0, assertInstanceOf(VoltageOut.class, feederMotor.getAppliedControl()).Output, 1e-9);
+      assertEquals(12.0, assertInstanceOf(VoltageOut.class, floorMotor.getAppliedControl()).Output, 1e-9);
+      assertEquals(12.0, assertInstanceOf(VoltageOut.class, feederMotor.getAppliedControl()).Output, 1e-9);
       floor.initialShot();
-      assertEquals(11.5, assertInstanceOf(VoltageOut.class, floorMotor.getAppliedControl()).Output, 1e-9);
+      assertEquals(12.0, assertInstanceOf(VoltageOut.class, floorMotor.getAppliedControl()).Output, 1e-9);
       var nt = org.wpilib.networktables.NetworkTableInstance.getDefault();
       nt.getEntry(Conveyor.SHOOT_VOLTS_KEY).setDouble(9.4);
       nt.getEntry(Feeder.SHOOT_VOLTS_KEY).setDouble(10.2);
@@ -35,8 +35,8 @@ class TransportRequestTest {
       nt.getEntry(Conveyor.SHOOT_VOLTS_KEY).setDouble(Double.NaN);
       nt.getEntry(Feeder.SHOOT_VOLTS_KEY).setDouble(Double.POSITIVE_INFINITY);
       floor.shoot(); indexer.shoot();
-      assertEquals(11.5, assertInstanceOf(VoltageOut.class, floorMotor.getAppliedControl()).Output, 1e-9);
-      assertEquals(11.0, assertInstanceOf(VoltageOut.class, feederMotor.getAppliedControl()).Output, 1e-9);
+      assertEquals(12.0, assertInstanceOf(VoltageOut.class, floorMotor.getAppliedControl()).Output, 1e-9);
+      assertEquals(12.0, assertInstanceOf(VoltageOut.class, feederMotor.getAppliedControl()).Output, 1e-9);
       floor.ballFilling(); indexer.ballFilling();
       assertEquals(1.0, assertInstanceOf(VoltageOut.class, floorMotor.getAppliedControl()).Output, 1e-9);
       assertEquals(1.5, assertInstanceOf(VoltageOut.class, feederMotor.getAppliedControl()).Output, 1e-9);

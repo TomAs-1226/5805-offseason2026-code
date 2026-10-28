@@ -53,6 +53,41 @@ class CameraSetupTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup.require_disabled(disabled(), setup.control_age_seconds(2_000_000, 900_000), True)
 
+    def test_unchanged_control_word_requires_advancing_fresh_disabled_robot_loop(self):
+        witness = setup.DisabledLoopWitness()
+        frame = lambda seq, enabled=False: json.dumps(
+            dict(schemaVersion=1, sequence=seq, enabled=enabled))
+        self.assertFalse(witness.observe(frame(10), .02, 1.0))
+        self.assertFalse(witness.observe(frame(10), .02, 1.02))
+        self.assertTrue(witness.observe(frame(11), .02, 1.04))
+        setup.require_disabled(disabled(), 400, True, live_disabled=True)
+        self.assertFalse(witness.observe(frame(11), .02, 1.30))
+        self.assertFalse(witness.observe(frame(12, True), .02, 1.32))
+        self.assertFalse(witness.observe(frame(13), .02, 1.34))
+        self.assertTrue(witness.observe(frame(14), .02, 1.36))
+        self.assertFalse(witness.observe(frame(15), .26, 1.38))
+        for raw, age, connected in [(None, 0, True), (disabled(), -1, True),
+                                    (disabled(), float('nan'), True), (disabled(), 4, False)]:
+            with self.assertRaises(ValueError):
+                setup.require_disabled(raw, age, connected, live_disabled=True)
+        for bit in (58, 59, 60):
+            raw = (int.from_bytes(disabled(), 'little') | (1 << bit)).to_bytes(8, 'little')
+            with self.assertRaises(ValueError):
+                setup.require_disabled(raw, 400, True, live_disabled=True)
+
+    def test_loop_witness_rejects_malformed_enabled_stale_and_reset_snapshots(self):
+        for bad in [None, '{}', '[]', '{',
+                    '{"schemaVersion":1,"sequence":3,"enabled":"false"}',
+                    '{"schemaVersion":1,"sequence":true,"enabled":false}']:
+            witness = setup.DisabledLoopWitness()
+            self.assertFalse(witness.observe(bad, .01, 1))
+        witness = setup.DisabledLoopWitness()
+        frame = lambda seq: json.dumps(dict(schemaVersion=1, sequence=seq, enabled=False))
+        witness.observe(frame(10), .01, 1)
+        self.assertTrue(witness.observe(frame(11), .01, 1.02))
+        self.assertFalse(witness.observe(frame(1), .01, 1.04))
+        self.assertTrue(witness.observe(frame(2), .01, 1.06))
+
     def test_partial_patch_rejects_unknown_mount_or_wrong_type(self):
         profile = {'exposure': 1, 'cameraPose': [0]*6}
         self.assertEqual({'exposure': 2}, setup.validate_patch({'exposure': 2}, profile))

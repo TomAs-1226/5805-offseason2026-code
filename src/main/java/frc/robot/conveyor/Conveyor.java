@@ -12,14 +12,14 @@ import org.wpilib.networktables.NetworkTableInstance;
  * "dumb" open-loop roller with no self-transitions; {@code HopperManager} commands every state each
  * loop via the plain {@code void} methods below.
  *
- * <p>Hardware: leader = conveyor top motor (CAN 18, Clockwise_Positive), follower = conveyor bottom
- * motor (CAN 19), driven the same direction (aligned). Both coast on neutral; the mechanism bus.
+ * <p>Hardware: leader = conveyor top motor (CAN 26, Clockwise_Positive), follower = conveyor bottom
+ * motor (CAN 25), driven the same direction (aligned). Both coast on neutral; the mechanism bus.
  */
 public class Conveyor {
 
   /** Bounded, file-backed shooting-stage setting; staging and neutral use their own outputs. */
   public static final String SHOOT_VOLTS_KEY = "/Catalyst/Numbers/Hopper/FloorShootVolts";
-  public static final double DEFAULT_SHOOT_VOLTS = 11.5;
+  public static final double DEFAULT_SHOOT_VOLTS = 12.0;
   public static final double MIN_SHOOT_VOLTS = 8.0;
   public static final double MAX_SHOOT_VOLTS = 12.0;
   // INITIAL_SHOT retains its separate state but shares the saved shooting-stage voltage.
@@ -58,7 +58,7 @@ public class Conveyor {
                 .build());
   }
 
-  /** Runs the saved shooting voltage (11.5 V default) only when the hopper requests a shot. */
+  /** Runs the saved shooting voltage (12 V default) only when the hopper requests a shot. */
   public void shoot() {
     mechanism.getMotor().setVoltage(shootVoltage());
   }

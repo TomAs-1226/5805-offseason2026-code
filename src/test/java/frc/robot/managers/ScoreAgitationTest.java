@@ -4,18 +4,25 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class ScoreAgitationTest {
-  @Test void confirmedHalfwayReopenAndSecondPassUseExactlyOneFasterFinish() {
+  private static final double FIRST_PASS_SECONDS = .46;
+  @Test void deeperSlowerFirstPassAndConfirmedReopenRetainOriginalFasterFinish() {
     var p = new ScoreAgitation(11.8, 7, .65);
-    double firstSpeed = p.targetSpeedInchesPerSecond();
-    assertEquals(9.4, p.update(.325, 9.4, 9.4, true), 1e-9);
+    double referenceSpeed = 4.8 / .65;
+    assertEquals(referenceSpeed * .85, p.targetSpeedInchesPerSecond(), 1e-9);
+    assertEquals(8.92, p.firstPassEndInches(), 1e-9);
+    assertTrue(p.firstPassEndInches() < 9.4, "first pass goes beyond the former halfway target");
+    double earlyGoal = p.update(.1, 11.8, 11.8, true);
+    assertEquals(11.8 - referenceSpeed * .85 * .1, earlyGoal, 1e-9);
+    assertTrue(earlyGoal > 11.8 - referenceSpeed * .1, "the first inward target advances more slowly");
+    assertEquals(8.92, p.update(FIRST_PASS_SECONDS - .1, 8.92, 8.92, true), 1e-9);
     assertEquals(ScoreAgitation.Phase.REOPEN, p.phase());
-    assertEquals(9.525, p.update(.06, 9.4, 9.4, true), 1e-9);
-    assertEquals(9.65, p.update(.06, 9.525, 9.525, true), 1e-9);
+    assertEquals(9.045, p.update(.06, 8.92, 8.92, true), 1e-9);
+    assertEquals(9.17, p.update(.06, 9.045, 9.045, true), 1e-9);
     assertFalse(p.reopened(), "target arrival alone cannot prove physical movement");
-    assertEquals(9.65, p.update(.02, 9.65, 9.65, true), 1e-9);
+    assertEquals(9.17, p.update(.02, 9.17, 9.17, true), 1e-9);
     assertTrue(p.reopened());
-    assertEquals(firstSpeed * 1.5, p.targetSpeedInchesPerSecond(), 1e-9);
-    assertEquals(9.65 - firstSpeed * 1.5 * .1, p.update(.1, 9.65, 9.65, true), 1e-9);
+    assertEquals(referenceSpeed * 1.5, p.targetSpeedInchesPerSecond(), 1e-9);
+    assertEquals(9.17 - referenceSpeed * 1.5 * .1, p.update(.1, 9.17, 9.17, true), 1e-9);
     assertEquals(7, p.update(1, 8, 8, true), 1e-9);
     assertTrue(p.complete());
     for (int i = 0; i < 200; i++) assertEquals(7, p.update(.02, 7, 7, true), 1e-9);
@@ -23,12 +30,12 @@ class ScoreAgitationTest {
 
   @Test void laggingFirstPassMustArriveBeforeTheOutwardTargetBegins() {
     var p = new ScoreAgitation(11.8, 7, .65);
-    assertEquals(9.4, p.update(.325, 10.5, 10.5, true), 1e-9);
+    assertEquals(8.92, p.update(FIRST_PASS_SECONDS, 10.5, 10.5, true), 1e-9);
     assertEquals(ScoreAgitation.Phase.WAIT_FIRST, p.phase());
-    assertEquals(9.4, p.update(.1, 10, 10, true), 1e-9);
-    assertEquals(9.4, p.update(.1, 9.4, 9.4, true), 1e-9);
+    assertEquals(8.92, p.update(.1, 10, 10, true), 1e-9);
+    assertEquals(8.92, p.update(.1, 8.92, 8.92, true), 1e-9);
     assertEquals(ScoreAgitation.Phase.REOPEN, p.phase());
-    assertEquals(9.525, p.update(.06, 9.4, 9.4, true), 1e-9);
+    assertEquals(9.045, p.update(.06, 8.92, 8.92, true), 1e-9);
   }
 
   @Test void aBoundFirstPassTimesOutWithoutAnyOutwardStroke() {
@@ -47,39 +54,39 @@ class ScoreAgitationTest {
 
   @Test void quarterInchArrivalToleranceCannotPretendTheCarriageReopened() {
     var p = new ScoreAgitation(11.8, 7, .65);
-    p.update(.325, 9.4, 9.4, true);
-    assertEquals(9.65, p.update(.12, 9.4, 9.4, true), 1e-9);
+    p.update(FIRST_PASS_SECONDS, 8.92, 8.92, true);
+    assertEquals(9.17, p.update(.12, 8.92, 8.92, true), 1e-9);
     assertFalse(p.reopened());
-    assertEquals(9.65, p.update(.2, 9.4, 9.4, true), 1e-9);
-    assertEquals(9.4, p.update(.16, 9.4, 9.4, true), 1e-9);
+    assertEquals(9.17, p.update(.2, 8.92, 8.92, true), 1e-9);
+    assertEquals(8.92, p.update(.16, 8.92, 8.92, true), 1e-9);
     assertEquals("REOPEN MOVEMENT NOT CONFIRMED", p.skippedReason());
-    assertEquals(7, p.update(1, 9.4, 9.4, true), 1e-9);
+    assertEquals(7, p.update(1, 8.92, 8.92, true), 1e-9);
   }
 
   @Test void staleOrSingleSideProgressCancelsTheOutwardPhaseAndNeverRetriesIt() {
     for (boolean stale : new boolean[] {false, true}) {
       var p = new ScoreAgitation(11.8, 7, .65);
-      p.update(.325, 9.4, 9.4, true);
-      p.update(.06, 9.4, 9.4, true);
-      assertEquals(9.4, p.update(.02, 9.65, stale ? 9.65 : 9.4, !stale), 1e-9);
+      p.update(FIRST_PASS_SECONDS, 8.92, 8.92, true);
+      p.update(.06, 8.92, 8.92, true);
+      assertEquals(8.92, p.update(.02, 9.17, stale ? 9.17 : 8.92, !stale), 1e-9);
       assertFalse(p.reopened());
-      assertEquals(7, p.update(1, 9.65, 9.65, true), 1e-9);
+      assertEquals(7, p.update(1, 9.17, 9.17, true), 1e-9);
       assertEquals(7, p.update(3, 11.8, 11.8, true), 1e-9);
     }
   }
 
   @Test void activeTimePausePreservesEveryPhaseAndItsConfirmationBudget() {
     var p = new ScoreAgitation(11.8, 7, .65);
-    p.update(.325, 10, 10, true);
-    for (int i = 0; i < 50; i++) assertEquals(9.4, p.update(0, 10, 10, true), 1e-9);
+    p.update(FIRST_PASS_SECONDS, 10, 10, true);
+    for (int i = 0; i < 50; i++) assertEquals(8.92, p.update(0, 10, 10, true), 1e-9);
     assertEquals(ScoreAgitation.Phase.WAIT_FIRST, p.phase());
-    p.update(.02, 9.4, 9.4, true);
-    double out = p.update(.06, 9.4, 9.4, true);
-    for (int i = 0; i < 50; i++) assertEquals(out, p.update(0, 9.4, 9.4, true), 1e-9);
+    p.update(.02, 8.92, 8.92, true);
+    double out = p.update(.06, 8.92, 8.92, true);
+    for (int i = 0; i < 50; i++) assertEquals(out, p.update(0, 8.92, 8.92, true), 1e-9);
     p.update(.06, out, out, true);
-    for (int i = 0; i < 50; i++) assertEquals(9.65, p.update(0, out, out, true), 1e-9);
-    p.update(.02, 9.65, 9.65, true);
-    double inward = p.update(.04, 9.65, 9.65, true);
+    for (int i = 0; i < 50; i++) assertEquals(9.17, p.update(0, out, out, true), 1e-9);
+    p.update(.02, 9.17, 9.17, true);
+    double inward = p.update(.04, 9.17, 9.17, true);
     for (int i = 0; i < 50; i++) assertEquals(inward, p.update(0, inward, inward, true), 1e-9);
     assertEquals(ScoreAgitation.Phase.SECOND_IN, p.phase());
   }
@@ -99,8 +106,8 @@ class ScoreAgitationTest {
 
   @Test void shortStrokeReopenStaysInsideItsCapturedStartingPosition() {
     var p = new ScoreAgitation(7.3, 7, .65);
-    assertEquals(7.15, p.update(.325, 7.15, 7.15, true), 1e-9);
-    assertEquals(7.3, p.update(.12, 7.15, 7.15, true), 1e-9);
+    assertEquals(7.12, p.update(FIRST_PASS_SECONDS, 7.12, 7.12, true), 1e-9);
+    assertEquals(7.3, p.update(.12, 7.12, 7.12, true), 1e-9);
     assertEquals(7.3, p.update(.02, 7.3, 7.3, true), 1e-9);
     assertTrue(p.reopened());
     for (int i = 0; i < 50; i++) {

@@ -52,7 +52,7 @@ public class HopperManager {
       new TunableNumber("HopperManager/CompactionDelay", 0.25);
 
   // Two inward passes with a small confirmed reset, then hold. The saved duration remains the
-  // full-stroke reference at first-pass speed; the second pass runs at 1.5 times that target pace.
+  // full-stroke reference pace: the first pass runs at 85%, the second at 1.5 times that pace.
   // These plain NT values are captured once so a live edit cannot reshape an active shot.
   public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.65;
   private final LiveNumber compactionSweepSeconds =
@@ -820,7 +820,7 @@ public class HopperManager {
     else intake.idle();
   }
 
-  /** Active-time profile: halfway in, confirmed small reopen, faster second pass, then hold. */
+  /** Active-time profile: 60% inward at reduced pace, confirmed reopen, faster finish, then hold. */
   private double scoreSweepLengthInches(double now, double measuredInches) {
     double delta = 0;
     if (!scoreSweepStarted) {

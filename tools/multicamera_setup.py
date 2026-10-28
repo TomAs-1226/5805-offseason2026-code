@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import math
 from pathlib import Path
 import time
 import urllib.request
@@ -26,7 +27,13 @@ def request(camera, route, data=None):
                                  method='GET' if data is None else 'POST')
     with urllib.request.urlopen(req, timeout=4) as response:
         body = response.read().decode('utf-8')
-        result = json.loads(body) if body.strip() else None
+        try:
+            result = json.loads(body) if body.strip() else None
+        except json.JSONDecodeError:
+            expected = {'upload-fieldmap': 'upload complete', 'reload-pipeline': 'reloading profile...'}
+            if data is None or body.strip() != expected.get(route.split('?')[0]):
+                raise ValueError('Unexpected non-JSON camera response; inspect before continuing.')
+            result = body.strip()
         if data is not None and (result is False or isinstance(result, dict) and result.get('success') is False):
             raise ValueError('Camera reported a rejected configuration request; inspect before retrying.')
         return result
@@ -45,8 +52,11 @@ def inspect(camera, pipeline):
                 hardware=request(camera, 'hwreport'))
 
 
-def require_disabled(raw, age, connected):
-    if not connected or not valid_control_word(raw) or not 0 <= age <= 1:
+def require_disabled(raw, age, connected, live_disabled=False):
+    # NT suppresses unchanged ControlWord values. Its last-change timestamp is not a heartbeat.
+    # An independently advancing, fresh robot-loop snapshot may confirm the unchanged disabled bit.
+    if not connected or not valid_control_word(raw) or not math.isfinite(age) or age < 0 \
+            or age > 1 and not live_disabled:
         raise ValueError('Fresh connected Driver Station disabled state required; no camera write.')
     word = int.from_bytes(raw, 'little')
     if word & ((1 << 58) | (1 << 59) | (1 << 60)) or not word & (1 << 61):
@@ -58,6 +68,35 @@ def control_age_seconds(now_us, timestamp_us):
     return (now_us-timestamp_us)/1_000_000
 
 
+class DisabledLoopWitness:
+    """A current disabled flag in two advancing robot snapshots, never a cached dashboard boolean."""
+    MAX_AGE_SECONDS = .25
+
+    def __init__(self):
+        self.sequence = None
+        self.last_progress = float('-inf')
+
+    def observe(self, raw, age, now):
+        try:
+            value = json.loads(raw)
+            sequence = value['sequence']
+            if not isinstance(value, dict) or value.get('schemaVersion') != 1 \
+                    or type(sequence) is not int or sequence < 0 \
+                    or value.get('enabled') is not False \
+                    or not math.isfinite(age) or not 0 <= age <= self.MAX_AGE_SECONDS:
+                raise ValueError('not a fresh disabled loop snapshot')
+        except (ValueError, TypeError, KeyError):
+            self.sequence = None
+            self.last_progress = float('-inf')
+            return False
+        if self.sequence is not None and sequence < self.sequence:
+            self.last_progress = float('-inf')
+        elif self.sequence is not None and sequence > self.sequence:
+            self.last_progress = now
+        self.sequence = sequence
+        return 0 <= now - self.last_progress <= self.MAX_AGE_SECONDS
+
+
 class DisabledGuard:
     def __init__(self, robot):
         import ntcore
@@ -65,15 +104,40 @@ class DisabledGuard:
             raise ValueError('Use the field kit pyntcore 2026 client; verify timestamp units before another version can write.')
         self.ntcore = ntcore
         self.inst = ntcore.NetworkTableInstance.create()
-        self.keep = ntcore.MultiSubscriber(self.inst, ['/DriverStation/', '/FMSInfo/'],
+        self.keep = ntcore.MultiSubscriber(self.inst, ['/DriverStation/', '/FMSInfo/',
+                                          '/Catalyst/Numbers/DriverView/State'],
                                           ntcore.PubSubOptions(sendAll=True))
+        self.loop_witness = DisabledLoopWitness()
         self.inst.startClient4('numbers-camera-setup')
         self.inst.setServer(robot)
         deadline = time.monotonic()+6
         while time.monotonic() < deadline and not self.inst.isConnected():
             time.sleep(.1)
         time.sleep(.3)
-        self.check()
+        # DriverView publishes at 10 Hz; two fixed reads 60 ms apart can see the same sequence.
+        witness_deadline = time.monotonic() + 1.0
+        while True:
+            try:
+                self.check()
+                break
+            except ValueError as exc:
+                if str(exc) != 'Fresh connected Driver Station disabled state required; no camera write.' \
+                        or time.monotonic() >= witness_deadline:
+                    self.close()
+                    raise
+                time.sleep(.025)
+
+    def _live_disabled(self):
+        frame = self.inst.getEntry('/Catalyst/Numbers/DriverView/State').getValue()
+        raw = frame.value() if frame.isValid() else None
+        age = control_age_seconds(self.ntcore._now(), frame.time()) if frame.isValid() else float('inf')
+        if isinstance(raw, str) and 0 <= age <= self.loop_witness.MAX_AGE_SECONDS:
+            try:
+                if json.loads(raw).get('enabled') is True:
+                    raise ValueError('Robot loop reports ENABLED; no camera write.')
+            except (json.JSONDecodeError, AttributeError):
+                pass
+        return self.loop_witness.observe(raw, age, time.monotonic())
 
     def check(self):
         def sample(key):
@@ -81,7 +145,8 @@ class DisabledGuard:
             return value if value.isValid() else None
         frame = driver_station_value(sample, 'ControlWord')
         age = float('inf') if frame is None else control_age_seconds(self.ntcore._now(), frame.time())
-        require_disabled(None if frame is None else frame.value(), age, self.inst.isConnected())
+        require_disabled(None if frame is None else frame.value(), age, self.inst.isConnected(),
+                         self._live_disabled())
 
     def close(self):
         self.keep.close()
@@ -158,8 +223,11 @@ def main(argv=None):
         else:
             guard.check()
             response = request(camera, 'upload-fieldmap', verified_fieldmap())
+            guard.check()
+            reload_response = request(camera, 'reload-pipeline', {})
             after = inspect(camera, args.pipeline)
             after['fieldmap_upload_response'] = response
+            after['fieldmap_reload_response'] = reload_response
             after['fieldmap_sha256_sent'] = FIELD_MAP_SHA
             print('Welded map sent. HTTP acceptance is not map/geometry readback; verify in camera UI and known poses.')
         backup.with_name(backup.name.replace('-before', '-after')).write_text(

@@ -282,6 +282,10 @@ public final class HeadingTracker {
     /** The aim's rate last loop, for its acceleration. */
     private double lastGoalRate = Double.NaN;
     private double goalAccel;
+    /** Independent derivatives for the smoothed reference; readiness keeps the raw goal above. */
+    private double lastReferenceGoalRate = Double.NaN;
+    private double referenceGoalAccel;
+    private final AimReferenceFilter referenceFilter = new AimReferenceFilter();
     /** The aim this loop. */
     private Aim aim;
     private double goalRad;
@@ -330,6 +334,9 @@ public final class HeadingTracker {
 
     /** A different valid pose/velocity basis is not physical acceleration or a steering disturbance. */
     public void measurementBasisChanged() {
+        referenceFilter.reset();
+        lastReferenceGoalRate = Double.NaN;
+        referenceGoalAccel = 0;
         measuredStillness.reset();
         measuredZeroMotionConfirmed = false;
         lastGoalRate = Double.NaN;
@@ -353,6 +360,13 @@ public final class HeadingTracker {
 
     /** Start again from the robot as it is at the next {@link #update}: at the start of each aiming command. */
     public void reset() {
+        reset(true);
+    }
+
+    private void reset(boolean resetMeasurements) {
+        if (resetMeasurements) referenceFilter.reset();
+        lastReferenceGoalRate = Double.NaN;
+        referenceGoalAccel = 0;
         measuredStillness.reset();
         measuredZeroMotionConfirmed = false;
         started = false;
@@ -423,7 +437,7 @@ public final class HeadingTracker {
         // model permits NaN gyro rate for its observer; measured ballistics requires angular motion.
         if (!(Double.isFinite(now) && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(headingRad)
                 && Double.isFinite(vx) && Double.isFinite(vy) && Double.isFinite(tx) && Double.isFinite(ty))
-                || (measuredMotion && !Double.isFinite(gyroRateRadps))) {
+                || (measuredMotion && (!Double.isFinite(gyroRateRadps) || !Double.isFinite(sampleTimestamp)))) {
             reset();
             return;
         }
@@ -455,6 +469,17 @@ public final class HeadingTracker {
         double avy = aimVy;
         double speed = Math.hypot(avx, avy);
 
+        AimReferenceFilter.State filtered = measuredMotion
+                ? referenceFilter.update(now, sampleTimestamp, x, y, vx, vy, gyroRateRadps,
+                        config.velocitySmoothingS)
+                : null;
+        if (measuredMotion && filtered == null) {
+            // Preserve the rejected sensor watermark: another tick of that same stale frame must
+            // not become a fresh initial observation just because the controller was reset.
+            reset(false);
+            return;
+        }
+
         // ------------------------------------------------ the aim, for the shot
         double guess = started ? refRad : headingRad;
         double exitOmega = measuredMotion ? gyroRateRadps : started ? refRate : 0.0;
@@ -484,6 +509,23 @@ public final class HeadingTracker {
                 && Math.abs(gyroRateRadps) <= .15
                 && (!measuredMotion || measuredZeroMotion || exactZeroFrame);
         measuredZeroMotionConfirmed = measuredMotion && measuredZeroMotion && quietMotion;
+        // Keep the physical solve and its readiness live. Only the moving heading reference sees
+        // predicted XY with smoothed camera innovation and measured-motion noise. Existing parked
+        // bearing confirmation remains unchanged, including immediate initial/large corrections.
+        Aim referenceAim = measuredMotion && !quietMotion
+                ? solve(filtered.x(), filtered.y(), guess, filtered.vx(), filtered.vy(), filtered.omega(),
+                        tx, ty, timeOfFlight, exitX, exitY)
+                : aim;
+        double referenceGoalRad = refRad + wrap(referenceAim.headingRad() - refRad);
+        double referenceGoalRate = referenceAim.rateRadps();
+        if (measuredMotion) {
+            double rawReferenceAccel = Double.isNaN(lastReferenceGoalRate) || gap ? 0
+                    : (referenceGoalRate - lastReferenceGoalRate) / dt;
+            referenceGoalAccel += (1 - Math.exp(-dt / .08))
+                    * (clamp(rawReferenceAccel, -config.maxAccelRadps2, config.maxAccelRadps2) - referenceGoalAccel);
+            lastReferenceGoalRate = referenceGoalRate;
+        } else referenceGoalAccel = goalAccel;
+        error = refRad - referenceGoalRad;
         double band = measuredMotion && !quietMotion ? config.bandMovingRad
                 : config.bandMovingRad + (config.bandStillRad - config.bandMovingRad)
                     * Math.max(0.0, 1.0 - speed / config.bandFadeMps);
@@ -522,6 +564,9 @@ public final class HeadingTracker {
             goalRate = 0;
             goalAccel = 0;
             lastGoalRate = Double.NaN;
+            referenceGoalRate = 0;
+            referenceGoalAccel = 0;
+            lastReferenceGoalRate = Double.NaN;
             refRate = 0;
             refAccel = 0;
         }
@@ -534,10 +579,11 @@ public final class HeadingTracker {
         double h = dt / steps;
         for (int i = 0; i < steps; i++) {
             double remaining = (steps - i - 1) * h;
-            double localGoal = goalRad - goalRate * remaining + .5 * goalAccel * remaining * remaining;
-            double localRate = goalRate - goalAccel * remaining;
+            double localGoal = referenceGoalRad - referenceGoalRate * remaining
+                    + .5 * referenceGoalAccel * remaining * remaining;
+            double localRate = referenceGoalRate - referenceGoalAccel * remaining;
             double pull = chasing ? wn * wn * (refRad - localGoal) : 0.0;
-            double accel = goalAccel - pull - 2.0 * wn * (refRate - localRate);
+            double accel = referenceGoalAccel - pull - 2.0 * wn * (refRate - localRate);
             accel = clamp(accel, -config.maxAccelRadps2, config.maxAccelRadps2);
             refRate += accel * h;
             refRad += refRate * h;
