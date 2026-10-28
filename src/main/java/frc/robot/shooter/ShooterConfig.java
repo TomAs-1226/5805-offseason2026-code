@@ -168,7 +168,7 @@ public final class ShooterConfig {
   public static final double DEFAULT_SCORE_RPM_TRIM = 1555.0 / 1560.0;
   /** Additional small correction in RPM, independent of measured knots and shuttle tuning. */
   public static final String SCORE_RPM_OFFSET_KEY = "/Catalyst/Numbers/Shooter/ScoreRpmOffset";
-  public static final double DEFAULT_SCORE_RPM_OFFSET = -5.0;
+  public static final double DEFAULT_SCORE_RPM_OFFSET = -7.5;
   public static final String FEED_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FeedRpmTrim";
   /** Temporary scoring target in RPM; zero restores the unchanged table and saved trims. */
   public static final String MANUAL_SCORE_RPM_KEY = "/Catalyst/Numbers/Shooter/ManualScoreRpm";

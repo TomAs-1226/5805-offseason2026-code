@@ -43,7 +43,7 @@ class NumbersTuningTest {
     Files.writeString(file, original);
     try (var nt = NetworkTableInstance.create()) {
       NumbersTuning tuning = new NumbersTuning(nt, file);
-      assertEquals(-5, nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).getDouble(0));
+      assertEquals(-7.5, nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).getDouble(0));
       assertEquals(1.07, nt.getEntry(ShooterConfig.RPM_TRIM_KEY).getDouble(0));
       assertEquals(1450, nt.getEntry(ShooterConfig.tunedRpmKey(0)).getDouble(0));
       nt.getEntry(ShooterConfig.SCORE_RPM_OFFSET_KEY).setDouble(0); // Undo this batch's correction.

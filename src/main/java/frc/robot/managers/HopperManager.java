@@ -55,6 +55,8 @@ public class HopperManager {
   // full-stroke reference pace: the first pass runs at 85%, the second at 1.5 times that pace.
   // These plain NT values are captured once so a live edit cannot reshape an active shot.
   public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.65;
+  /** Ready-active settling time before the carriage or its inward roller assist begins. */
+  public static final double SCORE_SWEEP_START_DELAY_SECONDS = 0.20;
   private final LiveNumber compactionSweepSeconds =
       new LiveNumber("ShuffleSecondsPerStroke", DEFAULT_SCORE_SWEEP_SECONDS, 0.0, 3.0);
 
@@ -469,7 +471,7 @@ public class HopperManager {
         feeder.idle();
       }
       case SCORE -> {
-        // The manager has already checked flywheel/hood/aim readiness. No extra compaction wait.
+        // Readiness permits floor/indexer feeding immediately; only intake agitation settles first.
         deployPose = shouldBeastMode ? DeployPose.BEAST_MODE_COMPACTION : DeployPose.SCORE_COMPACTION;
         runScoreSweep();
         conveyor.shoot();
@@ -813,7 +815,8 @@ public class HopperManager {
     }
     deployPose = DeployPose.SCORE_COMPACTION;
     deploy.setLengthInches(scoreSweepLengthInches(timestamp.getAsDouble(), measured));
-    if (scoreSweepGoalInches > scoreSweepEndInches) intake.retractAssist();
+    if (scoreSweepElapsed < SCORE_SWEEP_START_DELAY_SECONDS) intake.idle();
+    else if (scoreSweepGoalInches > scoreSweepEndInches) intake.retractAssist();
     // Keep feeding Fuel inward after both strokes finish; readiness pauses still idle
     // these rollers in PREPARE_SCORE, and the rack remains at its existing safe endpoint.
     else if (state == HopperManagerState.SCORE) intake.shoot();
@@ -836,6 +839,13 @@ public class HopperManager {
       scoreSweepElapsed += delta;
     }
     scoreSweepLastRanAt = Double.isFinite(now) ? now : Double.NaN;
+    if (scoreSweepElapsed < SCORE_SWEEP_START_DELAY_SECONDS) {
+      scoreSweepGoalInches = scoreSweepStartInches;
+      return scoreSweepGoalInches;
+    }
+    // Only the ready-active portion after the delay advances the captured two-pass profile.
+    delta = Math.max(0, scoreSweepElapsed - SCORE_SWEEP_START_DELAY_SECONDS)
+        - Math.max(0, scoreSweepElapsed - delta - SCORE_SWEEP_START_DELAY_SECONDS);
     var feedback = deploy.getPositionFeedback();
     scoreSweepGoalInches = scoreAgitation.update(delta,
         feedback.leaderInches(), feedback.followerInches(), feedback.trusted());
@@ -863,8 +873,8 @@ public class HopperManager {
 
   private void commandDeploy(DeployPose pose) {
     deployPose = pose;
-    deploy.setLengthInches(pose.lengthInches
-        + (pose == DeployPose.INTAKE ? intakeReach.extraInches() : 0));
+    deploy.setLengthInches(Math.min(Deploy.MAX_OPERATIONAL_LENGTH_INCHES,
+        pose.lengthInches + (pose == DeployPose.INTAKE ? intakeReach.extraInches() : 0)));
   }
 
   private double timeInState() {
@@ -882,14 +892,17 @@ public class HopperManager {
     CatalystLog.log("HopperManager/SweepDurationSeconds", scoreSweepDuration);
     CatalystLog.log("HopperManager/SweepGoalInches", scoreSweepGoalInches);
     CatalystLog.log("HopperManager/SweepTargetSpeedInchesPerSecond",
-        scoreAgitation == null || !Double.isFinite(scoreSweepLastRanAt) ? 0.0 : scoreAgitation.targetSpeedInchesPerSecond());
+        scoreAgitation == null || !Double.isFinite(scoreSweepLastRanAt)
+            || scoreSweepElapsed < SCORE_SWEEP_START_DELAY_SECONDS
+            ? 0.0 : scoreAgitation.targetSpeedInchesPerSecond());
     CatalystLog.log("HopperManager/AgitationPhase", scoreAgitation == null ? "INACTIVE" : scoreAgitation.phase().name());
     CatalystLog.log("HopperManager/AgitationReopenConfirmed", scoreAgitation != null && scoreAgitation.reopened());
     CatalystLog.log("HopperManager/AgitationSkippedReason", scoreAgitation == null ? "" : scoreAgitation.skippedReason());
     CatalystLog.log("HopperManager/DeployPose", deployPose.name());
     CatalystLog.log("Numbers/Intake/ReachLevel", intakeReach.level());
     CatalystLog.log("Numbers/Intake/ReachExtraInches", intakeReach.extraInches());
-    CatalystLog.log("Numbers/Intake/CollectionGoalInches", Deploy.DEPLOYED_LENGTH_INCHES + intakeReach.extraInches());
+    CatalystLog.log("Numbers/Intake/CollectionGoalInches", Math.min(Deploy.MAX_OPERATIONAL_LENGTH_INCHES,
+        Deploy.DEPLOYED_LENGTH_INCHES + intakeReach.extraInches()));
     CatalystLog.log("HopperManager/TowerSensorDebounced", towerSensorDebounced);
     CatalystLog.log("HopperManager/DriverWantsIntake", driverWantsIntake);
     CatalystLog.log("HopperManager/DriverWantsEject", driverWantsEject);

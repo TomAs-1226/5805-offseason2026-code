@@ -111,7 +111,7 @@ class HopperIntakeTest {
     hopper.setDriverWantsIntake(true);
     hopper.requestIntakeReach(true, false, true);
     hopper.periodic();
-    assertEquals(12.65, deploy.lastLengthInches, 1e-9);
+    assertEquals(12.70, deploy.lastLengthInches, 1e-9);
     hopper.requestIntakeReach(true, true, false);
     hopper.periodic();
     assertEquals(12.75, deploy.lastLengthInches, 1e-9);
@@ -128,7 +128,7 @@ class HopperIntakeTest {
     hopper.setOperatorWantsStow(false);
     hopper.setDriverWantsIntake(true);
     hopper.periodic();
-    assertEquals(12.55, deploy.lastLengthInches, 1e-9);
+    assertEquals(12.60, deploy.lastLengthInches, 1e-9);
   }
 
   @Test
@@ -136,7 +136,7 @@ class HopperIntakeTest {
     hopper.requestIntakeReach(true, true, true);
     hopper.setAutonomousCollectionRequested(true);
     hopper.periodic();
-    assertEquals(12.55, deploy.lastLengthInches, 1e-9);
+    assertEquals(12.60, deploy.lastLengthInches, 1e-9);
     assertEquals(0, hopper.intakeReachExtraInches());
     hopper.requestIntakeReach(true, true, true);
     hopper.setWantsSafeStow(true);
@@ -152,7 +152,7 @@ class HopperIntakeTest {
     deploy.homed = true;
     hopper.periodic();
     assertEquals("intake", intake.request, "normal collection can recover stalls after homing");
-    assertEquals(12.55, deploy.lastLengthInches, 1e-9, "teleop OUT uses the shared wider collection goal");
+    assertEquals(12.60, deploy.lastLengthInches, 1e-9, "teleop OUT uses the shared wider collection goal");
     hopper.scoreRequest();
     assertEquals(HopperManagerState.SCORE_AND_INTAKE, hopper.getState());
     assertEquals("intake-forward", intake.request);
@@ -173,7 +173,7 @@ class HopperIntakeTest {
     hopper.periodic();
     assertEquals(HopperManagerState.INTAKING, hopper.getState());
     assertEquals("intake", intake.request);
-    assertEquals(12.55, deploy.lastLengthInches, 1e-9,
+    assertEquals(12.60, deploy.lastLengthInches, 1e-9,
         "automatic OUT uses the same wider collection goal as teleop");
     assertEquals("idle", conveyor.request, "full protection still stops the floor");
     assertEquals("idle", feeder.request, "full protection still stops the feeder");

@@ -65,10 +65,9 @@ public class Deploy {
   /** Original calibration reference; never change it to adjust the operational intake target. */
   public static final double MAX_LENGTH_INCHES = 11.8;
   /** Wider collection opening, independent of the original calibrated stop-to-stop geometry. */
-  public static final double DEPLOYED_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.75;
+  public static final double DEPLOYED_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.80;
   /** Optional teleop combo reach; does not change the default or the calibrated geometry. */
-  public static final double MAX_OPERATIONAL_LENGTH_INCHES = DEPLOYED_LENGTH_INCHES
-      + frc.robot.intake.IntakeReach.EXTRA_MORE_INCHES;
+  public static final double MAX_OPERATIONAL_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.95;
 
   /** Original inner reference; retained for encoder zero and measured-travel scaling. */
   public static final double MIN_LENGTH_INCHES = 5.0;

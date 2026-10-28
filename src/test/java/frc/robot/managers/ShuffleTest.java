@@ -96,6 +96,54 @@ class ShuffleTest {
   }
 
   @Test
+  void shootingWaitsBeforeAgitatingWithoutDelayingFeedingEvenWithInstantSweep() {
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke")
+        .setDouble(0);
+    scoreAt(0);
+    assertEquals(9.3, deploy.goal, 1e-9);
+    assertTrue(feeder.shooting, "ready feeding starts before carriage agitation");
+    assertFalse(intake.assisting);
+    assertFalse(intake.shooting);
+    scoreAt(.19);
+    assertEquals(9.3, deploy.goal, 1e-9, "even a zero-duration sweep honors the settling delay");
+    assertFalse(intake.assisting);
+    scoreAt(.20);
+    assertEquals(7, deploy.goal, 1e-9);
+    assertTrue(feeder.shooting);
+  }
+
+  @Test
+  void nearSpeedDelayFreezesOnReadinessLossAndCarriesIntoReadyScoring() {
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    clock = .10;
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    assertEquals(9.3, deploy.goal, 1e-9);
+    assertFalse(intake.assisting);
+    assertFalse(feeder.shooting);
+    clock = .15;
+    hopper.prepareScoreRequest(false);
+    hopper.periodic();
+    clock = 100;
+    hopper.prepareScoreRequest(true);
+    hopper.periodic();
+    clock = 100.09;
+    hopper.periodic();
+    assertEquals(9.3, deploy.goal, 1e-9, "the long unready pause does not consume the delay");
+    assertFalse(intake.assisting);
+    clock = 100.11;
+    hopper.periodic();
+    assertEquals(9.3 - (2.3 / 3) * .85 * .01, deploy.goal, 1e-9);
+    assertTrue(intake.assisting);
+    assertFalse(feeder.shooting);
+    double beforeReady = deploy.goal;
+    scoreAt(100.11);
+    assertEquals(beforeReady, deploy.goal, 1e-9, "SCORE does not restart the delay or advance twice");
+    assertTrue(feeder.shooting);
+  }
+
+  @Test
   void untrustedFeedbackSkipsReopenAndFasterNominalSweepFreezesAcrossReadinessPauses() {
     assertEquals(0.65, HopperManager.DEFAULT_SCORE_SWEEP_SECONDS, 1e-9);
     var duration = NetworkTableInstance.getDefault()
@@ -104,7 +152,7 @@ class ShuffleTest {
     deploy.measured = Deploy.MAX_LENGTH_INCHES;
     scoreAt(0.0);
     assertEquals(11.8, deploy.goal, 1e-9);
-    scoreAt(.325);
+    scoreAt(.525);
     assertEquals(9.76, deploy.goal, 1e-9, "the first pass runs 15% slower than the saved reference pace");
     assertTrue(intake.assisting);
     duration.setDouble(3.0); // A live edit must not alter the stroke already sampled.
@@ -117,8 +165,8 @@ class ShuffleTest {
     assertFalse(feeder.shooting);
     scoreAt(8.0);
     assertEquals(9.76, deploy.goal, 1e-9, "resuming neither jumps forward nor re-extends");
-    scoreAt(8.325);
-    assertEquals(7.0, deploy.goal, 1e-9, "finishes after .65s of active sweep time");
+    scoreAt(8.525);
+    assertEquals(7.0, deploy.goal, 1e-9, "finishes after the settling delay plus .65s of active sweep time");
     scoreAt(30.0);
     assertEquals(7.0, deploy.goal, 1e-9, "one completed stroke stays at the bumper-clearance boundary");
     assertFalse(intake.assisting);
@@ -140,10 +188,10 @@ class ShuffleTest {
         .setDouble(1.2);
     deploy.measured = Deploy.DEPLOYED_LENGTH_INCHES;
     scoreAt(0);
-    assertEquals(12.55, deploy.goal, 1e-9, "the sweep starts at the actual deployed position");
-    scoreAt(.6);
-    assertEquals(10.19125, deploy.goal, 1e-9, "reduced first-pass pace starts from the actual opening");
-    scoreAt(1.2);
+    assertEquals(12.60, deploy.goal, 1e-9, "the sweep starts at the actual deployed position");
+    scoreAt(.8);
+    assertEquals(10.22, deploy.goal, 1e-9, "reduced first-pass pace starts from the actual opening");
+    scoreAt(1.4);
     assertEquals(7.0, deploy.goal, 1e-9, "fully-out offset never changes inward compression");
     scoreAt(30);
     assertEquals(7.0, deploy.goal, 1e-9);
@@ -160,24 +208,24 @@ class ShuffleTest {
     clock = 2.2;
     hopper.prepareScoreRequest(true);
     hopper.periodic();
-    assertEquals(8.3225, deploy.goal, 1e-9, "the near-speed stage advances the single inward sweep");
+    assertEquals(8.485416666666667, deploy.goal, 1e-9, "the near-speed stage advances the single inward sweep");
     assertTrue(intake.assisting);
     assertFalse(feeder.shooting);
     scoreAt(2.2);
-    assertEquals(8.3225, deploy.goal, 1e-9, "full readiness does not restart compaction");
+    assertEquals(8.485416666666667, deploy.goal, 1e-9, "full readiness does not restart compaction");
     clock = 12.0;
     hopper.prepareScoreRequest(true);
     hopper.periodic();
-    assertEquals(8.3225, deploy.goal, 1e-9, "after feeding begins, even near-speed pauses must freeze");
+    assertEquals(8.485416666666667, deploy.goal, 1e-9, "after feeding begins, even near-speed pauses must freeze");
     assertFalse(feeder.shooting);
     assertFalse(intake.assisting);
     scoreAt(12.0);
-    scoreAt(13.2);
+    scoreAt(13.4);
     assertEquals(7.0, deploy.goal, 1e-9);
   }
 
   @Test
-  void preparationWaitsForReadinessThenImmediatelyStartsOneSweep() {
+  void preparationWaitsForReadinessThenSettlesBeforeOneSweep() {
     hopper.prepareScoreRequest();
     hopper.periodic();
     clock = 1.5;
@@ -188,16 +236,16 @@ class ShuffleTest {
     assertFalse(intake.assisting);
     scoreAt(1.5);
     scoreAt(3.0);
-    assertEquals(8.3225, deploy.goal, 1e-9, "the sweep starts as soon as readiness opens");
+    assertEquals(8.452833333333334, deploy.goal, 1e-9, "the sweep advances after its ready-active settling delay");
     assertTrue(feeder.shooting);
     clock = 12.0;
     hopper.prepareScoreRequest();
     hopper.periodic();
-    assertEquals(8.3225, deploy.goal, 1e-9, "a later readiness interruption freezes progress");
+    assertEquals(8.452833333333334, deploy.goal, 1e-9, "a later readiness interruption freezes progress");
     assertFalse(feeder.shooting);
     assertFalse(intake.assisting);
     scoreAt(12.0);
-    scoreAt(13.5);
+    scoreAt(13.8);
     assertEquals(7.0, deploy.goal, 1e-9);
   }
 
@@ -206,8 +254,8 @@ class ShuffleTest {
     NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Hopper/ShuffleSecondsPerStroke").setDouble(1.8);
     scoreAt(0.0);
     scoreAt(0.9);
-    assertEquals(8.3225, deploy.goal, 1e-9);
-    scoreAt(1.8);
+    assertEquals(8.539722222222222, deploy.goal, 1e-9);
+    scoreAt(2.0);
     assertEquals(7.0, deploy.goal, 1e-9);
     scoreAt(30.0);
     assertEquals(7.0, deploy.goal, 1e-9, "the faster stroke still finishes only once");
@@ -216,9 +264,9 @@ class ShuffleTest {
   @Test
   void untrustedPositionsKeepTheFallbackInwardOnlyAndThenHoldForTheWholeShot() {
     scoreAt(0.0);
-    assertEquals(9.3, deploy.goal, 1e-9, "start at the measured length with no extra wait");
+    assertEquals(9.3, deploy.goal, 1e-9, "hold the measured length through the settling delay");
     scoreAt(1.5);
-    assertEquals(8.3225, deploy.goal, 1e-9, "the first pass runs at 85% of the saved reference pace");
+    assertEquals(8.452833333333334, deploy.goal, 1e-9, "the first pass runs at 85% of the saved reference pace");
     assertTrue(intake.assisting, "the existing inward roller assist runs during the sweep");
     double previous = deploy.goal;
     for (int i = 0; i <= 800; i++) {
@@ -236,18 +284,18 @@ class ShuffleTest {
   void longShootingGatePauseHoldsProgressAndDoesNotRearm() {
     scoreAt(0.0);
     scoreAt(1.5);
-    assertEquals(8.3225, deploy.goal, 1e-9);
+    assertEquals(8.452833333333334, deploy.goal, 1e-9);
     hopper.idleRequest(); // RobotManager's PREPARE gate: not the end of the held shot.
     clock = 12.0;
     hopper.periodic();
-    assertEquals(8.3225, deploy.goal, 1e-9, "idle-deployed must not yank it out during a gate pause");
+    assertEquals(8.452833333333334, deploy.goal, 1e-9, "idle-deployed must not yank it out during a gate pause");
     hopper.setOperatorWantsStow(true);
     hopper.idleRequest();
     hopper.periodic();
-    assertEquals(8.3225, deploy.goal, 1e-9, "idle-stowed must not shortcut the slow sweep either");
+    assertEquals(8.452833333333334, deploy.goal, 1e-9, "idle-stowed must not shortcut the slow sweep either");
     scoreAt(12.0);
-    assertEquals(8.3225, deploy.goal, 1e-9, "resume at the old target, not a new stroke or time jump");
-    scoreAt(13.5);
+    assertEquals(8.452833333333334, deploy.goal, 1e-9, "resume at the old target, not a new stroke or time jump");
+    scoreAt(13.8);
     assertEquals(7.0, deploy.goal, 1e-9);
     hopper.idleRequest();
     clock = 30.0;
@@ -272,18 +320,18 @@ class ShuffleTest {
     scoreAt(4.0);
     assertEquals(9.3, deploy.goal, 1e-9, "a new shot starts its own sweep at the measured position");
     scoreAt(5.5);
-    assertEquals(8.3225, deploy.goal, 1e-9);
+    assertEquals(8.452833333333334, deploy.goal, 1e-9);
   }
 
   @Test
-  void beastModeSkipsTheWaitButStillSweepsSlowly() {
+  void beastModeKeepsTheCarriageSettlingDelayAndStillSweepsSlowly() {
     hopper.scoreRequest(true);
     hopper.periodic();
     assertEquals(9.3, deploy.goal, 1e-9);
     clock = 1.5;
     hopper.scoreRequest(true);
     hopper.periodic();
-    assertEquals(8.3225, deploy.goal, 1e-9);
+    assertEquals(8.452833333333334, deploy.goal, 1e-9);
     clock = 20.0;
     hopper.periodic();
     assertEquals(7.0, deploy.goal, 1e-9);
@@ -305,7 +353,7 @@ class ShuffleTest {
     scoreAt(0.0);
     scoreAt(1.5);
     hopper.idleRequest();
-    assertEquals(8.3225, deploy.goal, 1e-9);
+    assertEquals(8.452833333333334, deploy.goal, 1e-9);
     robot.holdScore(false);
     robot.periodic();
     hopper.periodic();
@@ -346,7 +394,7 @@ class ShuffleTest {
       scoreAt(4.0);
         assertEquals(9.3, deploy.goal, 1e-9, "the next shot gets one fresh sweep");
       scoreAt(5.5);
-      assertEquals(8.3225, deploy.goal, 1e-9);
+      assertEquals(8.452833333333334, deploy.goal, 1e-9);
     }
   }
 
@@ -366,7 +414,7 @@ class ShuffleTest {
     scoreAt(4.0);
     assertEquals(9.3, deploy.goal, 1e-9);
     scoreAt(5.5);
-    assertEquals(8.3225, deploy.goal, 1e-9);
+    assertEquals(8.452833333333334, deploy.goal, 1e-9);
   }
 
   @Test
@@ -408,20 +456,20 @@ class ShuffleTest {
     pairedPosition(11.8);
     scoreAt(0);
     pairedPosition(8.92);
-    scoreAt(.46);
+    scoreAt(.66);
     assertEquals(8.92, deploy.goal, 1e-9);
     assertTrue(intake.assisting);
-    scoreAt(.52);
+    scoreAt(.72);
     assertEquals(9.045, deploy.goal, 1e-9);
     assertTrue(feeder.shooting, "the carriage reset never pauses a ready shot");
     assertTrue(intake.assisting, "rollers retain inward assist during the outward carriage reset");
-    scoreAt(.58);
+    scoreAt(.78);
     assertEquals(9.17, deploy.goal, 1e-9);
     pairedPosition(9.17);
-    scoreAt(.60);
-    scoreAt(.70);
+    scoreAt(.80);
+    scoreAt(.90);
     assertEquals(9.17 - (4.8 / .65) * 1.5 * .1, deploy.goal, 1e-9);
-    scoreAt(.8);
+    scoreAt(1.0);
     assertEquals(7, deploy.goal, 1e-9);
     assertTrue(intake.shooting, "normal endpoint assist remains after both passes");
     scoreAt(20);
@@ -434,8 +482,8 @@ class ShuffleTest {
     pairedPosition(11.8);
     scoreAt(0);
     pairedPosition(8.92);
-    scoreAt(.46);
-    scoreAt(.52);
+    scoreAt(.66);
+    scoreAt(.72);
     hopper.prepareScoreRequest(true);
     clock = 10;
     hopper.periodic();

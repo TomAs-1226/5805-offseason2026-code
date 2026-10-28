@@ -8,7 +8,7 @@ class DeployCalibrationBoundsTest {
   @Test
   void widerFullyOutOpeningKeepsOriginalCalibrationGeometryAndPhysicalClearance() {
     assertEquals(11.8, Deploy.MAX_LENGTH_INCHES, 1e-9);
-    assertEquals(12.55, Deploy.DEPLOYED_LENGTH_INCHES, 1e-9);
+    assertEquals(12.60, Deploy.DEPLOYED_LENGTH_INCHES, 1e-9);
     assertEquals(4.85, Deploy.REST_INCHES, 1e-9);
     assertEquals(11.95, Deploy.FAR_INCHES, 1e-9);
     assertEquals(13.202941176470588, Deploy.STOP_INCHES, 1e-9);
