@@ -14,6 +14,73 @@ import frc.robot.localization.LocalizationStatus;
 
 /** Real Physics Core + localization + path policy, WITHOUT ideal simulated camera fixes. */
 class NumbersMotionIntegrityTest {
+    @Test void authoredStartLaunchNeedsNoTagsWhenWheelAndImuAxesAgreeOnEitherAlliance() {
+        for (boolean red : new boolean[] {false, true}) {
+            double[] time = {0};
+            var physics = core(time);
+            var start = launchSample(0, red, false).pose();
+            physics.update(launchSample(0, red, false));
+            time[0] = .2;
+            physics.update(launchSample(.2, red, false));
+            assertTrue(physics.motion().requiresAbsoluteFix(), "establish a real pre-start sampling-gap fault");
+            time[0] = 1;
+            physics.seedMotionAtRest(start);
+            assertTrue(physics.motion().usable(), "an explicitly validated stationary start clears the old fault");
+            physics.update(new PhysicsSample(.99, Pose2d.ZERO, new ChassisVelocities(), null,
+                    Translation2d.ZERO, 0));
+            assertTrue(physics.motion().usable(), "a cached frame10ms before the reset cannot re-fault the start");
+            assertEquals(start, physics.motion().pose(), "the cached old pose cannot undo the authored start");
+            var path = List.of(new PathPoint(start.getX(), start.getY(), start.getRotation().getDegrees(), 2),
+                    new PathPoint(start.getX() + (red ? -4 : 4), start.getY(), start.getRotation().getDegrees(), 2));
+            var guard = new PathMotionGuard(path);
+            var localization = new LocalizationStatus(new LocalizationStatus.Config());
+            for (int i = 1; i <= 250; i++) {
+                double elapsed = i * .02;
+                time[0] = 1 + elapsed;
+                var launch = launchSample(elapsed, red, false);
+                physics.update(new PhysicsSample(time[0], launch.pose(), launch.robotRelativeSpeeds(),
+                        launch.moduleStates(), launch.robotRelativeAcceleration(), launch.yawRateRadPerSec()));
+                var motion = physics.motion();
+                assertTrue(motion.usable(), "a fresh authored start and aligned launch must remain usable: " + motion);
+                assertEquals(PathMotionGuard.Decision.TRACK, guard.update(time[0], motion.pose(), motion.usable()));
+                localization.update(time[0], true, false, true, false);
+                assertFalse(localization.healthy(), "no simulated tag or independent fix was fabricated");
+            }
+            assertTrue(physics.motion().pose().getTranslation().getDistance(start.getTranslation()) > 4);
+        }
+    }
+
+    @Test void quarterTurnAccelerationMismatchStillStopsNavigationAfterTheSameAuthoredStart() {
+        for (boolean red : new boolean[] {false, true}) {
+            double[] time = {0};
+            var physics = core(time);
+            physics.seedMotionAtRest(launchSample(0, red, true).pose());
+            boolean faulted = false;
+            for (int i = 1; i <= 50; i++) {
+                time[0] = i * .02;
+                physics.update(launchSample(time[0], red, true));
+                faulted |= physics.motion().requiresAbsoluteFix();
+            }
+            assertTrue(faulted, "a quarter-turn mount error contradicts the measured wheel launch");
+            assertFalse(physics.motion().usable(), "the mount correction must not weaken motion-fault protection");
+        }
+    }
+
+    private static PhysicsSample launchSample(double t, boolean red, boolean quarterTurnImu) {
+        double direction = red ? -1 : 1;
+        var heading = Rotation2d.fromDegrees(red ? 90 : -90);
+        double speed = Math.min(t, .6) * 2;
+        double travel = t <= .6 ? t * t : .36 + 1.2 * (t - .6);
+        var fieldVelocity = new Translation2d(direction * speed, 0);
+        var robotVelocity = fieldVelocity.rotateBy(heading.unaryMinus());
+        var acceleration = new Translation2d(direction * (t <= .6 ? 2 : 0), 0)
+                .rotateBy(heading.unaryMinus());
+        if (quarterTurnImu) acceleration = acceleration.rotateBy(Rotation2d.fromDegrees(90));
+        return new PhysicsSample(t, new Pose2d((red ? 16 - 4.43 : 4.43) + direction * travel,
+                red ? 8.07 - 7.45 : 7.45, heading),
+                new ChassisVelocities(robotVelocity.getX(), robotVelocity.getY(), 0), null, acceleration, 0);
+    }
+
     private static PhysicsCore core(double[] time) {
         return PhysicsCore.builder().robotModel(RobotModel.builder().massKg(63.4)
                 .footprintMeters(.86, .90).centerOfMassHeightMeters(.25).build())

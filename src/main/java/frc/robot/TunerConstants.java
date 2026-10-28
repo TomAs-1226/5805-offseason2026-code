@@ -120,8 +120,8 @@ public class TunerConstants {
           // swerve). Normal driving uses Position SteerRequestType and is unaffected.
           .withMotionMagic(new MotionMagicConfigs().withMotionMagicCruiseVelocity(0.5));
   private static final CANcoderConfiguration encoderInitialConfigs = new CANcoderConfiguration();
-  // The Pigeon 2's mount. Only the yaw is set, and only 581's (Constants.Chassis); the heading is
-  // reset by the driver anyway, but pitch, roll and the acceleration axes depend on it.
+  // Numbers' confirmed forward-facing Pigeon X arrow defines yaw zero. Heading resets do not
+  // repair an incorrect mount frame: pitch, roll and acceleration axes also depend on it.
   private static final Pigeon2Configuration pigeonConfigs =
       new Pigeon2Configuration()
           .withMountPose(

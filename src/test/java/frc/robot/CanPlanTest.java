@@ -16,6 +16,15 @@ import org.wpilib.math.geometry.Transform3d;
 class CanPlanTest {
 
   @Test
+  void phoenixPigeonMountMatchesTheConfirmedForwardFacingXArrow() {
+    var mount = TunerConstants.DrivetrainConstants.Pigeon2Configs.MountPose;
+    assertEquals(0.0, mount.MountPoseYaw, 1e-9,
+        "Numbers' X arrow points forward; the inherited 581 minus-90 mount rotates acceleration");
+    assertEquals(0.0, mount.MountPosePitch, 1e-9);
+    assertEquals(0.0, mount.MountPoseRoll, 1e-9);
+  }
+
+  @Test
   void noTwoDevicesShareAnIdOnOneBus() {
     Map<String, CanDevice> seen = new HashMap<>();
     for (CanDevice d : Constants.canPlan()) {

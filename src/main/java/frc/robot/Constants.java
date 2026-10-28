@@ -373,8 +373,8 @@ public final class Constants {
     /** PLACEHOLDER: how the Systemcore is mounted, for its own IMU. */
     public static final OnboardIMU.MountOrientation SYSTEMCORE_MOUNT =
         placeholder("Chassis.SYSTEMCORE_MOUNT", OnboardIMU.MountOrientation.FLAT);
-    /** PLACEHOLDER: the Pigeon's mount yaw, degrees; 581 mounted theirs at -90. */
-    public static final double PIGEON_MOUNT_YAW_DEG = placeholder("Chassis.PIGEON_MOUNT_YAW_DEG", -90.0);
+    /** Thomas confirmed the physical Pigeon X arrow points forward on October 27. */
+    public static final double PIGEON_MOUNT_YAW_DEG = 0.0;
   }
 
   // ------------------------------------------------------------------ field
