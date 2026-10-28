@@ -583,7 +583,7 @@ public final class Numbers {
               public void end() {
                 autoShotVelocity = null;
               }
-            }, deploy::isBumpReady, () -> physics.motion().pose(), () -> motionUsable()), () -> {
+            }, deploy::isBumpReady, () -> physics.motion().pose(), this::autoNavigationMotionUsable), () -> {
               double age = localization.secondsSinceFix(Timer.getTimestamp());
               return localization.healthy() && localization.trustworthy()
                   && Double.isFinite(age) && age >= 0 && age < .25;
@@ -1380,6 +1380,16 @@ public final class Numbers {
     var motion = physics.motion();
     double age = Timer.getTimestamp() - motion.timestampSeconds();
     return motion.usable() && Double.isFinite(age) && age >= 0 && age <= .10;
+  }
+
+  /** Auto navigation can use only the observer's bounded unconfirmed inertial pose bridge. */
+  private boolean autoNavigationMotionUsable() {
+    var motion = physics.motion();
+    var analysis = physics.analyze();
+    boolean recentCollision = analysis.lastCollision().stream()
+        .anyMatch(event -> event.timestampSeconds() >= motion.timestampSeconds() - .10);
+    return frc.robot.autos.AutoNavigationMotion.usable(motion, Timer.getTimestamp(),
+        analysis.peakSlip(), recentCollision);
   }
 
   private boolean freshVisionAimUsable() {

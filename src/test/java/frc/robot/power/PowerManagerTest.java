@@ -30,7 +30,7 @@ class PowerManagerTest {
     @Test
     void autoTravelAndTurboGetSeventyAmpsWhileScoringKeepsForty() {
         assertEquals(50, PowerState.IDLE.intakeA, 0.0);
-        assertEquals(20, PowerState.SCORING.feederA, 0.0);
+        assertEquals(22, PowerState.SCORING.feederA, 0.0);
         assertEquals(30, PowerState.BEAST_MODE.conveyorA, 0.0);
         assertEquals(85, PowerState.PRIORITIZE_INTAKE.intakeA, 0.0);
         assertEquals(10, PowerState.PRIORITIZE_INTAKE.tableDriveA, 0.0);
@@ -47,7 +47,7 @@ class PowerManagerTest {
         assertTrue(writes.contains("DRIVE=70"));
         writes.clear();
         pm.request(PowerState.SCORING);
-        assertTrue(writes.indexOf("DRIVE=40") < writes.indexOf("FEEDER=20"));
+        assertTrue(writes.indexOf("DRIVE=40") < writes.indexOf("FEEDER=22"));
         assertTrue(writes.indexOf("DRIVE=40") < writes.indexOf("CONVEYOR=20"));
         assertEquals(PowerState.SCORING, pm.applied());
     }
@@ -61,7 +61,7 @@ class PowerManagerTest {
         assertEquals(PowerState.IDLE, pm.applied());
         writes.clear();
         pm.request(PowerState.SCORING);
-        assertEquals(List.of("INTAKE=20", "DEPLOY=15", "FEEDER=20", "CONVEYOR=20"), writes);
+        assertEquals(List.of("INTAKE=20", "DEPLOY=15", "FEEDER=22", "CONVEYOR=20"), writes);
         writes.clear();
         pm.periodic();
         assertEquals(List.of(), writes, "no change, no writes");
@@ -84,7 +84,7 @@ class PowerManagerTest {
         // Back to what was requested meanwhile, feeding - not IDLE, where 581 lands.
         assertEquals(PowerState.FEEDING, pm.applied());
         // And back: the drive gives up its turbo before the mechanisms get theirs.
-        assertEquals(List.of("DEPLOY=15", "DRIVE=40", "SHOOTER=50", "INTAKE=20", "HOOD=40", "FEEDER=30", "CONVEYOR=30"),
+        assertEquals(List.of("DEPLOY=15", "DRIVE=40", "SHOOTER=50", "INTAKE=20", "HOOD=40", "FEEDER=33", "CONVEYOR=30"),
                 writes);
     }
 
@@ -112,7 +112,7 @@ class PowerManagerTest {
         assertNull(pm.applied());
         later.poll().run();
         assertEquals(PowerState.FEEDING_FAR, pm.applied());
-        assertEquals(List.of("SHOOTER=50", "INTAKE=20", "DEPLOY=15", "HOOD=40", "FEEDER=15", "CONVEYOR=15", "DRIVE=40"),
+        assertEquals(List.of("SHOOTER=50", "INTAKE=20", "DEPLOY=15", "HOOD=40", "FEEDER=16", "CONVEYOR=15", "DRIVE=40"),
                 writes);
     }
 
