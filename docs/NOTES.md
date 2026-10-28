@@ -1,5 +1,19 @@
 # What the port found
 
+## October 27: offline heading and auto candidate
+
+Last deployed build is `685f5f4`; this candidate is prepared offline for the next deployment.
+The reported Red Deep Right two-pass issue was wrong shooter direction after the bump; user did not
+identify the pass and no physical log exists. First upgrade needs independent disabled MT1 or known
+autostart/driver-reset heading reference. Subsequent offline deploys use a one-shot checkpoint
+bounded to same OS boot, matching target and 120 s; missing/invalid checkpoint is advisory and does
+not block loading or DS enable. Deep X is 7.30 m; the ineffective intermediate point is removed and
+the unchanged corridor/full-outline/plant/shove/deadline bounds pass. 187 unique targeted checks
+are verified across scoped runs (not the full suite); 11 Python deploy tests, 13 heading tests,
+focused 40 tests and assembly pass. Stock maps were restored/read back October 27. Current
+continuous-pass agitation (`79b444a`) supersedes older October 12 double-pass notes; floor/feeder
+shooting voltage is 13/12 V. Simulation does not verify physical loaded scoring.
+
 ## October 15: deployed sideways bump crossings
 
 The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older

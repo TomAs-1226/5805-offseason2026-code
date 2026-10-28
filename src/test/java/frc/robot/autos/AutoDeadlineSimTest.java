@@ -244,7 +244,7 @@ class AutoDeadlineSimTest {
     }
 
     private List<RoutineStep> adaptiveFirstThenSecond(double travelSeconds) {
-        var first = new RoutineStep.AimedShot(.6, 1.4);
+        var first = new RoutineStep.AimedShot(.6, AutoRoutines.trenchBumpShotFinishSeconds(0, true));
         return List.of(new RoutineStep.WaitSeconds(travelSeconds),
                 new RoutineStep.AimedShotEither(first, first),
                 new RoutineStep.OnlyIfBefore(AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S,
@@ -265,6 +265,7 @@ class AutoDeadlineSimTest {
                             firstMaximum[0] = max;
                         }
                     }), () -> fresh, () -> true, context().movingAim());
+            // Exactly enough for the .6 s minimum plus the retained .1 s handoff.
             Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.6), ctx);
             double elapsed = run(command, 12);
             assertTrue(firstMaximum[0] >= .6 && firstMaximum[0] <= .8 + 1e-9,
@@ -286,10 +287,33 @@ class AutoDeadlineSimTest {
                 }), () -> true, () -> true, context().movingAim());
         Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(0), ctx);
         double elapsed = run(command, 3);
-        assertEquals(1.4, firstMaximum[0], 1e-9);
+        assertEquals(2.5, firstMaximum[0], 1e-9);
         assertEquals(2, shots[0]);
-        assertTrue(elapsed >= .7 && elapsed < 1.2, "cleared first volley does not burn 1.4 s: " + elapsed);
+        assertTrue(elapsed >= .7 && elapsed < 1.2, "cleared first volley does not burn 2.5 s: " + elapsed);
         assertStopped(command);
+    }
+
+    @Test
+    void lateFirstArrivalUsesRemainingVolleyTimeWithoutLaunchingAnIncompleteSecondPass() {
+        for (boolean fresh : new boolean[] {false, true}) {
+            int[] shots = {0};
+            double[] firstMaximum = {Double.NaN};
+            var ctx = new AutoRoutines.AutoContext(robot.drive, robot.robotManager, power, () -> false,
+                    (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(30).beforeStarting(() -> {
+                        shots[0]++;
+                        firstMaximum[0] = max;
+                        assertEquals(.6, min, 1e-9);
+                    }), () -> fresh, () -> true, context().movingAim());
+            // Beyond the feasible 9.6 s boundary; the next cycle cannot fit.
+            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.7), ctx);
+            double elapsed = run(command, 21);
+            assertEquals(1, shots[0], "no second pass can start once its complete reserve no longer fits");
+            assertTrue(firstMaximum[0] > 9 && firstMaximum[0] <= AutoRoutines.remainingAutoSeconds(0, 9.7) + 1e-9,
+                    "late arrival uses the actual remaining volley budget, including cleanup: " + firstMaximum[0]);
+            assertTrue(elapsed >= AutoRoutines.AUTO_DEADLINE_S && elapsed < 20,
+                    "an unfinished volley still stops at the absolute deadline: " + elapsed);
+            assertStopped(command);
+        }
     }
 
     @Test

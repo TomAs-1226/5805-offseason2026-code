@@ -1,5 +1,40 @@
 # Shop plan: last session before the competition
 
+## October 27: heading continuity and auto candidate
+
+The robot is currently unavailable; candidate source is prepared offline, with `685f5f4` last
+deployed. The report was Red Deep Right two-pass auto with wrong shooter
+direction after the bump; the failing pass was not identified and no physical log was captured.
+Offline route checks now pass with final Deep X at 7.30 m; the prior intermediate point is removed.
+Across scoped runs, 187 unique targeted checks are verified (not a full repository suite), 11
+Python deploy tests pass, 13 heading tests pass, and assembly succeeds. There was no deployment or
+physical qualification. Native Red Right simulation finished at 19.65 s but does not prove loaded
+scoring with real balls or that every ball was scored.
+
+After a disabled deployment is authorized and the robot is available:
+
+1. Preserve calibration. The first upgrade from the old program cannot preserve its unknown field
+   frame: establish heading with independent MT1 while disabled or a known selected-autostart/
+   explicit driver-reset reference. Then repeat guarded `tools/deploy.py --offline` on the same OS
+   boot and target commit to confirm checkpoint restore; confirm it is consumed once and rejected
+   after OS reboot, target change or 120-second expiry. Missing/invalid state stays advisory and
+   must not block loading or DS enable; disabled/e-stop/disconnect deploy guards remain hard stops.
+   All three stock maps were restored and read back October 27; verify the stock field tags are
+   visible at their expected positions.
+2. Check authored yaw remains until first qualified moving aim. Verify the same camera certificate,
+   freshness, gyro and feed eligibility gates in auto and teleop, and that normal hardware shots
+   reject unknown heading. Exercise driver stick direction, Blue Left and both physical Red Deep
+   Right returns after the bump; record gyro, target, aim eligibility, shot direction and full run
+   log.
+3. In a clear lane, verify follower braking holds at least 0.8 m/s through the required full-body
+   and attitude clearance without late forced reverse; keep the loaded request at 4.2 m/s and stop
+   on unsafe tilt, route error or loss of navigation health.
+4. Confirm first-volley finish uses remaining time when the second minimum cannot fit, loaded
+   minimum counts active feeding, and routines respect the existing reserve and 19.8 s deadline.
+   Load real balls and verify transport at the current 13 V floor and 12 V feeder settings, shooting
+   and total scored balls with real balls, and both physical returns. Simulation timings do not
+   establish loaded scoring.
+
 ## October 26: startup vision and throughput candidate
 
 Use [startup, auto and transport throughput](STARTUP_AUTO_THROUGHPUT_2026-10-26.md) for disabled startup-seed, saved-voltage, loaded ball-flow and staged auto geometry checks. Software checks and offline assembly pass; deployment and physical qualification remain pending.

@@ -226,9 +226,17 @@ final class BumpTraversal {
             return stopped(expired ? "CROSSING TIMEOUT" : !lane ? "OUTSIDE SAFE LANE"
                 : !square ? "NOT SQUARE" : !tucked ? "INTAKE CLEARANCE LOST" : "ENTRY GATE CLOSED");
         }
-        // A level crest still needs forward transit until the planned whole body is off the ramp.
-        double speed = tilted ? LOADED_SPEED_MPS : AutoRoutines.BUMP_SPEED;
-        commandedSpeed = Math.min(speed, commandedSpeed + CROSSING_ACCEL_MPS2 * dt);
+        // Keep the loaded uphill request. Once past the crest (or already level), the deployed
+        // body still needs forward clearance, but overriding the follower's exit braking here
+        // leaves too little distance to settle at the shot point and causes a later reversal.
+        boolean followExitBraking = deployed
+                && (!tilted || crossing.direction() * (x - crossing.centerX()) >= 0);
+        double speed = followExitBraking
+                ? Math.min(AutoRoutines.BUMP_SPEED, Math.max(.8, crossing.direction() * out.vx()))
+                : tilted ? LOADED_SPEED_MPS : AutoRoutines.BUMP_SPEED;
+        commandedSpeed = followExitBraking && speed < commandedSpeed
+                ? Math.max(speed, commandedSpeed - PathFollower.Limits.DEFAULT.decelMps2() * dt)
+                : Math.min(speed, commandedSpeed + CROSSING_ACCEL_MPS2 * dt);
         status = tilted ? "CROSSING RAMP" : "CLEARING RAMP";
         return crossingMotion(commandedSpeed, y);
     }

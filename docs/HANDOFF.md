@@ -1,5 +1,48 @@
 # Numbers: handoff, 2026-10-08
 
+## October 27: startup, heading continuity and auto recovery candidate
+
+Current source is an **offline candidate** for the next deployment; the last deployed build is
+`685f5f4`, and the robot is unavailable. The user-reported issue was Red Deep
+Right two-pass auto: the shooter faced the wrong way after the bump. The user did not identify
+which pass, and no physical log from `685f5f4` was captured, so cause and pass are unconfirmed.
+
+The candidate keeps authored path yaw until the first qualified moving aim, extends the existing
+camera-qualified shot eligibility path to auto while preserving its certificate, freshness, gyro
+and feed gates, and requires known heading for normal hardware shots. Red heading no longer gets
+an extra 180-degree adjustment on every restart. A small atomic disabled deploy checkpoint lets
+the next program startup restore the current raw gyro plus offset only on the same OS boot, matching
+target commit and within 120 seconds; startup consumes it once. Missing/invalid state is advisory,
+never a robot-load or DS-enable block. Full-power cold boots do not guess heading: independently
+seed MT1 while disabled, or use the known selected-autostart/driver reset bootstrap. MT2 remains
+available after bootstrap. Calibration is unchanged. The first upgrade from old `685f5f4` cannot
+preserve an unknown prior field frame; use camera/autostart reference.
+
+Auto updates retain the 4.2 m/s loaded bump request, honor follower braking down to at least
+0.8 m/s until full-body/attitude clearance, and remove forced late reverse. First stationary finish
+cap is 2.5 s within the existing second-cycle reserve and 19.8 s deadline; if the second minimum
+cannot fit, use remaining first-volley time. The loaded minimum counts actual active feeding.
+Final Deep X is 7.30 m (moved 4 cm inward, still 6 cm centerward of the prior 7.24 m), with the
+ineffective intermediate point removed. Corridor, full outline, plant, shove and deadline bounds
+are unchanged and now pass. Across scoped runs, 187 unique targeted checks are verified; this is
+not a full repository suite. The combined run had 185 checks pass and two test-contract failures
+(crest speed vector norm with lane correction; feasible arrival 9.6 s vs no-fit at 9.7 s). Only
+those expectations were corrected; the focused 40 tests then passed, and assembly succeeded.
+Eleven Python deploy tests and 13 heading tests (including three post-ack races) pass. Native Red
+Right and Blue Left, including the alias, pass. Red Right simulation: first shot 6.24 s, second
+16.27 s, finish 19.65 s, actual SCORE 4.686 s. Simulation did not verify loaded scoring with real
+balls or all-ball completion.
+
+All three stock maps were restored and read back on October 27. The first upgrade from the old
+program cannot preserve an unknown field frame; that first load needs independent disabled MT1 or
+a known selected-autostart/driver reset reference. Subsequent `tools/deploy.py --offline` restarts
+use the guarded same-OS, target-commit, 120-second checkpoint, consumed once at program startup.
+Missing or invalid checkpoint remains advisory and never blocks robot loading or DS enable. No
+candidate deployment or physical qualification has occurred. The current one-continuous-pass
+agitation at `79b444a` supersedes older October 12 double-pass notes; current floor and feeder
+shooting voltages are 13 V and 12 V respectively, with earlier changes retained. See [next shop
+checks](SHOP_PLAN.md) before physical testing.
+
 ## October 26: startup vision and throughput candidate
 
 See [startup, auto and transport throughput](STARTUP_AUTO_THROUGHPUT_2026-10-26.md) for the offline candidate and shop sequence. Targeted checks, native Blue/Red auto simulations, independent review and offline assembly pass. The robot was offline; this work is not deployed or physically qualified. Preserve existing calibration and complete the temporary practice-map restoration separately.

@@ -23,6 +23,25 @@ class AutoRoutinesTest {
     private static final double EPS = 1e-6;
 
     @Test
+    void authoredReturnYawPointsTheRearShooterTowardTheCorrectHubOnAllFourRoutes() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean red : new boolean[] {false, true}) {
+                var hub = red ? frc.robot.field.RebuiltField.RED_HUB_CENTER
+                        : frc.robot.field.RebuiltField.BLUE_HUB_CENTER;
+                for (int leg : new int[] {1, 4}) {
+                    var blue = AutoRoutines.trenchBumpPaths(right, true).get(leg);
+                    var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
+                    var end = points.get(points.size() - 1);
+                    double hubBearing = Math.toDegrees(Math.atan2(hub.getY() - end.y(), hub.getX() - end.x()));
+                    double rearBearing = end.headingDeg() + 180;
+                    assertTrue(Math.abs(Math.IEEEremainder(rearBearing - hubBearing, 360)) < 5,
+                            "coarse acquisition must face the rear shooter at its own hub: right=" + right + " red=" + red);
+                }
+            }
+        }
+    }
+
+    @Test
     void existingDeepChoicesUseTheHubSideTwoPassPlanWithOriginalStartsAndIntakeMarkers() {
         for (boolean right : new boolean[] {false, true}) {
             var routine = right ? AutoRoutines.Routine.RIGHT_DEEP : AutoRoutines.Routine.LEFT_DEEP;
@@ -33,15 +52,15 @@ class AutoRoutinesTest {
                 var strip = paths.get(leg);
                 var far = strip.get(strip.size() - 3);
                 var end = strip.get(strip.size() - 1);
-                assertEquals(7.34, far.x(), EPS);
-                assertEquals(7.34, end.x(), EPS);
+                assertEquals(7.30, far.x(), EPS);
+                assertEquals(7.30, end.x(), EPS);
                 assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
                 assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
             }
             var second = paths.get(3);
             assertEquals(6.30, second.get(3).x(), EPS);
             assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.95 : 6.95, second.get(3).y(), EPS);
-            assertEquals(6.98, second.get(4).x(), EPS);
+            assertEquals(6.90, second.get(4).x(), EPS);
             assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.45 : 6.45,
                     second.get(4).y(), EPS);
             var steps = AutoRoutines.undercutSteps(right);
@@ -432,7 +451,7 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    double maximum = i == 0 ? 1.4 : 1.1;
+                    double maximum = i == 0 ? 2.5 : 1.1;
                     assertEquals(new RoutineStep.AimedShot(0.6, maximum, i == 1),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
@@ -447,16 +466,18 @@ class AutoRoutinesTest {
 
     @Test
     void firstVolleySpendsOnlySpareTimeAndNeverShortensItsOrdinaryMinimum() {
-        assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
-        assertEquals(1.4, AutoRoutines.firstVolleyFinishSeconds(8), EPS);
+        assertEquals(2.5, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
+        assertEquals(2.2, AutoRoutines.firstVolleyFinishSeconds(8), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(9.6), EPS);
-        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.0), EPS);
-        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
+        assertEquals(AutoRoutines.remainingAutoSeconds(0, 10), AutoRoutines.firstVolleyFinishSeconds(10), EPS,
+                "when a second full cycle cannot fit, finish the first volley instead of idling away auto");
+        assertEquals(AutoRoutines.remainingAutoSeconds(0, 10.7), AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
+        assertEquals(0, AutoRoutines.firstVolleyFinishSeconds(20), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
         assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
         for (double elapsed = 0; elapsed <= 9.6; elapsed += .025) {
             double finish = AutoRoutines.firstVolleyFinishSeconds(elapsed);
-            assertTrue(finish >= .6 && finish <= 1.4);
+            assertTrue(finish >= .6 && finish <= 2.5);
             assertTrue(elapsed + finish <= 10.2 + EPS,
                     "when the minimum fits, preserve .1 s for admission handoff");
         }

@@ -431,8 +431,8 @@ public final class AutoRoutines {
          */
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
-        /** Deep choices reach 0.40 m closer to midfield while retaining an own-half collection strip. */
-        static final Sweep DEEP = new Sweep(7.34, -90, 2.00);
+        /** Keep model tracking margin inside the partner corridor with a square centerward mouth. */
+        static final Sweep DEEP = new Sweep(7.30, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -600,7 +600,7 @@ public final class AutoRoutines {
      */
     private static final double BLIND_SHOT_SHORTEST_S = 0.6;
     private static final double BLIND_SHOT_LONGEST_S = 1.1;
-    private static final double FIRST_VOLLEY_MAX_S = 1.4;
+    private static final double FIRST_VOLLEY_MAX_S = 2.5;
     private static final double FIRST_VOLLEY_HANDOFF_S = .1;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
@@ -614,11 +614,15 @@ public final class AutoRoutines {
         return cycle == 0 ? FIRST_VOLLEY_MAX_S : BLIND_SHOT_LONGEST_S;
     }
 
-    /** Keep the ordinary minimum, spending only spare time before second-pass admission. */
+    /** Spend spare time before a feasible second cycle, or finish the first volley when none fits. */
     static double firstVolleyFinishSeconds(double elapsedSeconds) {
         if (!Double.isFinite(elapsedSeconds) || elapsedSeconds < 0) return BLIND_SHOT_SHORTEST_S;
+        double spare = SWEEP_2_LATEST_START_S - FIRST_VOLLEY_HANDOFF_S - elapsedSeconds;
+        if (spare + 1e-9 < BLIND_SHOT_SHORTEST_S) {
+            return remainingAutoSeconds(0, elapsedSeconds);
+        }
         return Math.max(BLIND_SHOT_SHORTEST_S, Math.min(FIRST_VOLLEY_MAX_S,
-                SWEEP_2_LATEST_START_S - FIRST_VOLLEY_HANDOFF_S - elapsedSeconds));
+                spare));
     }
 
     /**
@@ -1068,7 +1072,8 @@ public final class AutoRoutines {
             double elapsed = org.wpilib.system.Timer.getTimestamp() - startedAt[0];
             double maximum = firstVolleyFinishSeconds(elapsed);
             CatalystLog.log("Numbers/Auto/FirstVolleyMaxSeconds", maximum);
-            return aimedShotCommand(new RoutineStep.AimedShot(shot.minSeconds(), maximum), ctx, startedAt);
+            if (maximum <= 0) return Commands.none();
+            return aimedShotCommand(new RoutineStep.AimedShot(Math.min(shot.minSeconds(), maximum), maximum), ctx, startedAt);
         }, ctx.drive()).withName("First volley with second-pass reserve");
     }
 
@@ -1199,6 +1204,7 @@ public final class AutoRoutines {
         boolean deployedBump = !retainTuck && step.bumpMode() == RoutineStep.BumpMode.DEPLOYED;
         boolean collectionPrespin = startsDeepCollectionWarmup(step);
         Unstick unstick = new Unstick();
+        AutoShotYawHandoff yawHandoff = new AutoShotYawHandoff();
         frc.robot.drive.AutoTravelDrive travel = new frc.robot.drive.AutoTravelDrive();
         Runnable stop = () -> drive.driveFieldAbsolute(0, 0, 0);
         Runnable activeFrame = () -> {
@@ -1309,7 +1315,7 @@ public final class AutoRoutines {
                     // is not up (RobotManager has not begun the shot, or will not) the path's own
                     // heading stands, which on these legs is the back roughly at the hub anyway.
                     boolean aimed = shooting && ctx.movingAim() != null && ctx.movingAim().drive(v[0], v[1]);
-                    if (!aimed && shooting && ctx.movingAim() != null) turn = 0;
+                    turn = yawHandoff.fallbackTurn(turn, shooting, aimed);
                     if (!shooting && ctx.movingAim() != null && step.shootFromPoint() >= 0) {
                         // Shoved back before the shooting part: the aim is not led by a velocity
                         // the robot no longer has.
@@ -1333,9 +1339,9 @@ public final class AutoRoutines {
                     if (!aimed) {
                         if (shooting && ctx.movingAim() != null) {
                             v = ctx.movingAim().limitTranslation(v[0], v[1]);
-                            // Pose loss paused aiming. Do not chase the path's rough 150-degree
-                            // heading and then hand yaw back to a different led target next loop.
-                            // Normal feeding guards remain closed; translation retains its shot cap.
+                            // Qualified aim owns yaw after first acquisition. Before that,
+                            // the authored hub-facing yaw helps acquire a real camera pose.
+                            // Feeding guards stay closed; translation retains its shot cap.
                         }
                         if (shooting) drive.driveFieldAbsolute(v[0], v[1], turn);
                         else travel.apply(drive.getDrivetrain(), v[0], v[1], turn);
@@ -1356,6 +1362,7 @@ public final class AutoRoutines {
                     arrival.reset();
                     asked[0] = false;
                     unstick.reset();
+                    yawHandoff.reset();
                 })
                 .untilTrue(arrival::reached)
                 .finallyDo(interrupted -> {

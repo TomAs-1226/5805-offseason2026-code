@@ -5,6 +5,26 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BumpRunUpTest {
+  @Test void deployedCrestFollowsExitBrakingWithoutStoppingOrOpeningTheShotGate() {
+    for (boolean red : new boolean[] {false, true}) {
+      var path = points(false, red, 1);
+      var c = BumpTraversal.find(path);
+      var guard = new BumpTraversal(path, RoutineStep.BumpMode.DEPLOYED);
+      var uphill = guard.update(output(c, 4.2, c.entryProgressM() + 1, false),
+          c.centerX() - c.direction() * .3, c.laneY(), c.headingDeg(), 4, true, 0);
+      assertEquals(4.2, speed(uphill), 1e-9);
+      var descending = guard.update(output(c, 1.4, c.entryProgressM() + 1.4, false),
+          c.centerX() + c.direction() * .1, c.laneY(), c.headingDeg(), 4, true, .02);
+      assertEquals(4.12, speed(descending), 1e-9, "begin bounded exit braking after the crest");
+      assertEquals(c.direction(), Math.signum(descending.vx()));
+      assertFalse(descending.shotAllowed()); assertFalse(descending.completionAllowed());
+      var level = guard.update(output(c, 1, c.entryProgressM() + 1.6, false),
+          c.centerX() + c.direction() * .3, c.laneY(), c.headingDeg(), 0, true, .04);
+      assertEquals(4.04, speed(level), 1e-9);
+      assertTrue(speed(level) >= .8);
+      assertFalse(level.shotAllowed()); assertFalse(level.completionAllowed());
+    }
+  }
   private static List<PathPoint> points(boolean right, boolean red, int leg) {
     var blue=AutoRoutines.trenchBumpPaths(right,true).get(leg);
     return red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;

@@ -1,5 +1,18 @@
 # Deltas, defects, and deliberate divergences
 
+## October 27 heading and auto candidate
+
+Numbers-only offline source candidate for the next deployment; last deployed build is `685f5f4`.
+It adds guarded, one-shot same-OS/target heading continuity, camera-qualified auto shot eligibility,
+Red restart heading correction, and changes to autonomous volley completion and bump braking. Deep
+X is 7.30 m; the ineffective intermediate point was removed. Corridor/full-outline/plant/shove/
+deadline checks now pass without changing their bounds. Across scoped runs, 187 unique targeted
+checks are verified, but the full repository suite was not run; 11 Python deploy tests, 13 heading
+tests, focused 40 tests and offline assembly pass. Two initial combined-run failures were test
+expectation corrections only. Current continuous-pass agitation at `79b444a` supersedes the older
+October 12 double-pass notes; shooting floor/feeder voltage is 13/12 V. No Catalyst library or
+calibration change, robot deployment or physical qualification occurred.
+
 ## October 26 startup and throughput candidate
 
 The Numbers-only offline candidate verifies startup vision seeding while disabled, increases selected auto pace, and adds bounded, saved floor/indexer shooting voltage controls. See [startup, auto and transport throughput](STARTUP_AUTO_THROUGHPUT_2026-10-26.md) for source scope and shop checks. No Catalyst library behavior changed. Targeted software checks, independent review and offline assembly pass; deployment and physical qualification remain pending.

@@ -348,11 +348,11 @@ public final class Numbers {
   /** Set by a bring-up mode: the managers skip their loop and every mechanism is left neutral. */
   private volatile boolean managersPaused = false;
 
-  /** Whether the robot has been enabled since the code started: after that the heading is the driver's. */
-  private boolean enabledSinceStart = false;
-
-  /** The alliance the heading was last seeded for; null before the first loop. */
-  private Boolean headingSeededForRed = null;
+  private final HeadingContinuity headingContinuity = HeadingContinuity.forRobot();
+  private final BooleanSupplier headingGyroReset;
+  private boolean headingResetBaselineEstablished;
+  private final org.wpilib.networktables.NetworkTableEntry headingRestartRequest =
+      NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartRequest");
 
   /** The field velocity an autonomous shooting leg is asking for, blue origin; null outside one. */
   private volatile double[] autoShotVelocity = null;
@@ -412,6 +412,9 @@ public final class Numbers {
     holdKp.set(DriverPreset.NEUTRAL.holdKp);
 
     tuning = NumbersTuning.forRobot(); // Load shot/intake settings before constructing mechanisms.
+    headingRestartRequest.setString(""); // Never replay an NT value retained from the old process.
+    NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartAck").setString("");
+    NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartProtocol").setInteger(1);
 
     // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
     // Catalyst motor - adds itself to it (Console's Park view reads it).
@@ -429,6 +432,9 @@ public final class Numbers {
     // plan is an exception naming both rather than two devices answering one id.
     drivetrain = NumbersDrivetrain.createDrivetrain();
     drive = NumbersDrivetrain.createSubsystem(drivetrain);
+    headingGyroReset = drivetrain.getPigeon2().getResetOccurredChecker();
+    headingGyroReset.getAsBoolean(); // Establish this process's reset-event baseline.
+    drivetrain.getPigeon2().getUpTime().setUpdateFrequency(10);
     // Theoretical wheel free speed at 12V, with a conservative 14.4V battery allowance. This is
     // an unseen-travel bound, independent of the driver's lower speed cap and current velocity.
     localization.config().maxPhysicalSpeedMps = drive.getMaxSpeedMPS() * 1.2;
@@ -663,7 +669,7 @@ public final class Numbers {
     // mode, that mode owns the scheduler, so nothing is ever ticked twice in a loop. The same goes
     // for Systemcore's own status, which the op mode publishes once a loop.
 
-    seedHeadingForAlliance();
+    updateHeadingContinuity();
 
     // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
     // tick, whether or not the robot is enabled (disabled, the outputs are neutral anyway).
@@ -888,7 +894,8 @@ public final class Numbers {
   private void seedAutoStart(String name) {
     String from = "VISION";
     // A camera fix accepted within the last second is a camera looking at a tag right now.
-    boolean seeingATag = localization.healthy() && localization.secondsSinceFix(Timer.getTimestamp()) < 1.0;
+    boolean seeingATag = shootingHeadingReferenced() && localization.healthy()
+        && localization.secondsSinceFix(Timer.getTimestamp()) < 1.0;
     var start = autos.startPoseFor(name);
     // The heading is the gyro's and never a tag's, and the camera's position is worked out from it.
     // A robot switched on where it was set down, sideways in a trench, has a heading a quarter turn
@@ -899,9 +906,10 @@ public final class Numbers {
             <= 20.0;
     if (seeingATag && headingAgrees) {
       from = "VISION";
-    } else if (seeingATag || !localization.healthy() || autos.startsBlind(name)) {
+    } else if (seeingATag || !shootingHeadingReferenced() || !localization.healthy() || autos.startsBlind(name)) {
       if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
         drive.resetPose(start.get());
+        recordHeadingReference("AUTO START");
         physics.seedMotionAtRest(start.get());
         posePlaced = true;
         from = seeingATag ? "START POSE (the heading was not the routine's)" : "START POSE";
@@ -1392,7 +1400,7 @@ public final class Numbers {
   }
 
   private boolean freshVisionAimUsable() {
-    if (!RobotState.isTeleop() || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
+    if (!(RobotState.isTeleop() || RobotState.isAutonomous()) || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
         || !vision.isSeeded()) return false;
     var nativeState = drivetrain.getStateCopy();
     return freshVisionAimUsable(nativeState.Pose,
@@ -1403,13 +1411,10 @@ public final class Numbers {
 
   /** Eligibility is evaluated on the same native snapshot that supplies the aiming measurement. */
   private boolean freshVisionAimUsable(Pose2d pose, double age, double speed, double now, double faultTime) {
-    if (!RobotState.isTeleop() || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
-        || !vision.isSeeded() || !drivetrain.isOdometryValid()
-        || !Double.isFinite(pose.getX()) || !Double.isFinite(pose.getY())
-        || !Double.isFinite(pose.getRotation().getRadians())
-        || pose.getX() < 0 || pose.getX() > Constants.FIELD_LENGTH_M
-        || pose.getY() < 0 || pose.getY() > Constants.FIELD_WIDTH_M) return false;
-    return freshVisionShot.canAim(now, age, speed, faultTime);
+    return frc.robot.localization.CameraShotEligibility.canAim(freshVisionShot,
+        RobotState.isTeleop(), RobotState.isAutonomous(),
+        frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), vision.isSeeded() && shootingHeadingReferenced(),
+        drivetrain.isOdometryValid(), pose, now, age, speed, faultTime);
   }
 
   private boolean freshVisionScoreUsable() {
@@ -1421,12 +1426,16 @@ public final class Numbers {
         freshFaceYawRate(),physics.motion().faultTimestampSeconds());
   }
 
+  private boolean shootingHeadingReferenced() {
+    return RobotBase.isSimulation() || headingContinuity.referenced();
+  }
+
   private boolean shootingPoseHealthy() {
-    return localization.healthy() && motionUsable() || freshVisionAimUsable();
+    return shootingHeadingReferenced() && (localization.healthy() && motionUsable() || freshVisionAimUsable());
   }
 
   private boolean shootingPoseTrustworthy() {
-    return localization.trustworthy() && motionUsable() || freshVisionScoreUsable();
+    return shootingHeadingReferenced() && (localization.trustworthy() && motionUsable() || freshVisionScoreUsable());
   }
 
   private double lastNativeMotionTimestamp = Double.NEGATIVE_INFINITY;
@@ -1911,6 +1920,7 @@ public final class Numbers {
     // View: reset heading - forward becomes where the robot faces now. It also clears what the shared
     // control holds: a held heading is a number in the old frame.
     driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(() -> {
+      recordHeadingReference("DRIVER RESET");
       physics.resetMotion(drive.getPose());
       freshVisionShot.invalidateBefore(Timer.getTimestamp());
       resetSharedControl();
@@ -2048,44 +2058,52 @@ public final class Numbers {
     managersPaused = false;
   }
 
-  /**
-   * Until the first enable, keep the heading the way the driver is about to see it: the robot set down
-   * facing away from its own driver station. That is 0 deg on Blue and 180 deg on Red, and the pose
-   * starts at 0 whatever the alliance, so on Red the stick drove the robot backwards and mirrored until
-   * someone pressed reset heading (on the robot, 2026-10-06; the Driver Station defaults to Red 1).
-   * The alliance arrives after the code starts and can be changed on the Driver Station, so this follows
-   * it while the robot is disabled. From the first enable on it does nothing: an autonomous sets its own
-   * start pose, the cameras correct the heading, and reset heading is the driver's.
-   */
-  private void seedHeadingForAlliance() {
-    if (RobotState.isEnabled()) {
-      enabledSinceStart = true;
-      return;
+  /** A known camera/auto/manual field reference supersedes any restart record. */
+  void recordHeadingReference(String source) {
+    headingContinuity.authoritative(source, com.ctre.phoenix6.Utils.getCurrentTimeSeconds());
+  }
+
+  /** Alliance changes operator perspective; they never rotate an established Blue-field heading. */
+  private void updateHeadingContinuity() {
+    if (RobotBase.isSimulation()) return;
+    var nativeFrame = drivetrain.getStateCopy();
+    double age = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeFrame.Timestamp;
+    var uptime = drivetrain.getPigeon2().getUpTime(); // Refresh cached CAN data; no wait-for-update.
+    double uptimeAge = uptime.getTimestamp().getLatency();
+    boolean fresh = drivetrain.isOdometryValid() && Double.isFinite(age) && age >= 0 && age <= .035
+        && uptime.getStatus().isOK() && uptime.getTimestamp().isValid()
+        && Double.isFinite(uptimeAge) && uptimeAge >= 0 && uptimeAge <= .25;
+    boolean gyroReset = headingGyroReset.getAsBoolean();
+    if (!headingResetBaselineEstablished) {
+      // The first arriving reset-status frame establishes a baseline, not a reset in this process.
+      // Cross-process restoration still separately proves continuity with the fresh gyro uptime.
+      if (fresh) headingResetBaselineEstablished = true;
+      gyroReset = false;
     }
-    if (enabledSinceStart) {
-      return;
+    var frame = new HeadingContinuity.Frame(com.ctre.phoenix6.Utils.getMonotonicTimeSeconds(),
+        nativeFrame.Timestamp, nativeFrame.Pose.getRotation().getRadians(),
+        nativeFrame.RawHeading.getRadians(), uptime.getValueAsDouble(), fresh, gyroReset);
+    if (frame.gyroReset()) headingContinuity.invalidate();
+    if (!headingContinuity.referenced() && !RobotState.isEnabled() && vision.isSeeded()) {
+      // An enabled-first seed retained the unreferenced gyro heading. Ask for an independent MT1
+      // seed now that disabled, rather than blessing MT2's own externally supplied heading.
+      vision.reseed();
     }
-    boolean red = AllianceFlipUtil.shouldFlip();
-    if (vision.isSeeded()) {
-      // A camera has placed the robot, heading and all (the first fix while disabled does). That
-      // heading is the field's and is right on either alliance: a half turn added when the Driver
-      // Station then changes alliance - it says Red 1 until the field assigns one - would undo it.
-      headingSeededForRed = red;
-      return;
-    }
-    // The pose starts as Blue's, so the first look only acts on Red; after that, every change of
-    // alliance. A half turn added to the heading there is, not a heading written over it: a pose
-    // something else set, or a robot turned by hand since, keeps what it had.
-    boolean was = headingSeededForRed != null && headingSeededForRed;
-    headingSeededForRed = red;
-    if (red != was) {
-      Pose2d pose = drive.getPose();
-      Pose2d next = new Pose2d(pose.getTranslation(),
-          pose.getRotation().plus(org.wpilib.math.geometry.Rotation2d.fromDegrees(180.0)));
+    var restored = headingContinuity.tryRestore(frame);
+    if (restored.isPresent()) {
+      Pose2d next = new Pose2d(nativeFrame.Pose.getTranslation(),
+          org.wpilib.math.geometry.Rotation2d.fromRadians(restored.getAsDouble()));
       drive.resetPose(next);
       physics.resetMotion(next);
       freshVisionShot.invalidateBefore(Timer.getTimestamp());
+      resetSharedControl();
+      recordHeadingReference("SAME-BOOT RESTORE");
     }
+    headingContinuity.request(headingRestartRequest.getString(""), frame);
+    CatalystLog.log("Numbers/Heading/Referenced", headingContinuity.referenced());
+    CatalystLog.log("Numbers/Heading/Status", headingContinuity.status());
+    NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartAck")
+        .setString(headingContinuity.acknowledgment());
   }
 
   /** Find motor: the id on /Catalyst/Numbers/Setup/FindMotorId, read when the mode starts. */
@@ -2352,7 +2370,7 @@ public final class Numbers {
             double disagreement = pose.getTranslation().getDistance(then.getTranslation());
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
-            // A teleop shot may use fresh qualified native fixes and checked wheel motion while the
+            // A shot in either mode may use fresh qualified native fixes and checked wheel motion while the
             // motion observer is uncertain. Its bounded shot-only carry never repairs autonomous path odometry.
             freshVisionShot.recordCamera(timestamp,pose.getX(),pose.getY(),disagreement,
                 Math.hypot(stdDevs.get(0,0),stdDevs.get(1,0))/Math.sqrt(2));
@@ -2388,6 +2406,7 @@ public final class Numbers {
             }
             drive.resetPose(next);
             physics.resetMotion(next);
+            if (!RobotState.isEnabled()) recordHeadingReference("VISION");
             freshVisionShot.invalidateBefore(Timer.getTimestamp());
             freshVisionShot.recordCamera(timestamp,next.getX(),next.getY(),0,.05);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));

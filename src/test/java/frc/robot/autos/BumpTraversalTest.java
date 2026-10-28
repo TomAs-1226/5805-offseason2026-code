@@ -267,7 +267,9 @@ class BumpTraversalTest {
                     assertFalse(first.shotAllowed());
                     var next = guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
                             c.centerX(), c.laneY() + .02, actualYaw, 6, false, .1);
-                    assertTrue(Math.abs(next.vx()) > 3);
+                    assertTrue(next.vx() * c.direction() > 0, "retain forward travel while correcting the lane");
+                    assertEquals(3, Math.hypot(next.vx(), next.vy()), 1e-9,
+                            "at the crest retain authored momentum instead of accelerating past the exit braking plan");
                     assertTrue(next.vy() < 0, "path lane correction still operates with intake deployed");
                     assertTrue(Math.hypot(next.vx(), next.vy()) <= BumpTraversal.LOADED_SPEED_MPS + 1e-9);
                 }

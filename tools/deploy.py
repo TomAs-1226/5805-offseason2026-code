@@ -8,14 +8,16 @@
 3. Waits for the robot program to come back and reads /Catalyst/Numbers/Build/Commit, which the build
    compiles in from git, then says whether the robot runs this checkout's commit.
 
-Read-only on NetworkTables; the only thing it changes is the code on the robot, through GradleRIO.
-Ported from Catalyst X1's.
+Requests one disabled, target-bound heading checkpoint over NetworkTables, then deploys through
+GradleRIO. The robot consumes that checkpoint once; no field position or calibration is restored.
 """
 import argparse
+import re
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from ds_topics import driver_station_value, valid_control_word
 
@@ -36,7 +38,8 @@ def connect(address, name, timeout):
     inst = ntcore.NetworkTableInstance.create()
     inst.startClient4(name)
     inst.setServer(address, ntcore.NetworkTableInstance.kDefaultPort4)
-    keep = ntcore.MultiSubscriber(inst, ["/DriverStation/", "/FMSInfo/", "/Catalyst/Numbers/Build/"], ntcore.PubSubOptions(sendAll=True))
+    keep = ntcore.MultiSubscriber(inst, ["/DriverStation/", "/FMSInfo/", "/Catalyst/Numbers/Build/",
+                                       "/Catalyst/Numbers/Heading/"], ntcore.PubSubOptions(sendAll=True))
     end = time.time() + timeout
     while time.time() < end and not inst.isConnected():
         time.sleep(0.1)
@@ -57,6 +60,48 @@ def require_disabled(raw):
         raise ValueError("the robot is ENABLED: disable it, then deploy")
     if (word >> 59) & 1:
         raise ValueError("the robot is e-stopped: resolve the stop before deploying")
+
+
+def request_heading_checkpoint(inst, target_commit, timeout=3, clock=time.monotonic,
+                               sleep=time.sleep, nonce=None):
+    """A unique target-bound ACK proves an atomic disabled checkpoint, never a cached heading."""
+    prefix = "/Catalyst/Numbers/Heading/"
+    if not inst.isConnected():
+        raise ValueError("robot disconnected before heading checkpoint; no deploy")
+    require_disabled(driver_station_value(lambda key: read(inst, key), "ControlWord"))
+    def unavailable(reason):
+        if not inst.isConnected():
+            raise ValueError("robot disconnected during heading checkpoint; no deploy")
+        require_disabled(driver_station_value(lambda key: read(inst, key), "ControlWord"))
+        print(f"Heading continuity unavailable: {reason}. Use a camera, auto-start or manual heading "
+              "reference; preservation is not claimed. Deployment may continue while disabled.", flush=True)
+        return False
+    protocol = read(inst, prefix + "RestartProtocol")
+    if protocol is None:
+        return unavailable("this older robot build has no handoff protocol; first upgrade needs a known reference")
+    if type(protocol) is not int or protocol != 1:
+        return unavailable("unsupported heading handoff protocol")
+    nonce = uuid.uuid4().hex if nonce is None else nonce
+    token = f"{nonce}:{target_commit}"
+    if not re.fullmatch(r"[0-9a-f]{32}:[0-9a-f]{40}", token):
+        raise ValueError("invalid heading handoff nonce or target commit; no deploy")
+    if read(inst, prefix + "RestartAck") == token:
+        return unavailable("the nonce was already acknowledged and cannot prove a new checkpoint")
+    require_disabled(driver_station_value(lambda key: read(inst, key), "ControlWord"))
+    if not inst.getEntry(prefix + "RestartRequest").setString(token):
+        return unavailable("cannot publish heading handoff request")
+    inst.flush()
+    deadline = clock() + timeout
+    while clock() < deadline:
+        if not inst.isConnected():
+            raise ValueError("robot disconnected during heading checkpoint; no deploy")
+        require_disabled(driver_station_value(lambda key: read(inst, key), "ControlWord"))
+        if read(inst, prefix + "RestartAck") == token:
+            print("Fresh disabled heading checkpoint acknowledged for this deployment.", flush=True)
+            return True
+        sleep(.05)
+    status = read(inst, prefix + "Status")
+    return unavailable(f"fresh disabled heading checkpoint was not acknowledged: {status}")
 
 
 def main():
@@ -87,7 +132,24 @@ def main():
     if not devtools:
         sys.exit("devtools is not on PATH (it sets the JDK); open a new terminal or see ~/dev/devtools")
     started = time.time()
-    gradle_args = [devtools, "gradle", "--"] + (["--offline"] if args.offline else []) + ["deploy"]
+    gradle_prefix = [devtools, "gradle", "--"] + (["--offline"] if args.offline else [])
+    # Complete compilation before making the short-lived one-shot heading checkpoint.
+    if subprocess.run(gradle_prefix + ["assemble"], cwd=ROOT).returncode != 0:
+        sys.exit("build FAILED; nothing deployed and no heading handoff requested")
+    checkpoint_inst, checkpoint_keep = connect(args.robot, "numbers-heading-deploy", 6)
+    try:
+        if not checkpoint_inst.isConnected():
+            raise ValueError("robot disconnected before deployment; no deploy")
+        time.sleep(.3)
+        require_disabled(driver_station_value(lambda key: read(checkpoint_inst, key), "ControlWord"))
+        request_heading_checkpoint(checkpoint_inst, head)
+        require_disabled(driver_station_value(lambda key: read(checkpoint_inst, key), "ControlWord"))
+    except ValueError as exc:
+        sys.exit(str(exc))
+    finally:
+        checkpoint_keep.close()
+        checkpoint_inst.stopClient()
+    gradle_args = gradle_prefix + ["deploy"]
     if subprocess.run(gradle_args, cwd=ROOT).returncode != 0:
         sys.exit("deploy FAILED (see the Gradle output above); the robot keeps its old code")
 
