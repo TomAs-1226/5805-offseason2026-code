@@ -51,8 +51,8 @@ public class HopperManager {
   private final TunableNumber compactionDelaySeconds =
       new TunableNumber("HopperManager/CompactionDelay", 0.25);
 
-  // Two inward passes with a small confirmed reset, then hold. The saved duration remains the
-  // full-stroke reference pace: the first pass runs at 85%, the second at 1.5 times that pace.
+  // One continuous inward stroke, then hold. The saved duration remains the full-stroke
+  // reference pace; the carriage runs at 85% throughout, with no midpoint wait or reset.
   // These plain NT values are captured once so a live edit cannot reshape an active shot.
   public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.65;
   /** Ready-active settling time before the carriage or its inward roller assist begins. */
@@ -395,7 +395,7 @@ public class HopperManager {
         if (newState == HopperManagerState.SCORE) scoreSweepFeedingStarted = true;
         if (!scoreSweepStarted) {
           // Wait where the intake actually is. Extending to INTAKE or snapping to the old 9.3-inch
-          // wait pose would add another stroke before the two-pass sequence.
+          // wait pose would add another stroke before the continuous inward sweep.
           scoreSweepWaitingInches = deploy.getLengthInches();
           deployPose = DeployPose.SCORE_COMPACTION_WAITING;
           holdScoreSweepWaitingPosition();
@@ -817,13 +817,13 @@ public class HopperManager {
     deploy.setLengthInches(scoreSweepLengthInches(timestamp.getAsDouble(), measured));
     if (scoreSweepElapsed < SCORE_SWEEP_START_DELAY_SECONDS) intake.idle();
     else if (scoreSweepGoalInches > scoreSweepEndInches) intake.retractAssist();
-    // Keep feeding Fuel inward after both strokes finish; readiness pauses still idle
+    // Keep feeding Fuel inward after the continuous stroke finishes; readiness pauses still idle
     // these rollers in PREPARE_SCORE, and the rack remains at its existing safe endpoint.
     else if (state == HopperManagerState.SCORE) intake.shoot();
     else intake.idle();
   }
 
-  /** Active-time profile: 60% inward at reduced pace, confirmed reopen, faster finish, then hold. */
+  /** Active-time profile: settle, move continuously inward at reduced pace, then hold. */
   private double scoreSweepLengthInches(double now, double measuredInches) {
     double delta = 0;
     if (!scoreSweepStarted) {
@@ -843,7 +843,7 @@ public class HopperManager {
       scoreSweepGoalInches = scoreSweepStartInches;
       return scoreSweepGoalInches;
     }
-    // Only the ready-active portion after the delay advances the captured two-pass profile.
+    // Only the ready-active portion after the delay advances the captured continuous inward profile.
     delta = Math.max(0, scoreSweepElapsed - SCORE_SWEEP_START_DELAY_SECONDS)
         - Math.max(0, scoreSweepElapsed - delta - SCORE_SWEEP_START_DELAY_SECONDS);
     var feedback = deploy.getPositionFeedback();
