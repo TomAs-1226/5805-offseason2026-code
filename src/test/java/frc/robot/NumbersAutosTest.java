@@ -7,6 +7,66 @@ import org.junit.jupiter.api.Test;
 import org.wpilib.opmode.Autonomous;
 
 class NumbersAutosTest {
+    @Test void everyPlacedAutoHasTheSameCorrectHeadingThroughDriverStationAndConsoleOnBothAlliances()
+            throws Exception {
+        var blueStarts = new java.util.LinkedHashMap<String, org.wpilib.math.geometry.Pose2d>();
+        for (var routine : NumbersAutos.PLACED_ROUTINES) {
+            boolean right = routine.label.startsWith("Right");
+            blueStarts.put(routine.label, new org.wpilib.math.geometry.Pose2d(4.43,
+                    right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 7.45 : 7.45,
+                    org.wpilib.math.geometry.Rotation2d.fromDegrees(right ? 90 : -90)));
+        }
+        blueStarts.put(NumbersAutos.CENTER_AUTO_NAME, new org.wpilib.math.geometry.Pose2d(3.55,
+                frc.robot.field.RebuiltField.BLUE_HUB_CENTER.getY(),
+                org.wpilib.math.geometry.Rotation2d.fromDegrees(180)));
+        assertEquals(7, blueStarts.size());
+        org.wpilib.tunable.TunableRegistry.reset();
+        try (var nt = org.wpilib.networktables.NetworkTableInstance.create()) {
+            nt.startLocal();
+            org.wpilib.tunable.TunableRegistry.registerBackend("",
+                    new org.wpilib.backend.NetworkTablesTunableBackend(nt, "/Tunables"));
+            var red = new java.util.concurrent.atomic.AtomicBoolean(false);
+            var autos = new NumbersAutos(null,
+                    new AutoRoutines.AutoContext(null, null, null, red::get, null));
+            try (var bridge = new AutoChooserBridge(nt, "Auto Selector", autos.selector());
+                 var picker = nt.getTable("Auto Selector").getStringTopic("selected").publish()) {
+                org.wpilib.tunable.TunableRegistry.update();
+                // The same chooser survives the alliance change: no cached Blue start is allowed.
+                for (boolean alliance : new boolean[] {false, true}) {
+                    red.set(alliance);
+                    for (var entry : blueStarts.entrySet()) {
+                        picker.set(entry.getKey());
+                        for (int i = 0; i < 25; i++) {
+                            bridge.update();
+                            org.wpilib.tunable.TunableRegistry.update();
+                            if (entry.getKey().equals(autos.selector().getSelectedName())) break;
+                            Thread.sleep(10);
+                        }
+                        assertEquals(entry.getKey(), autos.selector().getSelectedName());
+                        var blue = entry.getValue();
+                        var expected = alliance ? new org.wpilib.math.geometry.Pose2d(
+                                frc.robot.field.RebuiltField.FIELD_LENGTH_X - blue.getX(),
+                                frc.robot.field.RebuiltField.FIELD_WIDTH_Y - blue.getY(),
+                                blue.getRotation().plus(org.wpilib.math.geometry.Rotation2d.fromDegrees(180))) : blue;
+                        for (String selection : java.util.List.of(entry.getKey(), NumbersAutos.CHOOSER_OP_MODE)) {
+                            var actual = autos.startPoseFor(selection).orElseThrow();
+                            String context = entry.getKey() + " red=" + alliance + " via=" + selection;
+                            assertEquals(expected.getX(), actual.getX(), 1e-9, context);
+                            assertEquals(expected.getY(), actual.getY(), 1e-9, context);
+                            assertEquals(0, expected.getRotation().minus(actual.getRotation()).getRadians(), 1e-9, context);
+                        }
+                    }
+                }
+                for (String inert : java.util.List.of("Do nothing", "Do Nothing")) {
+                    assertTrue(autos.startPoseFor(inert).isEmpty(), "an inert fallback must not reset field heading");
+                    assertFalse(autos.startsBlind(inert));
+                }
+            }
+        } finally {
+            org.wpilib.tunable.TunableRegistry.reset();
+        }
+    }
+
     @Test void fallbackAutosHaveMatchingDriverStationNamesAndPlacedStartsOnBothAlliances() {
         var routines = java.util.List.of(
                 AutoRoutines.Routine.LEFT_DEEP_ONE_PASS,

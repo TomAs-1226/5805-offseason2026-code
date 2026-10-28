@@ -1,5 +1,19 @@
 # Shop plan: last session before the competition
 
+## October 28: selectable auto heading audit
+
+The source audit found no additional production heading error among the eight selectable autos.
+See [selectable auto heading audit](AUTO_HEADING_AUDIT_2026-10-28.md) for Blue/Red robot-front
+headings and intent. All 47 focused chooser, nested-plan, handoff and native-drive checks passed;
+offline assembly succeeded. The native check covered 32 field-translation/rotation requests.
+The robot is offline; last deployed code remains `685f5f4`.
+
+At the next authorized disabled shop session, verify stock field-tag visibility, startup heading
+bootstrap and guarded restart, and driver-stick direction. On a clear field, check Center retreat
+and both Red Deep Right returns with loaded fuel; record heading, aim target and eligibility, drive
+response, shot direction after the bump and actual balls scored. Simulation does not establish
+physical shot or fuel-plant performance.
+
 ## October 27: heading continuity and auto candidate
 
 The robot is currently unavailable; candidate source is prepared offline, with `685f5f4` last

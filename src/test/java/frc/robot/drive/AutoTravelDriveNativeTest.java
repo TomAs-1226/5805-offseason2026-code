@@ -9,10 +9,30 @@ import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.kinematics.SwerveDriveKinematics;
 import org.wpilib.simulation.DriverStationSim;
 
 /** Native request mode/frame checks; does not claim a simulated motor proves ramp traction. */
 class AutoTravelDriveNativeTest {
+  private static void assertFieldRequest(SwerveDrivetrain<?, ?, ?> drive, double vx, double vy,
+      double omega, String context) throws InterruptedException {
+    var kinematics = new SwerveDriveKinematics(drive.getModuleLocations());
+    long end = System.nanoTime() + 500_000_000L;
+    double fieldX = Double.NaN, fieldY = Double.NaN, turn = Double.NaN;
+    do {
+      var frame = drive.getStateCopy();
+      var body = kinematics.toChassisVelocities(frame.ModuleTargets);
+      fieldX = body.vx * frame.Pose.getRotation().getCos() - body.vy * frame.Pose.getRotation().getSin();
+      fieldY = body.vx * frame.Pose.getRotation().getSin() + body.vy * frame.Pose.getRotation().getCos();
+      turn = body.omega;
+      if (Math.abs(fieldX - vx) <= .02 && Math.abs(fieldY - vy) <= .02 && Math.abs(turn - omega) <= .02) break;
+      Thread.sleep(5);
+    } while (System.nanoTime() < end);
+    assertEquals(vx, fieldX, .02, context + " field X");
+    assertEquals(vy, fieldY, .02, context + " field Y");
+    assertEquals(omega, turn, .02, context + " signed rotation");
+  }
+
   private static void awaitMode(SwerveDrivetrain<?, ?, ?> drive, boolean velocity) throws Exception {
     long end=System.nanoTime()+1_000_000_000L;
     boolean matches;
@@ -56,6 +76,27 @@ class AutoTravelDriveNativeTest {
         }
         assertEquals(sign*3.2,vx,.02,"Red operator perspective must not rotate field-absolute auto travel");
         assertEquals(.10,vy,.02);
+      }
+      // Every distinct center/trench/shot heading used by the selectable autos. Wheel targets
+      // must retain both field translation and rotation sign regardless of operator alliance.
+      for (boolean red : new boolean[] {false, true}) {
+        DriverStationSim.setAllianceStationId(red ? org.wpilib.hardware.hal.AllianceStationID.RED_1
+            : org.wpilib.hardware.hal.AllianceStationID.BLUE_1);
+        DriverStationSim.notifyNewData();
+        drive.setOperatorForwardDirection(Rotation2d.fromDegrees(red ? 180 : 0));
+        for (double heading : new double[] {-150, -90, -30, 0, 30, 90, 150, 180}) {
+          drive.resetPose(new Pose2d(8, 4, Rotation2d.fromDegrees(heading)));
+          long end = System.nanoTime() + 500_000_000L;
+          while (Math.abs(drive.getStateCopy().Pose.getRotation()
+              .minus(Rotation2d.fromDegrees(heading)).getRadians()) > 1e-6 && System.nanoTime() < end)
+            Thread.sleep(5);
+          assertEquals(0, drive.getStateCopy().Pose.getRotation()
+              .minus(Rotation2d.fromDegrees(heading)).getRadians(), 1e-6, "native reset must publish first");
+          for (double omega : new double[] {-.75, .75}) {
+            travel.apply(drive, 1.7, -.35, omega);
+            assertFieldRequest(drive, 1.7, -.35, omega, "red=" + red + " heading=" + heading);
+          }
+        }
       }
       travel.apply(drive,0,0,0);
       awaitMode(drive,true);
