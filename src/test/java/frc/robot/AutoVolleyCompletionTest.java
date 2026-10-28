@@ -4,6 +4,27 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class AutoVolleyCompletionTest {
+  @Test void neverLoadedHopperSkipsItsVolleyAfterFreshContinuousEmptyWithoutWaitingForReadiness() {
+    var completion = new AutoVolleyCompletion();
+    for (int i = 0; i < 18; i++)
+      assertFalse(completion.finished(i * .02, 0, .6, 2, false, true, false));
+    assertTrue(completion.finished(.36, 0, .6, 2, false, true, false),
+        "an empty-at-entry hopper should not spend the shot window or second-pass reserve");
+  }
+
+  @Test void anyObservedFuelCancelsEmptyAtEntrySkippingAndRequiresActualFeeding() {
+    var completion = new AutoVolleyCompletion();
+    for (int i = 0; i < 10; i++)
+      assertFalse(completion.finished(i * .02, 0, .6, 2, false, true, false));
+    assertFalse(completion.finished(.20, 0, .6, 2, false, true, true));
+    for (int i = 11; i < 60; i++)
+      assertFalse(completion.finished(i * .02, 0, .6, 2, false, true, false),
+          "a loaded volley cannot claim empty just because readiness has not opened");
+    for (int i = 60; i < 78; i++)
+      assertFalse(completion.finished(i * .02, 0, .6, 2, true, true, false));
+    assertTrue(completion.finished(1.56, 0, .6, 2, true, true, false));
+  }
+
   @Test void missingRangeAndReadinessPauseCannotClaimEmptyEvenAfterFeeding() {
     var completion = new AutoVolleyCompletion();
     for (int i = 0; i < 90; i++) {
@@ -15,13 +36,15 @@ class AutoVolleyCompletionTest {
 
   @Test void freshEmptyMustPersistAfterActualFeedAndRespectTheMinimum() {
     var completion = new AutoVolleyCompletion();
-    for (int i = 0; i < 20; i++)
+    assertFalse(completion.finished(0, 0, .6, 2, false, true, true));
+    for (int i = 1; i < 20; i++)
       assertFalse(completion.finished(i * .02, 0, .6, 2, false, true, false));
     for (int i = 20; i < 38; i++)
       assertFalse(completion.finished(i * .02, 0, .6, 2, true, true, false));
     assertTrue(completion.finished(.76, 0, .6, 2, true, true, false));
     completion.reset();
-    for (int i = 0; i < 30; i++)
+    assertFalse(completion.finished(0, 0, .6, 2, true, true, true));
+    for (int i = 1; i < 30; i++)
       assertFalse(completion.finished(i * .02, 0, .6, 2, true, true, false));
     assertTrue(completion.finished(.60, 0, .6, 2, true, true, false));
   }
@@ -29,7 +52,8 @@ class AutoVolleyCompletionTest {
   @Test void fuelReadinessAndRangeInterruptionsRestartEmptyConfirmation() {
     for (int interruption = 0; interruption < 3; interruption++) {
       var completion = new AutoVolleyCompletion();
-      for (int i = 0; i < 15; i++)
+      assertFalse(completion.finished(0, 0, .6, 2, true, true, true));
+      for (int i = 1; i < 15; i++)
         assertFalse(completion.finished(i * .02, 0, .6, 2, true, true, false));
       assertFalse(completion.finished(.30, 0, .6, 2,
           interruption != 0, interruption != 1, interruption == 2));

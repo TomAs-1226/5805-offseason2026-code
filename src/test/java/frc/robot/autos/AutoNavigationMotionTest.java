@@ -1,64 +1,63 @@
 package frc.robot.autos;
 
 import static org.junit.jupiter.api.Assertions.*;
-import frc.lib.catalyst.physics.PhysicsSample;
 import frc.lib.catalyst.physics.estimation.WheelMotionObserver;
-import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
-import org.wpilib.math.geometry.Translation2d;
-import org.wpilib.math.kinematics.ChassisVelocities;
 
 class AutoNavigationMotionTest {
-  private static PhysicsSample sample(double time, double x, double speed, double acceleration) {
-    return new PhysicsSample(time, new Pose2d(x, 1, Rotation2d.ZERO),
-        new ChassisVelocities(speed, 0, 0), null, new Translation2d(acceleration, 0), 0);
+  private static AutoNavigationMotion.Frame frame(double x, double timestamp, boolean valid) {
+    return new AutoNavigationMotion.Frame(new Pose2d(x, 1, Rotation2d.k180deg), timestamp, valid, .5, 0, 0);
   }
 
-  @Test void aSmallTransientUsesTheInertialPoseWithoutManufacturingAPathStop() {
-    var observer = new WheelMotionObserver();
-    observer.update(sample(0, 2, 0, 0), 0);
-    var guard = new PathMotionGuard(List.of(new PathPoint(2, 1, 0, 2), new PathPoint(4, 1, 0, 2)));
-    var candidate = observer.update(sample(.02, 2.005, .25, 0), 0);
-    assertEquals(WheelMotionObserver.Mode.INERTIAL, candidate.mode());
-    assertFalse(candidate.usable(), "normal shooting retains its stricter motion gate");
-    assertFalse(candidate.requiresAbsoluteFix());
-    assertEquals(2, candidate.pose().getX(), 1e-9, "navigation consumes the IMU bridge, not unchecked wheel travel");
-    assertTrue(AutoNavigationMotion.usable(candidate, .02, 0, false));
-    assertEquals(PathMotionGuard.Decision.TRACK, guard.update(.02, candidate.pose(),
-        AutoNavigationMotion.usable(candidate, .02, 0, false)));
-    var settled = observer.update(sample(.04, 2.01, .25, 12.5), 0);
-    assertTrue(settled.usable(), "the aligned next acceleration sample clears the unconfirmed candidate");
-    assertEquals(PathMotionGuard.Decision.TRACK, guard.update(.04, settled.pose(),
-        AutoNavigationMotion.usable(settled, .04, 0, false)));
+  @Test void poseAndUsabilityConsumeTheSameCopiedNativeFrame() {
+    var supplied = new AtomicReference<>(frame(2, 1, true));
+    var reads = new AtomicInteger();
+    var navigation = new AutoNavigationMotion(() -> { reads.incrementAndGet(); return supplied.get(); }, () -> 1.01);
+    assertFalse(navigation.usable(), "no previous capture can stand in for the path's next pose");
+    assertEquals(2, navigation.pose().getX());
+    supplied.set(frame(7, 1.01, false));
+    assertTrue(navigation.usable(), "validity belongs to the captured pose, not a different native frame");
+    assertEquals(1, reads.get());
+    assertEquals(7, navigation.pose().getX());
+    assertFalse(navigation.usable());
+    assertEquals(2, reads.get());
   }
 
-  @Test void missingAccelerationSlipImpactStaleFramesAndConfirmedFaultsStillHold() {
-    var observer = new WheelMotionObserver();
-    observer.update(sample(0, 2, 0, 0), 0);
-    var candidate = observer.update(sample(.02, 2.005, .25, 0), 0);
-    assertFalse(AutoNavigationMotion.usable(candidate, .13, 0, false));
-    assertFalse(AutoNavigationMotion.usable(candidate, .01, 0, false));
-    assertFalse(AutoNavigationMotion.usable(candidate, .02, .5, false));
-    assertFalse(AutoNavigationMotion.usable(candidate, .02, 0, true));
-    var missing = observer.update(new PhysicsSample(.04, new Pose2d(2.01, 1, Rotation2d.ZERO),
-        new ChassisVelocities(.25, 0, 0), null, null, 0), 0);
-    assertFalse(AutoNavigationMotion.usable(missing, .04, 0, false));
-    observer.seedAtRest(new Pose2d(2, 1, Rotation2d.ZERO), 1);
-    for (int i = 1; i <= 50; i++) {
-      var fault = observer.update(sample(1 + i * .02, 2 + i * .08, 4, 0), 0);
-      assertFalse(AutoNavigationMotion.usable(fault, 1 + i * .02, 0, false),
-          "large disagreement never advances even before the fault is latched");
+  @Test void staleFutureInvalidAndNonfiniteNativeFramesCannotNavigate() {
+    double[] clock = {1.01};
+    var supplied = new AtomicReference<>(frame(2, 1, true));
+    var navigation = new AutoNavigationMotion(supplied::get, () -> clock[0]);
+    navigation.pose();
+    assertTrue(navigation.usable());
+    clock[0] = 1.036;
+    assertFalse(navigation.usable(), "35ms freshness is rechecked when the path validates its pose");
+    clock[0] = .99;
+    assertFalse(navigation.usable());
+    clock[0] = 1.01;
+    for (var bad : new AutoNavigationMotion.Frame[] {frame(2, 1, false), frame(Double.NaN, 1, true),
+        frame(2, Double.NaN, true), new AutoNavigationMotion.Frame(new Pose2d(2, 1, Rotation2d.ZERO),
+            1, true, Double.NaN, 0, 0)}) {
+      supplied.set(bad);
+      navigation.pose();
+      assertFalse(navigation.usable());
     }
-    assertTrue(observer.state().requiresAbsoluteFix());
   }
 
-  @Test void theObserverBudgetStillExpiresEvenForASmallPersistentCandidate() {
+  @Test void conventionalNavigationDoesNotCertifyOrRepairShootingMotionQuality() {
     var observer = new WheelMotionObserver();
-    observer.update(sample(0, 2, 0, 0), 0);
-    for (int i = 1; i <= 40; i++) observer.update(sample(i * .02, 2 + .25 * i * .02, .25, 0), 0);
-    assertEquals(WheelMotionObserver.Mode.UNCERTAIN, observer.state().mode());
-    assertFalse(AutoNavigationMotion.usable(observer.state(), .8, 0, false));
+    observer.invalidate(1, "independent motion still unqualified");
+    var strictMotion = observer.state();
+    assertFalse(strictMotion.usable());
+    assertTrue(strictMotion.requiresAbsoluteFix());
+    var navigation = new AutoNavigationMotion(() -> frame(3, 1, true), () -> 1.01);
+    assertEquals(3, navigation.pose().getX());
+    assertTrue(navigation.usable(), "auto deliberately accepts conventional odometry without inertial certification");
+    assertSame(strictMotion, observer.state(), "navigation cannot clear the shot observer's fault");
+    assertFalse(observer.state().usable());
+    assertTrue(observer.state().requiresAbsoluteFix());
   }
 }

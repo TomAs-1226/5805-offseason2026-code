@@ -484,9 +484,9 @@ class SweepPathsTest {
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
                     if (deep) {
-                        assertEquals(7.24, far.x(), 1e-9);
+                        assertEquals(7.34, far.x(), 1e-9);
                         assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
-                        assertEquals(7.24, mouthX, 1e-9,
+                        assertEquals(7.34, mouthX, 1e-9,
                                 "centerward hunt retains the square intake mouth at the new depth");
                     } else if (leg == 3) {
                         // The flowing approach preserves the original short collection strip
@@ -750,7 +750,7 @@ class SweepPathsTest {
             assertEquals(6.30, left.get(3).x(), 1e-9);
             assertEquals(6.95, left.get(3).y(), 1e-9);
             assertEquals(150, left.get(3).headingDeg(), 1e-9);
-            assertEquals(deep ? 7.24 : 7.52, left.get(5).x(), 1e-9,
+            assertEquals(deep ? 7.34 : 7.52, left.get(5).x(), 1e-9,
                     "the flowing approach preserves the previous collection depth");
             assertEquals(left.get(5).x() - .40, left.get(4).x(), 1e-9);
             assertEquals(6.45, left.get(4).y(), 1e-9);
@@ -941,7 +941,7 @@ class SweepPathsTest {
                     || routine == AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS;
             var steps = single ? AutoRoutines.onePassSteps(right, true) : AutoRoutines.trenchBumpSteps(right, true);
             Map<String, Object> entry = catalogEntry(routine.label, routine.startBlue,
-                    "Placed start. Both strips at own-side X7.24 reach 0.30m closer to midfield with deeper outer-Fuel contact. "
+                    "Placed start. Both strips at own-side X7.34 reach 0.44m closer to midfield with deeper outer-Fuel contact. "
                             + "The whole authored footprint is kept below midfield minus .40m; partner dimensions/tracking remain unverified. "
                     + "Open bump crossings retain deployed intake/yaw with position correction; whole-body/gyro shot gates remain active. "
                     + "Authoring a path does not guarantee physical tracking or ball collection.");

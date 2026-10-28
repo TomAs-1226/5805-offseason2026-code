@@ -33,15 +33,15 @@ class AutoRoutinesTest {
                 var strip = paths.get(leg);
                 var far = strip.get(strip.size() - 3);
                 var end = strip.get(strip.size() - 1);
-                assertEquals(7.24, far.x(), EPS);
-                assertEquals(7.24, end.x(), EPS);
+                assertEquals(7.34, far.x(), EPS);
+                assertEquals(7.34, end.x(), EPS);
                 assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
                 assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
             }
             var second = paths.get(3);
             assertEquals(6.30, second.get(3).x(), EPS);
             assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.95 : 6.95, second.get(3).y(), EPS);
-            assertEquals(6.84, second.get(4).x(), EPS);
+            assertEquals(6.98, second.get(4).x(), EPS);
             assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.45 : 6.45,
                     second.get(4).y(), EPS);
             var steps = AutoRoutines.undercutSteps(right);

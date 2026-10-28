@@ -15,7 +15,7 @@ class NumbersTuningTest {
     Path file = directory.resolve("transport.properties");
     try (var nt = NetworkTableInstance.create()) {
       NumbersTuning tuning = new NumbersTuning(nt, file);
-      assertEquals(12.0, nt.getEntry(frc.robot.conveyor.Conveyor.SHOOT_VOLTS_KEY).getDouble(0));
+      assertEquals(13.0, nt.getEntry(frc.robot.conveyor.Conveyor.SHOOT_VOLTS_KEY).getDouble(0));
       assertEquals(12.0, nt.getEntry(frc.robot.feeder.Feeder.SHOOT_VOLTS_KEY).getDouble(0));
       nt.getEntry(frc.robot.conveyor.Conveyor.SHOOT_VOLTS_KEY).setDouble(11.8);
       nt.getEntry(frc.robot.feeder.Feeder.SHOOT_VOLTS_KEY).setDouble(11.2);

@@ -562,6 +562,14 @@ public final class Numbers {
         steadyThreshold.get(ShotSteadiness.DEFAULT_THRESHOLD_MPS2), 0.5, 20.0,
         ShotSteadiness.DEFAULT_THRESHOLD_MPS2)));
 
+    // The driver explicitly selected conventional wheel/gyro navigation for auto paths. Capture
+    // once for the pose and validity callbacks; normal shooting still uses its existing gates.
+    var autoNavigation = new frc.robot.autos.AutoNavigationMotion(() -> {
+      var frame = drivetrain.getStateCopy();
+      return new frc.robot.autos.AutoNavigationMotion.Frame(frame.Pose, frame.Timestamp,
+          drivetrain.isOdometryValid(), frame.Velocity.vx, frame.Velocity.vy, frame.Velocity.omega);
+    }, com.ctre.phoenix6.Utils::getCurrentTimeSeconds);
+    CatalystLog.log("Numbers/Auto/NavigationPoseSource", "PHOENIX_WHEEL_GYRO");
     autos = new NumbersAutos(drive,
         new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot,
             // A camera fix accepted in the last three seconds: the wheels have had no time to wander.
@@ -583,7 +591,7 @@ public final class Numbers {
               public void end() {
                 autoShotVelocity = null;
               }
-            }, deploy::isBumpReady, () -> physics.motion().pose(), this::autoNavigationMotionUsable), () -> {
+            }, deploy::isBumpReady, autoNavigation::pose, autoNavigation::usable), () -> {
               double age = localization.secondsSinceFix(Timer.getTimestamp());
               return localization.healthy() && localization.trustworthy()
                   && Double.isFinite(age) && age >= 0 && age < .25;
@@ -1333,8 +1341,9 @@ public final class Numbers {
   /**
    * An auto shot: the robot held where it is while the aim turns it onto the hub, for 581's SHOOT
    * window - {@code minSeconds}, then until the hopper has stopped shooting, {@code maxSeconds} at
-   * most. Early completion requires actual feeding and sustained valid empty-hopper readings;
-   * missing CANrange feedback and RPM/aim pauses keep the bounded volley available.
+   * most. A never-loaded hopper skips its volley after sustained valid empty readings; a loaded volley
+   * requires actual feeding and its normal minimum before confirming empty.
+   * Missing CANrange feedback and RPM/aim pauses keep a loaded bounded volley available.
    */
   CatalystCommand aimedShot(double minSeconds, double maxSeconds) {
     double[] start = new double[1];
@@ -1380,16 +1389,6 @@ public final class Numbers {
     var motion = physics.motion();
     double age = Timer.getTimestamp() - motion.timestampSeconds();
     return motion.usable() && Double.isFinite(age) && age >= 0 && age <= .10;
-  }
-
-  /** Auto navigation can use only the observer's bounded unconfirmed inertial pose bridge. */
-  private boolean autoNavigationMotionUsable() {
-    var motion = physics.motion();
-    var analysis = physics.analyze();
-    boolean recentCollision = analysis.lastCollision().stream()
-        .anyMatch(event -> event.timestampSeconds() >= motion.timestampSeconds() - .10);
-    return frc.robot.autos.AutoNavigationMotion.usable(motion, Timer.getTimestamp(),
-        analysis.peakSlip(), recentCollision);
   }
 
   private boolean freshVisionAimUsable() {

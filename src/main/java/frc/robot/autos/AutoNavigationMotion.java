@@ -1,24 +1,40 @@
 package frc.robot.autos;
 
-import frc.lib.catalyst.physics.estimation.WheelMotionObserver;
+import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
+import org.wpilib.math.geometry.Pose2d;
 
-/** Navigation may consume the observer's brief unconfirmed inertial bridge, never unchecked wheels. */
+/**
+ * Conventional Phoenix wheel/gyro odometry for auto paths only. This is not independent ground
+ * motion evidence: common wheelspin or beaching can drift the pose. IMU diagnostics and the
+ * separate camera/motion requirements for shooting do not grant or revoke this navigation mode.
+ */
 public final class AutoNavigationMotion {
-  private AutoNavigationMotion() {}
+  public record Frame(Pose2d pose, double timestamp, boolean odometryValid,
+      double vx, double vy, double omega) {}
 
-  public static boolean usable(WheelMotionObserver.State motion, double now,
-      double differentialSlip, boolean recentCollision) {
-    double age = now - motion.timestampSeconds();
-    if (!Double.isFinite(age) || age < 0 || age > .10) return false;
-    if (motion.usable()) return true;
-    // The observer itself limits the bridge to0.60s and latches confirmed contradictions. Do not
-    // make its first small candidate a zero-drive command that creates another braking transient.
-    // Large instantaneous disagreement, differential slip and impact remain immediate stops.
-    return motion.mode() == WheelMotionObserver.Mode.INERTIAL
-        && !motion.requiresAbsoluteFix() && motion.accelerationAvailable()
-        && Double.isFinite(motion.disagreementMps()) && motion.disagreementMps() >= 0
-        && motion.disagreementMps() < .35
-        && Double.isFinite(differentialSlip) && differentialSlip >= 0 && differentialSlip < .5
-        && !recentCollision;
+  private final Supplier<Frame> frames;
+  private final DoubleSupplier clock;
+  private Frame captured;
+
+  public AutoNavigationMotion(Supplier<Frame> frames, DoubleSupplier clock) {
+    this.frames = frames;
+    this.clock = clock;
+  }
+
+  /** AutoRoutines reads the pose first, then validates this same copied frame. */
+  public Pose2d pose() {
+    captured = frames.get();
+    return captured == null || captured.pose() == null ? Pose2d.ZERO : captured.pose();
+  }
+
+  public boolean usable() {
+    if (captured == null || !captured.odometryValid() || captured.pose() == null) return false;
+    double age = clock.getAsDouble() - captured.timestamp();
+    return Double.isFinite(age) && age >= 0 && age <= .035
+        && Double.isFinite(captured.pose().getX()) && Double.isFinite(captured.pose().getY())
+        && Double.isFinite(captured.pose().getRotation().getRadians())
+        && Double.isFinite(captured.vx()) && Double.isFinite(captured.vy())
+        && Double.isFinite(captured.omega());
   }
 }

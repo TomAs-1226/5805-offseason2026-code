@@ -156,8 +156,8 @@ class TrenchBumpAutoSimTest {
         + ", skipped=" + autoTopics.getEntry("Skipped").getString("")
         + ", chose=" + autoTopics.getEntry("Chose").getString(""));
 
-    assertTrue(furthestX > 7.15 && furthestX < 7.40,
-        "the existing deep choice reaches its centerward collection strip at x7.24: furthest x " + furthestX);
+    assertTrue(furthestX > 7.29 && furthestX < 7.54,
+        "the existing deep choice reaches its centerward collection strip at x7.34: furthest x " + furthestX);
     assertTrue(furthestFootprintX <= frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .40,
         "full deployed outline stays below the reserved partner corridor: " + furthestFootprintX);
     String skipped = autoTopics.getEntry("Skipped").getString("");

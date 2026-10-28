@@ -12,7 +12,7 @@ import frc.lib.catalyst.physics.PhysicsSample;
 import frc.lib.catalyst.physics.model.RobotModel;
 import frc.robot.localization.LocalizationStatus;
 
-/** Real Physics Core + localization + path policy, WITHOUT ideal simulated camera fixes. */
+/** Strict guarded motion/localization checks without ideal fixes; conventional auto navigation is tested separately. */
 class NumbersMotionIntegrityTest {
     @Test void authoredStartLaunchNeedsNoTagsWhenWheelAndImuAxesAgreeOnEitherAlliance() {
         for (boolean red : new boolean[] {false, true}) {
@@ -91,7 +91,7 @@ class NumbersMotionIntegrityTest {
                 red ? Rotation2d.k180deg : Rotation2d.ZERO),
                 new ChassisVelocities(speed, 0, 0), null, new Translation2d(accel, 0), 0);
     }
-    @Test void allWheelSpinOnFlatGroundCannotDeclareBumpArrivalOrFeedOnEitherAlliance() {
+    @Test void strictObserverRejectsWheelspinAndKeepsNormalShotPoseUnhealthyOnEitherAlliance() {
         for (boolean red : new boolean[] {false, true}) {
             double[] time = {0};
             var physics = core(time);

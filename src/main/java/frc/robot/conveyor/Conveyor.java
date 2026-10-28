@@ -19,18 +19,18 @@ public class Conveyor {
 
   /** Bounded, file-backed shooting-stage setting; staging and neutral use their own outputs. */
   public static final String SHOOT_VOLTS_KEY = "/Catalyst/Numbers/Hopper/FloorShootVolts";
-  public static final double DEFAULT_SHOOT_VOLTS = 12.0;
+  public static final double DEFAULT_SHOOT_VOLTS = 13.0;
   public static final double MIN_SHOOT_VOLTS = 8.0;
-  public static final double MAX_SHOOT_VOLTS = 12.0;
+  public static final double MAX_SHOOT_VOLTS = 13.0;
   // INITIAL_SHOT retains its separate state but shares the saved shooting-stage voltage.
   private static final double BALL_FILLING_VOLTAGE = 1.0; // BALL_FILLING: creep fuel up into tower
   private static final double EJECT_VOLTAGE = -12.0; // EJECT
-  // INTAKE churns fuel while the hopper loads. 581 source comment "// ;TBD" — value never
+  // INTAKE churns fuel while the hopper loads. 581 source comment "// ;TBD" â€” value never
   // finalized; kept verbatim.
   private static final double INTAKE_ASSIST_VOLTAGE = 2.0; // INTAKE (;TBD)
   // IDLE = 0 V -> NeutralOut (coast), emitted by idle() below.
 
-  // 581 ConveyorConfig current limits: 50 A stator, 10 A supply. Supply is only the boot default —
+  // 581 ConveyorConfig current limits: 50 A stator, 10 A supply. Supply is only the boot default â€”
   // the power manager rewrites it at runtime (10 A baseline, 20 A scoring, 30 A beast mode/feeding).
   // The stator limit is never touched. Both motors coast on neutral.
   private static final double STATOR_CURRENT_LIMIT_AMPS = 50.0;
@@ -64,7 +64,7 @@ public class Conveyor {
   }
 
   /**
-   * Runs the same saved shooting voltage for the first shot of a cycle — a separate state from
+   * Runs the same saved shooting voltage for the first shot of a cycle â€” a separate state from
    * {@link #shoot()} (581 ConveyorState.INITIAL_SHOT).
    */
   public void initialShot() {
@@ -92,7 +92,7 @@ public class Conveyor {
     mechanism.getMotor().setVoltage(INTAKE_ASSIST_VOLTAGE);
   }
 
-  /** Commands neutral output (coast) — 581 ConveyorState.IDLE emits NeutralOut. */
+  /** Commands neutral output (coast) â€” 581 ConveyorState.IDLE emits NeutralOut. */
   public void idle() {
     mechanism.getMotor().stop();
   }

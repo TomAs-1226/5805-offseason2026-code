@@ -37,7 +37,7 @@ import org.wpilib.math.geometry.Rotation2d;
  * pretending {@code driveToPose} is a spline follower.
  *
  * <p><b>Coordinates.</b> 581 authors every point in the <b>red</b>-alliance frame
- * ({@code Point.ofRed(...)}) and derives blue with {@code FieldUtil.pathflip} (a 180° rotation about
+ * ({@code Point.ofRed(...)}) and derives blue with {@code FieldUtil.pathflip} (a 180Â° rotation about
  * the field center). Numbers follows the opposite, Catalyst-native convention -
  * {@code AllianceFlipUtil}: author <b>blue</b>, flip for red. Every constant below is therefore 581's
  * literal red-frame pose, pathflipped by hand to blue (field 16.54 x 8.07 m - {@code FIELD_LENGTH_X}
@@ -431,8 +431,8 @@ public final class AutoRoutines {
          */
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
-        /** Deep choices reach 0.30 m closer to midfield while retaining an own-half collection strip. */
-        static final Sweep DEEP = new Sweep(7.24, -90, 2.00);
+        /** Deep choices reach 0.40 m closer to midfield while retaining an own-half collection strip. */
+        static final Sweep DEEP = new Sweep(7.34, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
