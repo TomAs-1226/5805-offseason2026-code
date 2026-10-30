@@ -65,6 +65,9 @@ wpi.java.runSimWithDebugJni = false
 // from inside WPILib naming no class in this project.
 deployArtifact.jvmArgs.add("--add-opens=java.base/jdk.internal.vm=ALL-UNNAMED")
 deployArtifact.jvmArgs.add("--add-opens=java.base/java.lang=ALL-UNNAMED")
+// GradleRIO writes robotCommand.args from the deploy artifact, independently of application scripts.
+deployArtifact.jvmArgs.add("-Dnumbers.driverStation=${driverStationProfile}")
+deployArtifact.jvmArgs.add("-Dnumbers.niController=${niControllerProfile}")
 
 // Set this to true to enable desktop support.
 def includeDesktopSupport = false
