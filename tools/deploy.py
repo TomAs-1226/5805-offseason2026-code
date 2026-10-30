@@ -39,7 +39,8 @@ def connect(address, name, timeout):
     inst.startClient4(name)
     inst.setServer(address, ntcore.NetworkTableInstance.kDefaultPort4)
     keep = ntcore.MultiSubscriber(inst, ["/DriverStation/", "/FMSInfo/", "/Catalyst/Numbers/Build/",
-                                       "/Catalyst/Numbers/Heading/"], ntcore.PubSubOptions(sendAll=True))
+                                       "/Catalyst/Numbers/Heading/", "/Catalyst/Numbers/DriverStation/"],
+                                  ntcore.PubSubOptions(sendAll=True))
     end = time.time() + timeout
     while time.time() < end and not inst.isConnected():
         time.sleep(0.1)
@@ -108,6 +109,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--robot", default="10.58.5.2")
     ap.add_argument("--offline", action="store_true", help="Use cached Gradle dependencies without internet")
+    ap.add_argument("--driver-station", choices=("ni", "first2027"), default="ni",
+                    help="Startup/controller profile; first2027 restores the original DS path")
+    ap.add_argument("--ni-controller", choices=("auto", "xbox", "playstation"), default="auto",
+                    help="NI controller layout; auto recognizes Xbox and Sony names/types")
     args = ap.parse_args()
 
     inst, keep = connect(args.robot, "numbers-deploy", 6)
@@ -133,6 +138,7 @@ def main():
         sys.exit("devtools is not on PATH (it sets the JDK); open a new terminal or see ~/dev/devtools")
     started = time.time()
     gradle_prefix = [devtools, "gradle", "--"] + (["--offline"] if args.offline else [])
+    gradle_prefix += [f"-PdriverStation={args.driver_station}", f"-PniController={args.ni_controller}"]
     # Complete compilation before making the short-lived one-shot heading checkpoint.
     if subprocess.run(gradle_prefix + ["assemble"], cwd=ROOT).returncode != 0:
         sys.exit("build FAILED; nothing deployed and no heading handoff requested")
@@ -158,12 +164,14 @@ def main():
     # reading until the new commit shows up rather than judging the first answer.
     inst, keep = connect(args.robot, "numbers-deploy", 90)
     end = time.time() + 90
-    commit, reported_dirty = None, False
+    commit, profile, controller_override, reported_dirty = None, None, None, False
     while time.time() < end:
         if inst.isConnected():
             commit = read(inst, "/Catalyst/Numbers/Build/Commit")
             reported_dirty = bool(read(inst, "/Catalyst/Numbers/Build/Dirty"))
-            if commit == head:
+            profile = read(inst, "/Catalyst/Numbers/DriverStation/Profile")
+            controller_override = read(inst, "/Catalyst/Numbers/DriverStation/ControllerOverride")
+            if commit == head and profile == args.driver_station and controller_override == args.ni_controller:
                 break
         time.sleep(0.5)
     inst.stopClient()
@@ -171,6 +179,10 @@ def main():
         sys.exit("the robot program has not come back after 90 s: check the DS log")
     if commit != head:
         sys.exit(f"after 90 s the robot still reports {commit[:7]}, not {head[:7]}: the deploy did not take")
+    if profile != args.driver_station:
+        sys.exit(f"commit matches but Driver Station profile is {profile!r}, expected {args.driver_station!r}")
+    if controller_override != args.ni_controller:
+        sys.exit(f"controller override is {controller_override!r}, expected {args.ni_controller!r}")
     print(f"robot runs {commit[:7]}{' (with uncommitted changes)' if reported_dirty else ''}, "
           f"{time.time() - started:.0f} s after the deploy started. Ready.")
 

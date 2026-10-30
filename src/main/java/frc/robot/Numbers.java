@@ -307,7 +307,7 @@ public final class Numbers {
    * reports a different one on the 2027 Driver Station (Catalyst X1 measured it), so check every
    * binding on the Driver Station's USB page before driving - docs/BRING_UP.md.
    */
-  final CommandGamepad driver = new CommandGamepad(Constants.Controllers.DRIVER);
+  final CompatibleCommandGamepad driver = new CompatibleCommandGamepad(Constants.Controllers.DRIVER);
 
   /**
    * Driver feel, through Catalyst's DriverProfile: the translation sticks' deadband, response curve
@@ -709,7 +709,7 @@ public final class Numbers {
     observeIdealSimMotion();
     // The fallback scheduler consumes this loop's motion, not a stale certificate from the
     // previous loop. An active op mode remains the sole owner of its scheduler as before.
-    if (RobotState.getOpModeId() == 0) {
+    if (DriverStationCompatibility.isNi() || RobotState.getOpModeId() == 0) {
       Scheduler.getDefault().run();
       SystemCoreStatus.getInstance().publish();
     }
@@ -1709,7 +1709,8 @@ public final class Numbers {
   private void updateIntakeReachCombo() {
     if (RobotState.isTeleop() && !defend) {
       hopperManager.requestIntakeReach(intakeHeld,
-          driver.leftStick().getAsBoolean(), driver.rightStick().getAsBoolean());
+          driver.getGamepad().getButton(org.wpilib.driverstation.Gamepad.Button.LEFT_STICK),
+          driver.getGamepad().getButton(org.wpilib.driverstation.Gamepad.Button.RIGHT_STICK));
     }
   }
 
@@ -1800,8 +1801,11 @@ public final class Numbers {
    */
   private void publishPad() {
     var hid = driver.getHID().getHID();
-    int axes = hid.getAxesAvailable();
-    boolean triggers = hid.isConnected() && (axes & 0b110000) == 0b110000;
+    boolean triggers = driver.triggersAvailable();
+    CatalystLog.log("Numbers/DriverStation/Profile", DriverStationCompatibility.profile());
+    CatalystLog.log("Numbers/DriverStation/ControllerOverride",
+        System.getProperty("numbers.niController", "auto"));
+    CatalystLog.log("Numbers/Driver/ControllerLayout", driver.layout());
     CatalystLog.log("Numbers/Driver/PadConnected", hid.isConnected());
     CatalystLog.log("Numbers/Driver/TriggersSeen", triggers);
     CatalystLog.log("Numbers/Driver/LeftTrigger", triggers ? driver.getLeftTrigger() : -1.0);

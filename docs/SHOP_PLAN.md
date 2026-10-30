@@ -1,5 +1,14 @@
 # Shop plan: last session before the competition
 
+## NI Driver Station first-use check
+
+Use [NI Driver Station operation](NI_DRIVER_STATION.md): deploy disabled with the default NI
+profile, verify controller layout/triggers while disabled, then check brief Teleop/disable and
+Do nothing auto/disable transitions on blocks or a clear floor. Choose an auto in Console and wait
+for the robot's returned selection before using NI Autonomous. Physical NI validation is pending.
+FIRST 2027 remains selectable with `--driver-station first2027`; named bring-up uses that profile.
+NI Test is neutral. Calibration, tuning and routes are unchanged by the compatibility adapter.
+
 ## October 29: trench second-pass candidate
 
 See [two-pass route revision](AUTO_TRENCH_SECOND_PASS_2026-10-29.md). First return keeps SOTF

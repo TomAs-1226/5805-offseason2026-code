@@ -11,6 +11,17 @@ java {
 
 def ROBOT_MAIN_CLASS = "frc.robot.Main"
 
+// Competition profile. Both implementations ship in the same code; switching profiles changes only
+// startup JVM properties, not controller bindings, autonomous routes or calibration.
+def driverStationProfile = providers.gradleProperty('driverStation').getOrElse('ni')
+def niControllerProfile = providers.gradleProperty('niController').getOrElse('auto')
+if (!(driverStationProfile in ['ni', 'first2027'])) {
+    throw new GradleException('driverStation must be ni or first2027')
+}
+if (!(niControllerProfile in ['auto', 'xbox', 'playstation'])) {
+    throw new GradleException('niController must be auto, xbox or playstation')
+}
+
 // Define my targets (SystemCore) and artifacts (deployable files)
 // This is added by GradleRIO's backing project DeployUtils.
 deploy {
@@ -159,7 +170,9 @@ wpi.sim.addDriverstation()
 application.mainClass = ROBOT_MAIN_CLASS
 application.applicationDefaultJvmArgs = [
     '--add-opens=java.base/jdk.internal.vm=ALL-UNNAMED',
-    '--add-opens=java.base/java.lang=ALL-UNNAMED'
+    '--add-opens=java.base/java.lang=ALL-UNNAMED',
+    "-Dnumbers.driverStation=${driverStationProfile}",
+    "-Dnumbers.niController=${niControllerProfile}"
 ]
 deployArtifact.configureApplication(application)
 wpi.java.configureApplication(application)

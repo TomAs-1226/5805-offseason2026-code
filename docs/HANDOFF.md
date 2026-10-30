@@ -1,5 +1,14 @@
 # Numbers: handoff, 2026-10-08
 
+## NI Driver Station compatibility candidate
+
+See [NI Driver Station operation](NI_DRIVER_STATION.md). Deployment now defaults to NI with the
+same physical controls and Console auto selection/acknowledgement; NI chooses Auto or Teleop.
+The original FIRST 2027 profile remains available through `--driver-station first2027`, including
+named bring-up routines. NI Test is neutral. This implementation changes no tuning or route data;
+physical NI validation is pending. The prior source baseline is `7b400a0`. Follow the disabled
+input check and brief controlled mode-transition checks before using a moving auto.
+
 ## October 29: trench second-pass candidate
 
 See [two-pass route revision](AUTO_TRENCH_SECOND_PASS_2026-10-29.md). First return keeps SOTF
