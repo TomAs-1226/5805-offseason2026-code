@@ -26,3 +26,10 @@ its reinstatement remains a separate maintenance task. Local evidence is under
 Offline assembly passes. No test suite was run. A loaded volley with live recording is still
 required to check tracking, throughput and shot outcome; no simulated or physical accuracy pass
 is claimed for this candidate.
+
+The final auto revision also requires an accepted mapped-tag position during the current auto,
+no older than the existing 1.5-second carry window, before normal scoring feeds. It accepts any
+mapped tag on any camera through the native vision sink; an independent inertial warning does
+not veto that camera acquisition. Prespin/aim and path motion can still use wheel/gyro odometry.
+Teleop is unaffected. Only the second return endpoint moves 0.25 m homeward (Blue X 2.10 to
+1.85 m, alliance mirrored on Red), farther from the hub and ramp. The first stop is unchanged.

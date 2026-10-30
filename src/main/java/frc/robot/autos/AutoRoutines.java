@@ -248,6 +248,9 @@ public final class AutoRoutines {
     /** Fully clear of the bump and its stopping distance: the moving return's endpoint. */
     private static final double BUMP_OFF_X = 2.10;
 
+    /** Pass two continues another 25 cm homeward, farther from both the hub and ramp. */
+    private static final double SECOND_SHOT_STOP_X = BUMP_OFF_X - .25;
+
     /** The heading the moving shot begins at: the back at the hub, led for the robot's own speed. */
     private static final double SHOT_START_DEG = 150;
 
@@ -515,7 +518,7 @@ public final class AutoRoutines {
 
     /** Second return: pre-align the rear shooter, then continue to the original clear shot stop. */
     static List<PathPoint> trenchBumpLeftSecondReturn(Sweep sweep) {
-        double stopX = BUMP_OFF_X;
+        double stopX = SECOND_SHOT_STOP_X;
         double heading = SHOT_START_DEG;
         return List.of(
                 secondCollectionTurn(sweep).getLast(),

@@ -366,6 +366,9 @@ public final class Numbers {
   private final ManualShotReacquisition manualShotSteering = new ManualShotReacquisition();
   // Only the real accepted vision sink writes these; odometry/Physics/heartbeat never do.
   private double acceptedShotFixCaptureSeconds = Double.NaN;
+  // Accepted native camera poses are sufficient for auto acquisition even when the independent
+  // inertial observer disagrees. Raw tag visibility/heartbeats and the authored start pose are not.
+  private double acceptedNativeVisionCaptureSeconds = Double.NaN;
   private boolean acceptedShotFixAgrees;
   private final frc.robot.localization.FreshVisionShot freshVisionShot =
       new frc.robot.localization.FreshVisionShot();
@@ -875,6 +878,7 @@ public final class Numbers {
    *     then has no reason to refuse
    */
   Command autonomous(String name, boolean drives, Supplier<? extends Command> routine) {
+    acceptedNativeVisionCaptureSeconds = Double.NaN;
     armHomingOnFirstEnable();
     hubActivity.autonomousInit();
     shots.reset();
@@ -1438,8 +1442,20 @@ public final class Numbers {
   }
 
   private boolean shootingPoseTrustworthy() {
-    return shootingHeadingReferenced() && (localization.trustworthy() && motionUsable()
+    return autoShotVisionReady() && shootingHeadingReferenced() && (localization.trustworthy() && motionUsable()
         || freshVisionScoreUsable() || autonomousReturnShotPoseUsable());
+  }
+
+  /** Auto may prespin/aim on wheels, but feeds only with a recently accepted field-tag position.
+   * Any mapped tag on any of the three cameras counts. A 1.5-second carry bridges brief dropouts;
+   * the existing RPM, hood, aiming and physical-clearance terms still apply.
+   */
+  private boolean autoShotVisionReady() {
+    if (!RobotState.isAutonomous() || RobotBase.isSimulation()) return true;
+    double age = Timer.getTimestamp() - acceptedNativeVisionCaptureSeconds;
+    return frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
+        && Double.isFinite(age) && age >= 0
+        && age <= frc.robot.localization.FreshVisionShot.CARRY_SECONDS;
   }
 
   /** Standard wheel/gyro shooting after the known autonomous return checkpoint.
@@ -1593,6 +1609,9 @@ public final class Numbers {
         : autonomousReturnShotPoseUsable() ? "AUTO_WHEEL_GYRO"
         : motionUsable() ? "PHYSICS" : "UNAVAILABLE");
     CatalystLog.log("Numbers/Shot/AutoWheelGyroFallback", autonomousReturnShotPoseUsable());
+    CatalystLog.log("Numbers/Shot/AutoVisionReady", autoShotVisionReady());
+    CatalystLog.log("Numbers/Shot/AutoVisionAgeSeconds",
+        Timer.getTimestamp() - acceptedNativeVisionCaptureSeconds);
     CatalystLog.log("Numbers/Shot/CameraCarryAgeSeconds", freshVisionShot.carryAgeSeconds(now));
     CatalystLog.log("Numbers/Shot/CameraCarryTravelMeters", freshVisionShot.carryTravelMeters());
     CatalystLog.log("Numbers/Shot/FreshVisionCapture", freshVisionShot.captureStatus());
@@ -2402,6 +2421,7 @@ public final class Numbers {
             double disagreement = pose.getTranslation().getDistance(then.getTranslation());
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
+            acceptedNativeVisionCaptureSeconds = timestamp;
             // A shot in either mode may use fresh qualified native fixes and checked wheel motion while the
             // motion observer is uncertain. Its bounded shot-only carry never repairs autonomous path odometry.
             freshVisionShot.recordCamera(timestamp,pose.getX(),pose.getY(),disagreement,
@@ -2437,6 +2457,7 @@ public final class Numbers {
               return;
             }
             drive.resetPose(next);
+            acceptedNativeVisionCaptureSeconds = timestamp;
             physics.resetMotion(next);
             if (!RobotState.isEnabled()) recordHeadingReference("VISION");
             freshVisionShot.invalidateBefore(Timer.getTimestamp());
