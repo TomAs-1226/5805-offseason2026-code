@@ -87,6 +87,11 @@ No tests, build, simulation or hardware validation was run for this source revis
 
 ## Follow-up preparation and motion continuity
 
+Launch prespin is subsequently withdrawn at Thomas's correction. First-pass collection no longer
+requests warm-up at launch or its trench-exit marker. Its existing continuous collection-to-return
+handoff starts WARMUP_SCORE before the bump approach, keeping feeding off and travel power intact.
+Second-pass prespin, U-turn, shared shooting stop and all other behavior are retained.
+
 Latest requested revision: first-pass WARMUP_SCORE is issued at autonomous launch in the batched
 startup actions, with hood down and feeding off. Both returns now terminate at exactly the first
 pass's original X2.10/Y5.464/150-degree Blue Left shooting pose (Right/Red transformed); the separate

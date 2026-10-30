@@ -689,8 +689,6 @@ public final class AutoRoutines {
         // It starts in a trench: the intake is asked in, whatever teleop left asked for before this
         // (run after a practice teleop with no restart between, it slid out at the enable).
         steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
-        // Launch prespin immediately; the warm-up keeps transport off and the hood down in the trench.
-        steps.add(new RoutineStep.Request(RobotRequest.WARMUP_SCORE));
         steps.addAll(sweepCycle("Sweep 1",
                 new RoutineStep.DrivePath("Sweep 1 out", p.get(0), PATH_TIMEOUT_S, INTAKE_OUT_AT_SWEEP_1,
                         RobotRequest.START_INTAKE),
@@ -1127,7 +1125,7 @@ public final class AutoRoutines {
         if (step.request() != RobotRequest.START_INTAKE) return false;
         for (boolean right : new boolean[] {false, true}) {
             var paths = trenchBumpPaths(right, true);
-            if (step.requestAtPoint() == INTAKE_OUT_AT_SWEEP_1 && step.bluePoints().equals(paths.get(0))) return true;
+            // First-pass prespin starts at the collection-to-return handoff, before the bump.
             if (step.requestAtPoint() == INTAKE_OUT_AT_SWEEP_2
                     && step.bluePoints().equals(paths.get(3))) return true;
         }
