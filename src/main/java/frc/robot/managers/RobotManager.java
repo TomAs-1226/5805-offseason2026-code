@@ -797,7 +797,8 @@ public class RobotManager {
     shotSpeedErrorRpm = measuredRpm - commandedRpm;
     shotRecoveryAssistAmps = ShooterConfig.recoveryAssistAmps(measuredRpm, commandedRpm);
     requestedShotFeedforwardAmps = (Double.isFinite(ff) ? ff : 0.0) + shotRecoveryAssistAmps;
-    appliedShotFeedforwardAmps = requestedShotFeedforwardAmps;
+    appliedShotFeedforwardAmps = ShooterConfig.limitShotFeedforwardAmps(
+        requestedShotFeedforwardAmps, measuredRpm, commandedRpm);
     shooter.setFeedforwardAmps(appliedShotFeedforwardAmps);
   }
 
@@ -1547,6 +1548,8 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ManualShuttleTurnRateRadps", observedChassisTurnRateRadps);
     CatalystLog.log("RobotManager/ShotFeedforwardRequestedAmps", requestedShotFeedforwardAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardAppliedAmps", appliedShotFeedforwardAmps);
+    CatalystLog.log("RobotManager/ShotFeedforwardOverspeedLimited",
+        appliedShotFeedforwardAmps + 1e-6 < requestedShotFeedforwardAmps);
     CatalystLog.log("RobotManager/ShotRecoveryAssistAmps", shotRecoveryAssistAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardSourceFeederAmps", shotFeedforwardSourceFeederAmps);
     CatalystLog.log("RobotManager/ShotFeedforwardStateSeconds", shotFeedforwardStateSeconds);

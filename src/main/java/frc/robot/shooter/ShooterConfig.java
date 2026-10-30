@@ -97,7 +97,7 @@ public final class ShooterConfig {
   public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 100.0;
 
   /** Active scoring overspeed allowance; a load impact does not justify a sustained fast shot. */
-  public static final double RPM_TOLERANCE_SCORING_OVERSPEED = 100.0;
+  public static final double RPM_TOLERANCE_SCORING_OVERSPEED = RPM_TOLERANCE;
 
   /** Manual close shot selected by the operator; independent of pose and moving-shot range. */
   public static final double FORCE_SCORING_DISTANCE_METERS = 1.42;
@@ -383,6 +383,21 @@ public final class ShooterConfig {
     if (!Double.isFinite(measuredRpm) || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return 0.0;
     return Math.clamp((targetRpm - measuredRpm) / 60.0 * RECOVERY_ASSIST_AMPS_PER_RPS,
         0.0, RECOVERY_ASSIST_MAX_AMPS);
+  }
+
+  /**
+   * Feeder current predicts ball load, but a pinched feeder or a gap between balls is not actual
+   * flywheel load. Do not keep pushing a wheel already above its calibrated target. Preserve all
+   * requested load/recovery assist at and below target; fade it out over the existing 50 RPM entry
+   * window above target. Native velocity control and current limits remain authoritative.
+   */
+  public static double limitShotFeedforwardAmps(double requestedAmps, double measuredRpm,
+      double targetRpm) {
+    if (!Double.isFinite(requestedAmps) || !Double.isFinite(measuredRpm)
+        || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return 0.0;
+    double scale = Math.clamp(1.0 - Math.max(0.0, measuredRpm - targetRpm) / RPM_TOLERANCE,
+        0.0, 1.0);
+    return Math.max(0.0, requestedAmps) * scale;
   }
 
   /**
