@@ -432,7 +432,7 @@ public final class AutoRoutines {
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
         /** Keep model tracking margin inside the partner corridor with a square centerward mouth. */
-        static final Sweep DEEP = new Sweep(7.30, -90, 2.00);
+        static final Sweep DEEP = new Sweep(7.35, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -513,13 +513,14 @@ public final class AutoRoutines {
 
     /** Second return: pre-align the rear shooter, then continue to the original clear shot stop. */
     static List<PathPoint> trenchBumpLeftSecondReturn(Sweep sweep) {
-        double stopX = BUMP_OFF_X;
+        double stopX = 1.60;
         double heading = normalizeDegrees(Math.toDegrees(Math.atan2(
                 RebuiltField.BLUE_HUB_CENTER.getY() - BUMP_Y,
                 RebuiltField.BLUE_HUB_CENTER.getX() - stopX)) + 180);
         return List.of(
                 sweep.end(SWEEP_2_START_Y),
                 // Turn in the open while approaching the entry, then retain that yaw over the ramp.
+                new PathPoint(6.90, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(6.45, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(6.15, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.55, BUMP_Y, heading, BUMP_SPEED),
@@ -597,7 +598,7 @@ public final class AutoRoutines {
      */
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
-        if (deep) return sweepPaths(right, sweep, new Sweep(Sweep.DEEP.farX(), -90, 1.50));
+        if (deep) return sweepPaths(right, sweep, new Sweep(Sweep.DEEP.farX(), -90, 1.80));
         return sweepPaths(right, sweep, new Sweep(7.52, -105, 1.20));
     }
 
@@ -994,6 +995,31 @@ public final class AutoRoutines {
         List<Command> commands = new ArrayList<>();
         int adaptiveFirst = adaptiveFirstVolleyIndex(steps);
         for (int index = 0; index < steps.size(); index++) {
+            if (steps.get(index) instanceof RoutineStep.DrivePath collection
+                    && collection.request() == RobotRequest.START_INTAKE
+                    && hasReturnPreparationAt(steps, index + 1)) {
+                RoutineStep.DrivePath back = (RoutineStep.DrivePath) steps.get(index + 4);
+                PathPoint end = collection.bluePoints().get(collection.bluePoints().size() - 1);
+                PathPoint start = back.bluePoints().get(0);
+                if (back.shootFromPoint() >= 0
+                        && Math.hypot(end.x() - start.x(), end.y() - start.y()) < 1e-6
+                        && Math.abs(Math.IEEEremainder(end.headingDeg() - start.headingDeg(), 360)) < 1e-6) {
+                    // One follower plans bounded corner braking, without imposing zero speed
+                    // at the collection endpoint or restarting its acceleration for the return.
+                    List<PathPoint> joinedPoints = new ArrayList<>(collection.bluePoints());
+                    joinedPoints.addAll(back.bluePoints().subList(1, back.bluePoints().size()));
+                    int offset = collection.bluePoints().size() - 1;
+                    var continuous = new RoutineStep.DrivePath(back.label(), List.copyOf(joinedPoints),
+                            Math.min(AUTO_DEADLINE_S, collection.timeoutSeconds() + back.timeoutSeconds()),
+                            offset + back.requestAtPoint(), back.request(), offset + back.shootFromPoint(),
+                            back.bumpMode());
+                    var handoff = new CollectionReturnHandoff(collection, offset,
+                            List.copyOf(steps.subList(index + 1, index + 4)));
+                    commands.add(unlessLost(pathCommand(continuous, ctx, lost, false, handoff), lost));
+                    index += 4;
+                    continue;
+                }
+            }
             if (hasReturnPreparationAt(steps, index)) {
                 int preparationAt = index;
                 RoutineStep.DrivePath back = (RoutineStep.DrivePath) steps.get(index + 3);
@@ -1220,8 +1246,16 @@ public final class AutoRoutines {
         return pathCommand(step, ctx, lost, false);
     }
 
+    private record CollectionReturnHandoff(RoutineStep.DrivePath collection,
+            int preparationPoint, List<RoutineStep> preparation) {}
+
     private static CatalystCommand pathCommand(RoutineStep.DrivePath step, AutoContext ctx,
             boolean[] lost, boolean retainTuck) {
+        return pathCommand(step, ctx, lost, retainTuck, null);
+    }
+
+    private static CatalystCommand pathCommand(RoutineStep.DrivePath step, AutoContext ctx,
+            boolean[] lost, boolean retainTuck, CollectionReturnHandoff handoff) {
         SwerveSubsystem drive = ctx.drive();
         BooleanSupplier red = ctx.red();
         PathFollower[] follower = new PathFollower[1];
@@ -1232,6 +1266,9 @@ public final class AutoRoutines {
         double[] last = new double[1];
         PathArrival arrival = new PathArrival();
         boolean[] asked = new boolean[1];
+        boolean[] collectionStarted = {false};
+        boolean[] returnPrepared = {false};
+        var activePoints = new java.util.concurrent.atomic.AtomicReference<List<PathPoint>>();
         boolean bumpPath = containsBumpCrossing(step.bluePoints());
         int bumpEntry = bumpEntryGate(step.bluePoints());
         boolean deployedBump = !retainTuck && step.bumpMode() == RoutineStep.BumpMode.DEPLOYED;
@@ -1256,6 +1293,9 @@ public final class AutoRoutines {
                                 traversal[0].pauseMotion(now);
                                 if (!navigationHeld[0]) {
                                     asked[0] = false;
+                                    // idleRequest clears autonomous collection intent. On a
+                                    // validated resume, repeat its original safe marker request.
+                                    if (handoff != null && !returnPrepared[0]) collectionStarted[0] = false;
                                     unstick.reset();
                                 }
                                 navigationHeld[0] = true;
@@ -1294,12 +1334,38 @@ public final class AutoRoutines {
                             gate -> gate == bumpEntry && !retainTuck ? deployedBump || bumpReady : tucked,
                             gate -> !(deployedBump && gate == bumpEntry));
                     if (navigationGuarded) motionGuard[0].projected(pose, out.progressM());
+                    if (handoff != null && !returnPrepared[0]
+                            && out.progressM() >= follower[0].distanceAt(handoff.preparationPoint())) {
+                        // Transition mechanism intent once, in this same drive frame. The
+                        // intake remains deployed; WARMUP keeps the hood down across the bump.
+                        returnPrepared[0] = true;
+                        for (RoutineStep preparation : handoff.preparation()) {
+                            if (preparation instanceof RoutineStep.Request r) {
+                                requestAction(r.request(), ctx.robotManager()).run();
+                            } else if (preparation instanceof RoutineStep.Power p && ctx.power() != null) {
+                                ctx.power().request(p.state());
+                            }
+                        }
+                        // The return's bump policy must not act on the initial trench crossing.
+                        traversal[0] = new BumpTraversal(activePoints.get(), deployedBump
+                                ? RoutineStep.BumpMode.DEPLOYED : RoutineStep.BumpMode.SQUARE_TUCKED);
+                    }
                     CatalystLog.log("Numbers/Auto/IntakeTucked", tucked);
                     CatalystLog.log("Numbers/Auto/IntakeBumpReady", bumpReady);
                     double inclination = ctx.robotManager().chassisInclinationDeg();
                     BumpTraversal.Result crossing = traversal[0].update(out, pose.getX(), pose.getY(),
                             pose.getRotation().getDegrees(), inclination,
                             !retainTuck && bumpEntry >= 0 ? bumpReady : tucked, now);
+                    if (handoff != null && !collectionStarted[0] && !returnPrepared[0]
+                            && crossingRequestAllowed(RobotRequest.START_INTAKE, crossing, false)
+                            && out.progressM() >= follower[0].distanceAt(handoff.collection().requestAtPoint())) {
+                        collectionStarted[0] = true;
+                        requestAction(RobotRequest.START_INTAKE, ctx.robotManager()).run();
+                        if (startsDeepCollectionWarmup(handoff.collection())) {
+                            ctx.robotManager().warmupScoreRequest();
+                            if (ctx.power() != null) ctx.power().request(PowerState.AUTO_FIRST_SEGMENT);
+                        }
+                    }
                     double error = Math.toRadians(
                             Math.IEEEremainder(crossing.headingDeg() - pose.getRotation().getDegrees(), 360.0));
                     // Q24 showed saturated yaw correction while tilted, with near-total slip.
@@ -1348,7 +1414,8 @@ public final class AutoRoutines {
                     double[] v = crossing.physicalCrossing() || traversal[0].controlsApproach()
                             ? new double[] {crossing.vx(), crossing.vy()}
                             : unstick.adjust(crossing.vx(), crossing.vy(), pose.getX(), pose.getY(), now,
-                                out.holdingAtGate(), bumpPath || follower[0].inGateCrossing(pose.getX(), pose.getY()));
+                                out.holdingAtGate(), bumpPath && (handoff == null || returnPrepared[0])
+                                        || follower[0].inGateCrossing(pose.getX(), pose.getY()));
                     if (shooting) v = scoringTranslation(v[0], v[1]);
                     if (shooting) {
                         // Acquire the hub immediately after physical clearance, instead of
@@ -1378,7 +1445,8 @@ public final class AutoRoutines {
                         ctx.movingAim().end();
                     }
                     CatalystLog.log("Numbers/Auto/ShootingOnTheMove", aimed);
-                    CatalystLog.log("Numbers/Auto/Path", step.label());
+                    CatalystLog.log("Numbers/Auto/Path", handoff != null && !returnPrepared[0]
+                            ? handoff.collection().label() : step.label());
                     CatalystLog.log("Numbers/Auto/OffPathM", out.offPathM());
                     CatalystLog.log("Numbers/Auto/ProgressM", out.progressM());
                     CatalystLog.log("Numbers/Auto/PathHeadingDeg", crossing.headingDeg());
@@ -1409,6 +1477,7 @@ public final class AutoRoutines {
                     List<PathPoint> points = step.bluePoints().stream()
                             .map(p -> flip ? flipped(p) : p)
                             .toList();
+                    activePoints.set(points);
                     follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
                     if (bumpPath) {
                         PathPoint shot = step.bluePoints().get(step.bluePoints().size() - 1);
@@ -1418,13 +1487,18 @@ public final class AutoRoutines {
                     } else {
                         ctx.robotManager().setAutoWarmupDistanceMeters(Double.NaN);
                     }
-                    traversal[0] = new BumpTraversal(points, deployedBump
-                            ? RoutineStep.BumpMode.DEPLOYED : RoutineStep.BumpMode.SQUARE_TUCKED);
+                    traversal[0] = handoff == null
+                            ? new BumpTraversal(points, deployedBump
+                                    ? RoutineStep.BumpMode.DEPLOYED : RoutineStep.BumpMode.SQUARE_TUCKED)
+                            : new BumpTraversal(handoff.collection().bluePoints().stream()
+                                    .map(p -> flip ? flipped(p) : p).toList());
                     motionGuard[0] = new PathMotionGuard(points);
                     navigationHeld[0] = false;
                     last[0] = org.wpilib.system.Timer.getTimestamp();
                     arrival.reset();
                     asked[0] = false;
+                    collectionStarted[0] = false;
+                    returnPrepared[0] = false;
                     unstick.reset();
                     yawHandoff.reset();
                 })

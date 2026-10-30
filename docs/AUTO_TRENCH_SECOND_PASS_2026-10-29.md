@@ -87,6 +87,21 @@ No tests, build, simulation or hardware validation was run for this source revis
 
 ## Follow-up preparation and motion continuity
 
+The next physical feedback led to a continuous first collection/return follower: it no longer
+brakes to a terminal stop at the end of collection before starting another acceleration clock.
+The original intake-clear marker starts collection/prespin once, and the collection-end marker
+issues stop-intake/warmup/travel power without a separate driving command. Initial trench
+clearance and the return's bump traversal remain separate phases of that same motion command.
+Navigation holds still neutralize motion; validated resume restores collection intent.
+The final stationary first-volley stop stays X2.10.
+
+Only the second return stop moves another0.50m toward our wall, to Blue X1.60 (Red14.941).
+Its pre-crossing hub heading and prespin distance are recomputed from that endpoint. An open
+alignment point at(6.90,5.464) precedes its existing entry gate. Deep collection X moves from7.30
+to7.35, and the second strip grows from1.50 to1.80m. All routes retain their alliance transforms.
+These source changes have not been physically timed or clearance-tested; tests were skipped
+at Thomas's request. Stationary volleys remain deliberate stops; collection-to-return no longer is.
+
 The second return's close X3.00 stop was subsequently withdrawn after the physical run.
 It now continues to the original X2.10 shooting stop. The early crossing heading and warm-up
 distance are calculated from that restored endpoint, with Right/Red transforms retained.
