@@ -87,6 +87,15 @@ No tests, build, simulation or hardware validation was run for this source revis
 
 ## Follow-up preparation and motion continuity
 
+Latest requested revision: first-pass WARMUP_SCORE is issued at autonomous launch in the batched
+startup actions, with hood down and feeding off. Both returns now terminate at exactly the first
+pass's original X2.10/Y5.464/150-degree Blue Left shooting pose (Right/Red transformed); the separate
+second-stop X1.60 adjustment is withdrawn. Second collection appends a sampled cubic U-shaped hook,
+entering along the collecting strip and exiting toward the bump, while intake/prespin stays active.
+Its endpoint is reused as the return start. Identical second-departure branches can now share one
+continuous collection/return follower, with no intermediate endpoint stop. Its stationary-only shot
+markers remain -1 during travel; feeding is requested only at the final shooting stop. No tests run.
+
 The next physical feedback led to a continuous first collection/return follower: it no longer
 brakes to a terminal stop at the end of collection before starting another acceleration clock.
 The original intake-clear marker starts collection/prespin once, and the collection-end marker

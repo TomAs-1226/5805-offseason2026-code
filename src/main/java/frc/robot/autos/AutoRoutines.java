@@ -513,20 +513,34 @@ public final class AutoRoutines {
 
     /** Second return: pre-align the rear shooter, then continue to the original clear shot stop. */
     static List<PathPoint> trenchBumpLeftSecondReturn(Sweep sweep) {
-        double stopX = 1.60;
-        double heading = normalizeDegrees(Math.toDegrees(Math.atan2(
-                RebuiltField.BLUE_HUB_CENTER.getY() - BUMP_Y,
-                RebuiltField.BLUE_HUB_CENTER.getX() - stopX)) + 180);
+        double stopX = BUMP_OFF_X;
+        double heading = SHOT_START_DEG;
         return List.of(
-                sweep.end(SWEEP_2_START_Y),
-                // Turn in the open while approaching the entry, then retain that yaw over the ramp.
-                new PathPoint(6.90, BUMP_Y, heading, BUMP_SPEED),
+                secondCollectionTurn(sweep).getLast(),
+                // The collecting U has already turned and lined up; continue straight into the ramp.
                 new PathPoint(6.45, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(6.15, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.55, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.35, BUMP_Y, heading, BUMP_SPEED),
                 // This remains beyond the conservative full-deployed-body clearance (~3.25 m).
                 new PathPoint(stopX, BUMP_Y, heading, BUMP_SPEED));
+    }
+
+    /** Flow out of the collection strip with a downward entry tangent and homeward exit tangent. */
+    private static List<PathPoint> secondCollectionTurn(Sweep sweep) {
+        PathPoint start = sweep.end(SWEEP_2_START_Y);
+        double endX = 6.65;
+        List<PathPoint> curve = new ArrayList<>();
+        double turn = Math.IEEEremainder(SHOT_START_DEG - sweep.intakeDeg(), 360);
+        for (int i = 1; i <= 6; i++) {
+            double t = i / 6.0, u = 1 - t;
+            double x = u*u*u*start.x() + 3*u*u*t*start.x()
+                    + 3*u*t*t*(endX + .65) + t*t*t*endX;
+            double y = u*u*u*start.y() + 3*u*u*t*(start.y() - .70)
+                    + 3*u*t*t*BUMP_Y + t*t*t*BUMP_Y;
+            curve.add(new PathPoint(x, y, normalizeDegrees(sweep.intakeDeg() + turn*t), 2.6));
+        }
+        return List.copyOf(curve);
     }
 
     /**
@@ -541,7 +555,7 @@ public final class AutoRoutines {
 
     /** The second departure approaches the trench while tucking, then collects directly at midfield. */
     static List<PathPoint> trenchBumpLeftSweep2(Sweep sweep) {
-        return List.of(
+        return joined(List.of(
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, TRENCH_SPEED),
                 // Complete the lateral approach well behind the barrier before accelerating through
                 // the opening. The extra .70 m straight lead-in prevents the diagonal clipping its post.
@@ -553,7 +567,7 @@ public final class AutoRoutines {
                 new PathPoint(sweep.farX(), SWEEP_2_START_Y, sweep.intakeDeg(), 2.2),
                 new PathPoint(sweep.settledIntoSweep(SWEEP_2_START_Y).x(),
                         sweep.settledIntoSweep(SWEEP_2_START_Y).y(), sweep.intakeDeg(), 2.2),
-                sweep.end(SWEEP_2_START_Y));
+                sweep.end(SWEEP_2_START_Y)), secondCollectionTurn(sweep));
     }
 
     private static final int INTAKE_OUT_AT_SWEEP_2 = 3;
@@ -675,6 +689,8 @@ public final class AutoRoutines {
         // It starts in a trench: the intake is asked in, whatever teleop left asked for before this
         // (run after a practice teleop with no restart between, it slid out at the enable).
         steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
+        // Launch prespin immediately; the warm-up keeps transport off and the hood down in the trench.
+        steps.add(new RoutineStep.Request(RobotRequest.WARMUP_SCORE));
         steps.addAll(sweepCycle("Sweep 1",
                 new RoutineStep.DrivePath("Sweep 1 out", p.get(0), PATH_TIMEOUT_S, INTAKE_OUT_AT_SWEEP_1,
                         RobotRequest.START_INTAKE),
@@ -976,7 +992,8 @@ public final class AutoRoutines {
     private static boolean isStartupAction(RoutineStep step) {
         return step instanceof RoutineStep.Power || step instanceof RoutineStep.Request r
                 && (r.request() == RobotRequest.HOME_DEPLOY || r.request() == RobotRequest.HOME_HOOD
-                    || r.request() == RobotRequest.STOW_INTAKE || r.request() == RobotRequest.START_INTAKE);
+                    || r.request() == RobotRequest.STOW_INTAKE || r.request() == RobotRequest.START_INTAKE
+                    || r.request() == RobotRequest.WARMUP_SCORE);
     }
 
     /**
@@ -995,14 +1012,21 @@ public final class AutoRoutines {
         List<Command> commands = new ArrayList<>();
         int adaptiveFirst = adaptiveFirstVolleyIndex(steps);
         for (int index = 0; index < steps.size(); index++) {
-            if (steps.get(index) instanceof RoutineStep.DrivePath collection
-                    && collection.request() == RobotRequest.START_INTAKE
+            RoutineStep.DrivePath collection = null;
+            if (steps.get(index) instanceof RoutineStep.DrivePath plain) {
+                collection = plain;
+            } else if (steps.get(index) instanceof RoutineStep.DrivePathEither either
+                    && either.whenPoseIsFresh().equals(either.otherwise())) {
+                // Both camera cases must be exactly the same request/path. Differing fallback
+                // routes retain their original runtime choice and independent commands.
+                collection = either.whenPoseIsFresh();
+            }
+            if (collection != null && collection.request() == RobotRequest.START_INTAKE
                     && hasReturnPreparationAt(steps, index + 1)) {
                 RoutineStep.DrivePath back = (RoutineStep.DrivePath) steps.get(index + 4);
                 PathPoint end = collection.bluePoints().get(collection.bluePoints().size() - 1);
                 PathPoint start = back.bluePoints().get(0);
-                if (back.shootFromPoint() >= 0
-                        && Math.hypot(end.x() - start.x(), end.y() - start.y()) < 1e-6
+                if (Math.hypot(end.x() - start.x(), end.y() - start.y()) < 1e-6
                         && Math.abs(Math.IEEEremainder(end.headingDeg() - start.headingDeg(), 360)) < 1e-6) {
                     // One follower plans bounded corner braking, without imposing zero speed
                     // at the collection endpoint or restarting its acceleration for the return.
@@ -1011,7 +1035,8 @@ public final class AutoRoutines {
                     int offset = collection.bluePoints().size() - 1;
                     var continuous = new RoutineStep.DrivePath(back.label(), List.copyOf(joinedPoints),
                             Math.min(AUTO_DEADLINE_S, collection.timeoutSeconds() + back.timeoutSeconds()),
-                            offset + back.requestAtPoint(), back.request(), offset + back.shootFromPoint(),
+                            back.requestAtPoint() < 0 ? -1 : offset + back.requestAtPoint(), back.request(),
+                            back.shootFromPoint() < 0 ? -1 : offset + back.shootFromPoint(),
                             back.bumpMode());
                     var handoff = new CollectionReturnHandoff(collection, offset,
                             List.copyOf(steps.subList(index + 1, index + 4)));
