@@ -87,6 +87,20 @@ No tests, build, simulation or hardware validation was run for this source revis
 
 ## Follow-up preparation and motion continuity
 
+Following the reported `11973e5` second-volley failure, the second collection bend starts moving
+homeward immediately instead of dropping another0.70m and curling back. Its X control points are
+monotonic toward our wall, ending at X6.35/Y5.464; the entry gate is X6.25, followed by the original
+X6.15 ramp run-up start. The authored sampled bend no longer has the previous large downward hook.
+The return stop remains exactly X2.10/Y5.464/150 degrees, shared with the first volley. The first
+collection/return geometry, its before-bump prespin and continuous handoff are unchanged.
+
+The second-cycle reserve increases from the obsolete short-bump-out9.5s to a provisional11s
+for trench departure, collection, return and stationary shooting. This hands over earlier when
+feasible; if the first arrival is late, the routine finishes its first volley rather than admitting
+a second cycle without the reserve. The19.8s global deadline stays unchanged. Without the latest
+run log, ramp timeout versus deadline versus wheel-position drift remains unconfirmed. No tests
+or physical validation were run, and the reserve is not a measured guarantee.
+
 Launch prespin is subsequently withdrawn at Thomas's correction. First-pass collection no longer
 requests warm-up at launch or its trench-exit marker. Its existing continuous collection-to-return
 handoff starts WARMUP_SCORE before the bump approach, keeping feeding off and travel power intact.

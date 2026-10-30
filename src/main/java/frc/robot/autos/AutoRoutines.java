@@ -400,8 +400,8 @@ public final class AutoRoutines {
                     ctx.robotManager().idleRequest();
                 }).withName("Center back-and-shoot");
     }
-    /** Reserve a complete short bump-out cycle, including its normal bounded stationary volley. */
-    static final double SWEEP_2_RESERVE_S = 9.5;
+    /** Reserve trench departure, collecting bend, bump return and a stationary final volley. */
+    static final double SWEEP_2_RESERVE_S = 11.0;
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
 
     private static final double TRENCH_SPEED = 4.0;
@@ -518,7 +518,7 @@ public final class AutoRoutines {
         return List.of(
                 secondCollectionTurn(sweep).getLast(),
                 // The collecting U has already turned and lined up; continue straight into the ramp.
-                new PathPoint(6.45, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(6.25, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(6.15, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.55, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.35, BUMP_Y, heading, BUMP_SPEED),
@@ -526,17 +526,17 @@ public final class AutoRoutines {
                 new PathPoint(stopX, BUMP_Y, heading, BUMP_SPEED));
     }
 
-    /** Flow out of the collection strip with a downward entry tangent and homeward exit tangent. */
+    /** Begin the homeward bend immediately, rather than diving below the strip and hooking back. */
     private static List<PathPoint> secondCollectionTurn(Sweep sweep) {
         PathPoint start = sweep.end(SWEEP_2_START_Y);
-        double endX = 6.65;
+        double endX = 6.35;
         List<PathPoint> curve = new ArrayList<>();
         double turn = Math.IEEEremainder(SHOT_START_DEG - sweep.intakeDeg(), 360);
         for (int i = 1; i <= 6; i++) {
             double t = i / 6.0, u = 1 - t;
-            double x = u*u*u*start.x() + 3*u*u*t*start.x()
-                    + 3*u*t*t*(endX + .65) + t*t*t*endX;
-            double y = u*u*u*start.y() + 3*u*u*t*(start.y() - .70)
+            double x = u*u*u*start.x() + 3*u*u*t*Math.max(endX + .15, start.x() - .80)
+                    + 3*u*t*t*(endX + .15) + t*t*t*endX;
+            double y = u*u*u*start.y() + 3*u*u*t*(start.y() - .10)
                     + 3*u*t*t*BUMP_Y + t*t*t*BUMP_Y;
             curve.add(new PathPoint(x, y, normalizeDegrees(sweep.intakeDeg() + turn*t), 2.6));
         }
