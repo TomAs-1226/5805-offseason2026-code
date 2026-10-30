@@ -513,9 +513,9 @@ public final class AutoRoutines {
                 new PathPoint(BUMP_OFF_X, BUMP_Y, SHOT_START_DEG, BUMP_SPEED));
     }
 
-    /** Short second return: face the rear shooter at the hub before entering the ramp. */
+    /** Second return: pre-align the rear shooter, then continue to the original clear shot stop. */
     static List<PathPoint> trenchBumpLeftSecondReturn(Sweep sweep) {
-        double stopX = 3.00;
+        double stopX = BUMP_OFF_X;
         double heading = normalizeDegrees(Math.toDegrees(Math.atan2(
                 RebuiltField.BLUE_HUB_CENTER.getY() - BUMP_Y,
                 RebuiltField.BLUE_HUB_CENTER.getX() - stopX)) + 180);

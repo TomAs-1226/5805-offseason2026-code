@@ -87,6 +87,10 @@ No tests, build, simulation or hardware validation was run for this source revis
 
 ## Follow-up preparation and motion continuity
 
+The second return's close X3.00 stop was subsequently withdrawn after the physical run.
+It now continues to the original X2.10 shooting stop. The early crossing heading and warm-up
+distance are calculated from that restored endpoint, with Right/Red transforms retained.
+
 The first return now begins the hub-facing turn on its open approach rather than retaining
 collection yaw until off the ramp. Its stationary finish asks for 1.5 to 4.0 seconds, still
 bounded by the actual remaining second-pass reserve and the absolute auto deadline.
