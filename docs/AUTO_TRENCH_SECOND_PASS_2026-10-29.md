@@ -87,6 +87,17 @@ No tests, build, simulation or hardware validation was run for this source revis
 
 ## Follow-up preparation and motion continuity
 
+The next revision replaces the cubic hook with a true clockwise semicircle, radius0.90m and
+12segments. Blue Left enters eastward at(6.35,7.264), collects around the outside at(7.25,6.364),
+and exits westward at(6.35,5.464) directly on the bump lane. Intake remains active throughout;
+the last third blends the front heading toward150degrees before the existing straight return.
+The10cm homeward inset leaves nominal deployed-intake margin within the existing partner corridor.
+First-pass geometry and the shared X2.10 shooting stop are unchanged. This is authored geometry,
+not measured tracking clearance or a timing guarantee. No tests were run.
+
+See [field-tag pose versus shot targets](VISION_POSE_AND_SHOT_TARGETS.md): side cameras retain all
+32stock tags, including trench tags, while scoring always targets the alliance hub center.
+
 Following the reported `11973e5` second-volley failure, the second collection bend starts moving
 homeward immediately instead of dropping another0.70m and curling back. Its X control points are
 monotonic toward our wall, ending at X6.35/Y5.464; the entry gate is X6.25, followed by the original

@@ -471,6 +471,8 @@ public final class AutoRoutines {
     /** Where each sweep begins, across the field: the second further toward the field's middle (y 4.03). */
     private static final double SWEEP_1_START_Y = 6.85;
     private static final double SWEEP_2_START_Y = 6.35;
+    /** Leave nominal deployed-intake clearance inside the existing partner corridor. */
+    private static final double SECOND_COLLECTION_INSET_M = .10;
 
     private static final Pose2d SWEEP_LEFT_START = new Pose2d(START_X, TRENCH_Y, Rotation2d.fromDegrees(-90));
     private static final Pose2d SWEEP_RIGHT_START =
@@ -526,19 +528,25 @@ public final class AutoRoutines {
                 new PathPoint(stopX, BUMP_Y, heading, BUMP_SPEED));
     }
 
-    /** Begin the homeward bend immediately, rather than diving below the strip and hooking back. */
+    /** Twelve segments of a clockwise half-circle: eastward entry, southward collection, westward exit. */
     private static List<PathPoint> secondCollectionTurn(Sweep sweep) {
-        PathPoint start = sweep.end(SWEEP_2_START_Y);
-        double endX = 6.35;
+        double radius = sweep.lengthM() / 2;
+        double centerX = sweep.farX() - radius - SECOND_COLLECTION_INSET_M;
+        double centerY = BUMP_Y + radius;
         List<PathPoint> curve = new ArrayList<>();
-        double turn = Math.IEEEremainder(SHOT_START_DEG - sweep.intakeDeg(), 360);
-        for (int i = 1; i <= 6; i++) {
-            double t = i / 6.0, u = 1 - t;
-            double x = u*u*u*start.x() + 3*u*u*t*Math.max(endX + .15, start.x() - .80)
-                    + 3*u*t*t*(endX + .15) + t*t*t*endX;
-            double y = u*u*u*start.y() + 3*u*u*t*(start.y() - .10)
-                    + 3*u*t*t*BUMP_Y + t*t*t*BUMP_Y;
-            curve.add(new PathPoint(x, y, normalizeDegrees(sweep.intakeDeg() + turn*t), 2.6));
+        double finalYawAdjustment = Math.IEEEremainder(SHOT_START_DEG + 180, 360);
+        for (int i = 1; i <= 12; i++) {
+            double t = i / 12.0;
+            double phi = Math.PI * (.5 - t);
+            double blend = Math.clamp(3 * t - 2, 0, 1);
+            blend = blend * blend * (3 - 2 * blend);
+            double heading = normalizeDegrees(-180 * t + finalYawAdjustment * blend);
+            // Set the shared endpoint exactly, so the continuous runtime handoff retains
+            // identical position/heading rather than depending on sin/cos roundoff.
+            curve.add(i == 12
+                    ? new PathPoint(centerX, BUMP_Y, SHOT_START_DEG, 2.6)
+                    : new PathPoint(centerX + radius * Math.cos(phi),
+                            centerY + radius * Math.sin(phi), heading, 2.6));
         }
         return List.copyOf(curve);
     }
@@ -555,6 +563,9 @@ public final class AutoRoutines {
 
     /** The second departure approaches the trench while tucking, then collects directly at midfield. */
     static List<PathPoint> trenchBumpLeftSweep2(Sweep sweep) {
+        double radius = sweep.lengthM() / 2;
+        double centerX = sweep.farX() - radius - SECOND_COLLECTION_INSET_M;
+        double arcStartY = BUMP_Y + 2 * radius;
         return joined(List.of(
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, TRENCH_SPEED),
                 // Complete the lateral approach well behind the barrier before accelerating through
@@ -563,11 +574,10 @@ public final class AutoRoutines {
                 // Full-tuck and heading checks remain at the original home-side entry gate.
                 new PathPoint(3.30, TRENCH_Y, -90, TRENCH_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(TRENCH_EXIT_X, TRENCH_Y, -90, TRENCH_SPEED),
-                // A single diagonal into the collection strip replaces the bump-side corner detour.
-                new PathPoint(sweep.farX(), SWEEP_2_START_Y, sweep.intakeDeg(), 2.2),
-                new PathPoint(sweep.settledIntoSweep(SWEEP_2_START_Y).x(),
-                        sweep.settledIntoSweep(SWEEP_2_START_Y).y(), sweep.intakeDeg(), 2.2),
-                sweep.end(SWEEP_2_START_Y)), secondCollectionTurn(sweep));
+                // Turn only on clear floor, then enter the wide collecting U heading east.
+                new PathPoint(6.10, TRENCH_Y, -90, 2.2),
+                new PathPoint(centerX - .25, arcStartY, -30, 2.2),
+                new PathPoint(centerX, arcStartY, 0, 2.6)), secondCollectionTurn(sweep));
     }
 
     private static final int INTAKE_OUT_AT_SWEEP_2 = 3;

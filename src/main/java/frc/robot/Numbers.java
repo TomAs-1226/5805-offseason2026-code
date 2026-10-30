@@ -552,6 +552,8 @@ public final class Numbers {
         .build();
 
     vision = new VisionSubsystem(visionConfig());
+    // Side cameras localize from every mapped field tag, including trench tags, even while scoring.
+    // Tag identity supplies field pose only; NumbersAiming still targets the fixed alliance hub.
     hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList(),
         java.util.Set.of(Constants.Vision.SHOOTER.name()));
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
