@@ -521,16 +521,22 @@ public final class AutoRoutines {
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, SHOOTING_SPEED));
     }
 
-    /**
-     * The second pass uses the shorter guarded bump route for either localization case.
-     */
+    /** The second departure approaches the trench while tucking, then collects directly at midfield. */
     static List<PathPoint> trenchBumpLeftSweep2(Sweep sweep) {
-        // The former trench detour took 6.8 s before its return and could not fit a second volley.
-        // Both localization cases use the shorter guarded bump crossing from the actual shot pose.
-        return trenchBumpLeftSweep2OverBump(sweep);
+        return List.of(
+                new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, TRENCH_SPEED),
+                // Complete the sideways heading and carriage tuck before entering the low opening.
+                // The approach stays wholly on the alliance side of the bump/barrier.
+                new PathPoint(3.30, TRENCH_Y, -90, TRENCH_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(TRENCH_EXIT_X, TRENCH_Y, -90, TRENCH_SPEED),
+                // A single diagonal into the collection strip replaces the bump-side corner detour.
+                new PathPoint(sweep.farX(), SWEEP_2_START_Y, sweep.intakeDeg(), 2.2),
+                new PathPoint(sweep.settledIntoSweep(SWEEP_2_START_Y).x(),
+                        sweep.settledIntoSweep(SWEEP_2_START_Y).y(), sweep.intakeDeg(), 2.2),
+                sweep.end(SWEEP_2_START_Y));
     }
 
-    private static final int INTAKE_OUT_AT_SWEEP_2 = 0;
+    private static final int INTAKE_OUT_AT_SWEEP_2 = 2;
 
     /**
      * Back over the bump with the intake out, retaining the shot heading through the crossing.
@@ -560,9 +566,9 @@ public final class AutoRoutines {
         return left.stream().map(PathPoint::mirroredAcrossField).toList();
     }
 
-    /** Where the intake comes out on each outward path: the first pass, the second, the second over the bump. */
+    /** Deployment markers: initial trench and both identical second-trench localization branches. */
     static int[] trenchBumpIntakeOutAt() {
-        return new int[] {INTAKE_OUT_AT_SWEEP_1, INTAKE_OUT_AT_SWEEP_2, INTAKE_OUT_AT_SWEEP_2_OVER_BUMP};
+        return new int[] {INTAKE_OUT_AT_SWEEP_1, INTAKE_OUT_AT_SWEEP_2, INTAKE_OUT_AT_SWEEP_2};
     }
 
     /**
@@ -585,7 +591,7 @@ public final class AutoRoutines {
         // A full deep sweep twice plus two bounded volleys exceeds the 19.8 s deadline. The second
         // pass retains its validated shorter collection line. The first pass gets the deeper mouth;
         // giving the second the square/deeper line overshot the centre exclusion and its time reserve.
-        var secondOut = trenchBumpLeftSweep2OverBump(secondSweep);
+        var secondOut = trenchBumpLeftSweep2(secondSweep);
         List<List<PathPoint>> left = List.of(
                 trenchBumpLeftSweep1(sweep), trenchBumpLeftReturn(sweep, SWEEP_1_START_Y), trenchBumpLeftShootingLeg(),
                 secondOut, trenchBumpLeftReturn(secondSweep, SWEEP_2_START_Y), trenchBumpLeftShootingLeg(), secondOut);
@@ -600,7 +606,8 @@ public final class AutoRoutines {
      */
     private static final double BLIND_SHOT_SHORTEST_S = 0.6;
     private static final double BLIND_SHOT_LONGEST_S = 1.1;
-    private static final double FIRST_VOLLEY_MAX_S = 2.5;
+    static final double FIRST_VOLLEY_MIN_S = 1.2;
+    private static final double FIRST_VOLLEY_MAX_S = 3.25;
     private static final double FIRST_VOLLEY_HANDOFF_S = .1;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
@@ -616,12 +623,12 @@ public final class AutoRoutines {
 
     /** Spend spare time before a feasible second cycle, or finish the first volley when none fits. */
     static double firstVolleyFinishSeconds(double elapsedSeconds) {
-        if (!Double.isFinite(elapsedSeconds) || elapsedSeconds < 0) return BLIND_SHOT_SHORTEST_S;
+        if (!Double.isFinite(elapsedSeconds) || elapsedSeconds < 0) return FIRST_VOLLEY_MIN_S;
         double spare = SWEEP_2_LATEST_START_S - FIRST_VOLLEY_HANDOFF_S - elapsedSeconds;
-        if (spare + 1e-9 < BLIND_SHOT_SHORTEST_S) {
+        if (spare + 1e-9 < FIRST_VOLLEY_MIN_S) {
             return remainingAutoSeconds(0, elapsedSeconds);
         }
-        return Math.max(BLIND_SHOT_SHORTEST_S, Math.min(FIRST_VOLLEY_MAX_S,
+        return Math.max(FIRST_VOLLEY_MIN_S, Math.min(FIRST_VOLLEY_MAX_S,
                 spare));
     }
 
@@ -650,15 +657,15 @@ public final class AutoRoutines {
                         RobotRequest.START_INTAKE),
                 p.get(1), p.get(2), PowerState.AUTO_FIRST_SEGMENT,
                 trenchBumpShotFinishSeconds(0, false), false));
-        // The short second pass crosses the same guarded bump in either localization case.
+        // Retract while driving the approach; the existing trench gate requires a confirmed tuck.
         List<RoutineStep> second = new ArrayList<>();
-        // The second departure uses the open bump, so keep the intake deployed.
+        second.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
         second.addAll(sweepCycle("Sweep 2",
                 new RoutineStep.DrivePathEither(
-                        new RoutineStep.DrivePath("Sweep 2 out by the bump", p.get(3), PATH_TIMEOUT_S,
-                                INTAKE_OUT_AT_SWEEP_2, RobotRequest.START_INTAKE).withDeployedBump(),
-                        new RoutineStep.DrivePath("Sweep 2 out over the bump", p.get(6), PATH_TIMEOUT_S,
-                                INTAKE_OUT_AT_SWEEP_2_OVER_BUMP, RobotRequest.START_INTAKE).withDeployedBump()),
+                        new RoutineStep.DrivePath("Sweep 2 out through trench", p.get(3), PATH_TIMEOUT_S,
+                                INTAKE_OUT_AT_SWEEP_2, RobotRequest.START_INTAKE),
+                        new RoutineStep.DrivePath("Sweep 2 out through trench", p.get(6), PATH_TIMEOUT_S,
+                                INTAKE_OUT_AT_SWEEP_2, RobotRequest.START_INTAKE)),
                 p.get(4), p.get(5), PowerState.AUTO_FIRST_SEGMENT, BLIND_SHOT_LONGEST_S, true));
         steps.add(new RoutineStep.OnlyIfBefore(SWEEP_2_LATEST_START_S, List.copyOf(second)));
         return List.copyOf(steps);
@@ -751,16 +758,18 @@ public final class AutoRoutines {
                 // PREPARE_SCORE at the clear shooting point restores the scoring limits.
                 new RoutineStep.Power(intakePower),
                 // Cross with travel power, then score while moving only after full-body clearance.
-                new RoutineStep.DrivePath(label + " return to shot", backAndShooting, PATH_TIMEOUT_S,
-                        back.size() - 2, RobotRequest.PREPARE_SCORE, back.size() - 2).withDeployedBump(),
+                (finalVolley
+                        ? new RoutineStep.DrivePath(label + " return to stationary shot", backAndShooting, PATH_TIMEOUT_S)
+                        : new RoutineStep.DrivePath(label + " return to shot", backAndShooting, PATH_TIMEOUT_S,
+                                back.size() - 2, RobotRequest.PREPARE_SCORE, back.size() - 2)).withDeployedBump(),
                 // Keep the normal request through a short finish after the real moving volley.
                 // Both moving and stopped phases preserve every normal readiness gate.
                 new RoutineStep.Request(RobotRequest.PREPARE_SCORE),
                 new RoutineStep.AimedShotEither(
-                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds, finalVolley),
+                        new RoutineStep.AimedShot(Math.min(finalVolley ? BLIND_SHOT_SHORTEST_S : FIRST_VOLLEY_MIN_S, volleyMaxSeconds), volleyMaxSeconds, finalVolley),
                         // No camera: nothing was shot on the way here (the fallback shot is made
                         // standing still), so this is all of it - the hood has to come up first.
-                        new RoutineStep.AimedShot(Math.min(BLIND_SHOT_SHORTEST_S, volleyMaxSeconds), volleyMaxSeconds, finalVolley)),
+                        new RoutineStep.AimedShot(Math.min(finalVolley ? BLIND_SHOT_SHORTEST_S : FIRST_VOLLEY_MIN_S, volleyMaxSeconds), volleyMaxSeconds, finalVolley)),
                 new RoutineStep.Request(RobotRequest.IDLE));
     }
 
@@ -1034,7 +1043,9 @@ public final class AutoRoutines {
                 && steps.get(index + 1).equals(new RoutineStep.Request(RobotRequest.WARMUP_SCORE))
                 && steps.get(index + 2).equals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT))
                 && steps.get(index + 3) instanceof RoutineStep.DrivePath back
-                && back.request() == RobotRequest.PREPARE_SCORE && back.shootFromPoint() >= 0
+                && (((back.request() == RobotRequest.PREPARE_SCORE || back.request() == RobotRequest.WARMUP_SCORE)
+                            && back.shootFromPoint() >= 0)
+                        || (back.request() == null && back.shootFromPoint() == -1))
                 && containsBumpCrossing(back.bluePoints());
     }
 
@@ -1044,7 +1055,7 @@ public final class AutoRoutines {
         for (boolean right : new boolean[] {false, true}) {
             var paths = trenchBumpPaths(right, true);
             if (step.requestAtPoint() == INTAKE_OUT_AT_SWEEP_1 && step.bluePoints().equals(paths.get(0))) return true;
-            if (step.requestAtPoint() == INTAKE_OUT_AT_SWEEP_2_OVER_BUMP
+            if (step.requestAtPoint() == INTAKE_OUT_AT_SWEEP_2
                     && step.bluePoints().equals(paths.get(3))) return true;
         }
         return false;
@@ -1055,7 +1066,7 @@ public final class AutoRoutines {
         // legacy volleys and the nested second cycle from this first-volley policy.
         for (int i = 0; i < steps.size(); i++) {
             if (!(steps.get(i) instanceof RoutineStep.AimedShotEither shot)) continue;
-            var expected = new RoutineStep.AimedShot(BLIND_SHOT_SHORTEST_S, FIRST_VOLLEY_MAX_S);
+            var expected = new RoutineStep.AimedShot(FIRST_VOLLEY_MIN_S, FIRST_VOLLEY_MAX_S);
             if (!shot.whenPoseIsFresh().equals(expected) || !shot.otherwise().equals(expected)) continue;
             for (int j = i + 1; j < steps.size(); j++) {
                 if (steps.get(j) instanceof RoutineStep.Request r && r.request() == RobotRequest.IDLE) continue;
@@ -1306,11 +1317,30 @@ public final class AutoRoutines {
                             if (ctx.power() != null) ctx.power().request(PowerState.AUTO_FIRST_SEGMENT);
                         }
                     }
+                    // A bump approach must not invoke the generic timed reverse. Follow the
+                    // authored lane directly; collision rejoin and the path timeout still apply.
                     double[] v = crossing.physicalCrossing() || traversal[0].controlsApproach()
                             ? new double[] {crossing.vx(), crossing.vy()}
                             : unstick.adjust(crossing.vx(), crossing.vy(), pose.getX(), pose.getY(), now,
-                                out.holdingAtGate(), follower[0].inGateCrossing(pose.getX(), pose.getY()));
+                                out.holdingAtGate(), bumpPath || follower[0].inGateCrossing(pose.getX(), pose.getY()));
                     if (shooting) v = scoringTranslation(v[0], v[1]);
+                    if (shooting) {
+                        // Acquire the hub immediately after physical clearance, instead of
+                        // interpolating collection yaw all the way to the path endpoint.
+                        // Qualified moving aim still owns yaw when available; this coarse
+                        // wheel/gyro bearing cannot authorize feeding by itself.
+                        double hubX = RebuiltField.BLUE_HUB_CENTER.getX();
+                        double hubY = RebuiltField.BLUE_HUB_CENTER.getY();
+                        if (red.getAsBoolean()) {
+                            hubX = FIELD_LENGTH_M - hubX;
+                            hubY = FIELD_WIDTH_M - hubY;
+                        }
+                        double rearHeading = Math.atan2(hubY - pose.getY(), hubX - pose.getX()) + Math.PI;
+                        double acquisitionError = Math.IEEEremainder(
+                                rearHeading - pose.getRotation().getRadians(), 2 * Math.PI);
+                        turn = Math.clamp(PATH_HEADING_KP * acquisitionError,
+                                -PATH_MAX_TURN_RADPS, PATH_MAX_TURN_RADPS);
+                    }
                     // A shooting leg: the path says where to go and the aim turns the robot. If the aim
                     // is not up (RobotManager has not begun the shot, or will not) the path's own
                     // heading stands, which on these legs is the back roughly at the hub anyway.

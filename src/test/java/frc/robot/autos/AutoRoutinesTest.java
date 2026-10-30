@@ -58,11 +58,14 @@ class AutoRoutinesTest {
                 assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
             }
             var second = paths.get(3);
-            assertEquals(6.30, second.get(3).x(), EPS);
-            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.95 : 6.95, second.get(3).y(), EPS);
-            assertEquals(6.90, second.get(4).x(), EPS);
-            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.45 : 6.45,
-                    second.get(4).y(), EPS);
+            assertEquals(3.30, second.get(1).x(), EPS);
+            assertEquals(5.75, second.get(2).x(), EPS);
+            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 7.45 : 7.45,
+                    second.get(1).y(), EPS);
+            assertEquals(second.get(1).y(), second.get(2).y(), EPS);
+            assertEquals(7.30, second.get(3).x(), EPS);
+            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.35 : 6.35,
+                    second.get(3).y(), EPS);
             var steps = AutoRoutines.undercutSteps(right);
             var firstOut = (RoutineStep.DrivePath) steps.stream()
                     .filter(RoutineStep.DrivePath.class::isInstance).findFirst().orElseThrow();
@@ -78,7 +81,7 @@ class AutoRoutinesTest {
     }
 
     @Test
-    void bothReturnsKeepCollectionYawAcrossTheBumpAndSecondDepartureKeepsShotYaw() {
+    void bothReturnsKeepCollectionYawAcrossTheBumpAndSecondDepartureSquaresForTheTrench() {
         for (boolean right : new boolean[] {false, true}) {
             var paths = AutoRoutines.trenchBumpPaths(right, true);
             for (int leg : new int[] {1, 4}) {
@@ -94,10 +97,10 @@ class AutoRoutinesTest {
                 assertEquals(2.10, back.get(back.size() - 1).x(), EPS);
             }
             var second = paths.get(3);
-            assertEquals(second.get(0).headingDeg(), second.get(1).headingDeg(), EPS);
-            assertEquals(second.get(0).headingDeg(), second.get(2).headingDeg(), EPS);
-            assertEquals(0, AutoRoutines.trenchBumpIntakeOutAt()[1]);
-            assertEquals(0, AutoRoutines.trenchBumpIntakeOutAt()[2]);
+            assertEquals(right ? 90 : -90, second.get(1).headingDeg(), EPS);
+            assertEquals(second.get(1).headingDeg(), second.get(2).headingDeg(), EPS);
+            assertEquals(2, AutoRoutines.trenchBumpIntakeOutAt()[1]);
+            assertEquals(2, AutoRoutines.trenchBumpIntakeOutAt()[2]);
         }
     }
 
@@ -107,7 +110,7 @@ class AutoRoutinesTest {
                 frc.robot.field.RebuiltField.FIELD_WIDTH_Y, AllianceFlipUtil.Symmetry.ROTATIONAL);
         for (boolean right : new boolean[] {false, true}) {
             for (boolean red : new boolean[] {false, true}) {
-                for (int leg : new int[] {1, 3, 4}) {
+                for (int leg : new int[] {1, 4}) {
                     var blue = AutoRoutines.trenchBumpPaths(right, true).get(leg);
                     var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
                     int gate = AutoRoutines.bumpEntryGate(points);
@@ -146,12 +149,12 @@ class AutoRoutinesTest {
                     var authored = paths.get(pathIndex);
                     var points = red ? authored.stream().map(AutoRoutines::flipped).toList() : authored;
                     int gate = AutoRoutines.bumpEntryGate(points);
-                    if (pathIndex == 0) {
+                    if (pathIndex == 0 || pathIndex == 3) {
                         assertEquals(-1, gate, "the first departure's trench cannot accept partial tuck");
                         continue;
                     }
                     assertTrue(gate > 0, "a real authored entry gate must precede the crossing");
-                    double entryX = pathIndex == 3 ? 2.90 : 6.45;
+                    double entryX = 6.45;
                     assertEquals(red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - entryX : entryX,
                             points.get(gate).x(), EPS, "only the actual pre-bump entry is relaxed");
                     var f = new PathFollower(points, PathFollower.Limits.DEFAULT);
@@ -204,7 +207,7 @@ class AutoRoutinesTest {
                 assertFalse(AutoRoutines.containsBumpCrossing(paths.get(0)), "the trench/Fuel pass is unchanged");
                 assertTrue(AutoRoutines.containsBumpCrossing(paths.get(1)), "first square return");
                 assertFalse(AutoRoutines.containsBumpCrossing(paths.get(2)), "stationary volley is unchanged");
-                assertTrue(AutoRoutines.containsBumpCrossing(paths.get(3)), "second square departure");
+                assertFalse(AutoRoutines.containsBumpCrossing(paths.get(3)), "second departure uses the trench");
                 assertTrue(AutoRoutines.containsBumpCrossing(paths.get(4)), "second square return");
             }
         }
@@ -451,8 +454,8 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    double maximum = i == 0 ? 2.5 : 1.1;
-                    assertEquals(new RoutineStep.AimedShot(0.6, maximum, i == 1),
+                    double maximum = i == 0 ? 3.25 : 1.1;
+                    assertEquals(new RoutineStep.AimedShot(i == 0 ? 1.2 : 0.6, maximum, i == 1),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
                     assertEquals(maximum, AutoRoutines.trenchBumpShotFinishSeconds(i, deep), EPS,
@@ -466,18 +469,18 @@ class AutoRoutinesTest {
 
     @Test
     void firstVolleySpendsOnlySpareTimeAndNeverShortensItsOrdinaryMinimum() {
-        assertEquals(2.5, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
+        assertEquals(3.25, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
         assertEquals(2.2, AutoRoutines.firstVolleyFinishSeconds(8), EPS);
-        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(9.6), EPS);
+        assertEquals(1.2, AutoRoutines.firstVolleyFinishSeconds(9.0), EPS);
         assertEquals(AutoRoutines.remainingAutoSeconds(0, 10), AutoRoutines.firstVolleyFinishSeconds(10), EPS,
                 "when a second full cycle cannot fit, finish the first volley instead of idling away auto");
         assertEquals(AutoRoutines.remainingAutoSeconds(0, 10.7), AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
         assertEquals(0, AutoRoutines.firstVolleyFinishSeconds(20), EPS);
-        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
-        assertEquals(.6, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
-        for (double elapsed = 0; elapsed <= 9.6; elapsed += .025) {
+        assertEquals(1.2, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
+        assertEquals(1.2, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
+        for (double elapsed = 0; elapsed <= 9.0; elapsed += .025) {
             double finish = AutoRoutines.firstVolleyFinishSeconds(elapsed);
-            assertTrue(finish >= .6 && finish <= 2.5);
+            assertTrue(finish >= 1.2 && finish <= 3.25);
             assertTrue(elapsed + finish <= 10.2 + EPS,
                     "when the minimum fits, preserve .1 s for admission handoff");
         }
@@ -570,7 +573,7 @@ class AutoRoutinesTest {
             for (boolean deep : new boolean[] {false, true}) {
                 var paths = AutoRoutines.trenchBumpPaths(right, deep);
                 for (int leg : new int[] {0, 3}) {
-                    int marker = leg == 0 ? 1 : 0;
+                    int marker = AutoRoutines.trenchBumpIntakeOutAt()[leg == 0 ? 0 : 1];
                     var collect = new RoutineStep.DrivePath("unchanged outward leg", paths.get(leg), 7,
                             marker, RobotRequest.START_INTAKE);
                     assertEquals(deep, AutoRoutines.startsDeepCollectionWarmup(collect));
@@ -595,8 +598,8 @@ class AutoRoutinesTest {
             var departure = (RoutineStep.DrivePathEither) second.stream()
                     .filter(RoutineStep.DrivePathEither.class::isInstance).findFirst().orElseThrow();
             for (var branch : List.of(departure.whenPoseIsFresh(), departure.otherwise())) {
-                assertEquals(RoutineStep.BumpMode.DEPLOYED, branch.bumpMode());
-                assertEquals(0, branch.requestAtPoint(), "rollers/deployment start on second departure");
+                assertEquals(RoutineStep.BumpMode.SQUARE_TUCKED, branch.bumpMode());
+                assertEquals(2, branch.requestAtPoint(), "rollers/deployment start only after the trench exit");
             }
             for (var cycle : List.of(first, second, AutoRoutines.onePassSteps(right, true))) {
                 int groups = 0;
@@ -641,20 +644,25 @@ class AutoRoutinesTest {
                     assertTrue(warmup >= 0);
                     assertEquals(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT), cycle.get(warmup + 1));
                     RoutineStep.DrivePath back = (RoutineStep.DrivePath) cycle.get(warmup + 2);
-                    assertEquals(RobotRequest.PREPARE_SCORE, back.request());
-                    assertEquals(back.bluePoints().size() - 2, back.requestAtPoint(),
-                            "prepare hood/RPM once the full body is clear, before stopping to shoot");
-                    assertEquals(back.bluePoints().size() - 2, back.shootFromPoint(),
-                            "the real moving volley starts at the fully clear return point");
-                    assertTrue(Math.hypot(back.bluePoints().get(back.shootFromPoint()).x()
-                            - back.bluePoints().get(back.bluePoints().size() - 1).x(),
-                            back.bluePoints().get(back.shootFromPoint()).y()
-                            - back.bluePoints().get(back.bluePoints().size() - 1).y()) >= 1.25 - EPS);
+                    if (cycle == first) {
+                        assertEquals(RobotRequest.PREPARE_SCORE, back.request());
+                        assertEquals(back.bluePoints().size() - 2, back.requestAtPoint());
+                        assertEquals(back.bluePoints().size() - 2, back.shootFromPoint());
+                        assertTrue(Math.hypot(back.bluePoints().get(back.shootFromPoint()).x()
+                                - back.bluePoints().getLast().x(), back.bluePoints().get(back.shootFromPoint()).y()
+                                - back.bluePoints().getLast().y()) >= 1.25 - EPS);
+                    } else {
+                        assertEquals(null, back.request(), "second return only prespins; it never feeds while travelling");
+                        assertEquals(-1, back.requestAtPoint());
+                        assertEquals(-1, back.shootFromPoint(),
+                                "authored coarse hub yaw retains full travel speed; qualified aim starts stationary");
+                        assertEquals(new RoutineStep.Request(RobotRequest.PREPARE_SCORE), cycle.get(warmup + 3));
+                    }
                     assertTrue(back.timeoutSeconds() <= 7.0);
                     assertEquals(new RoutineStep.Request(RobotRequest.STOP_INTAKE), cycle.get(warmup - 1));
                     assertEquals(RoutineStep.BumpMode.DEPLOYED, back.bumpMode());
-                    assertEquals(cycle == first ? 1 : 0, countRequests(cycle, RobotRequest.STOW_INTAKE),
-                            "only the initial trench departure requests stow");
+                    assertEquals(1, countRequests(cycle, RobotRequest.STOW_INTAKE),
+                            "both trench departures request a safe full stow");
                     assertTrue(back.bluePoints().stream().anyMatch(p -> p.gateM() > 0 && p.gateM() <= .15),
                             "retain position alignment for the safe bump lane");
                     assertEquals(AutoRoutines.BUMP_SPEED,

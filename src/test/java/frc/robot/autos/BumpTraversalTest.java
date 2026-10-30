@@ -10,6 +10,53 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BumpTraversalTest {
+    @Test
+    void deployedFlatLaneCorrectionRevokesBoostWithoutAnArtificialStop() {
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean red : new boolean[] {false, true}) {
+                var blue = AutoRoutines.trenchBumpPaths(right, true).get(1);
+                var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
+                var c = BumpTraversal.find(points);
+                var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
+                var normal = output(1.4 * c.direction(), c.headingDeg(), false, c.entryProgressM());
+                guard.update(normal, c.entryX(), c.laneY(), c.headingDeg(), 0, false, 0);
+                guard.update(normal, c.entryX(), c.laneY(), c.headingDeg(), 0, false, .02);
+                var correction = new PathFollower.Output(normal.vx(), -.2, normal.headingDeg(),
+                        false, normal.progressM(), .11, false, false);
+                var tracking = guard.update(correction, c.entryX(), c.laneY() + .11,
+                        c.headingDeg(), 0, false, .04);
+                assertEquals(correction.vx(), tracking.vx(), 1e-9);
+                assertEquals(correction.vy(), tracking.vy(), 1e-9);
+                assertEquals("FLAT APPROACH TRACKING", guard.status());
+                assertFalse(guard.controlsApproach(), "ordinary follower owns the flat correction");
+                assertFalse(tracking.shotAllowed());
+                assertFalse(tracking.completionAllowed());
+                var returned = guard.update(normal, c.entryX(), c.laneY(), c.headingDeg(), 0, false, .06);
+                assertEquals(normal.vx(), returned.vx(), 1e-9, "reentering the lane cannot renew the fast burst");
+                assertFalse(guard.controlsApproach());
+            }
+        }
+    }
+
+    @Test
+    void flatTrackingExceptionCannotDriveAnUnknownSensorClosedGateOrRampFootprint() {
+        var points = AutoRoutines.trenchBumpPaths(false, true).get(1);
+        var c = BumpTraversal.find(points);
+        for (int fault = 0; fault < 4; fault++) {
+            var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
+            var normal = output(1.4 * c.direction(), c.headingDeg(), false, c.entryProgressM());
+            guard.update(normal, c.entryX(), c.laneY(), c.headingDeg(), 0, false, 0);
+            guard.update(normal, c.entryX(), c.laneY(), c.headingDeg(), 0, false, .02);
+            var input = new PathFollower.Output(normal.vx(), 0, normal.headingDeg(), false,
+                    normal.progressM(), .11, false, fault == 1);
+            var stopped = guard.update(input, fault == 2 ? c.centerX() : c.entryX(), c.laneY() + .11,
+                    c.headingDeg(), fault == 0 ? Double.NaN : 0, false, fault == 3 ? Double.NaN : .04);
+            assertEquals(0, Math.hypot(stopped.vx(), stopped.vy()), 1e-9);
+            assertFalse(stopped.shotAllowed());
+            assertFalse(stopped.completionAllowed());
+        }
+    }
+
     private static PathFollower.Output output(double vx, double heading, boolean arrived, double progress) {
         return new PathFollower.Output(vx, 0, heading, arrived, progress, 0, false, false);
     }

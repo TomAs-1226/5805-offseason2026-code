@@ -60,7 +60,7 @@ class SelectableAutoHeadingTest {
                         String context = "right=" + right + " onePass=" + onePass + " red=" + red + " " + path.label();
                         for (var blue : path.bluePoints()) actual(blue, red, context);
                         var end = actual(path.bluePoints().getLast(), red, context);
-                        if (path.shootFromPoint() >= 0) {
+                        if (AutoRoutines.containsBumpCrossing(path.bluePoints())) {
                             returns++;
                             heading((right ? -150 : 150) + (red ? 180 : 0), end.headingDeg(), context);
                             rearFacesHub(end, red, context);

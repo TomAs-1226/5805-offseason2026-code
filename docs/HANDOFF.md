@@ -1,5 +1,15 @@
 # Numbers: handoff, 2026-10-08
 
+## October 29: trench second-pass candidate
+
+See [two-pass route revision](AUTO_TRENCH_SECOND_PASS_2026-10-29.md). First return keeps SOTF
+then a longer stationary finish; pass two tucks through the trench, collects directly at midfield,
+returns over the bump with coarse hub-facing path yaw and warm-up, then aims/feeds stationary. Existing physical
+clearance, current and shot-readiness gates remain. Last confirmed deployment before this revision
+was `dc51b8b`. Further checks were skipped at Thomas's request; new-route timing and loaded scoring
+are unqualified, and no passing-test or hardware-run claim is made for this candidate.
+
+
 ## October 27: startup, heading continuity and auto recovery candidate
 
 Current source is an **offline candidate** for the next deployment; the last deployed build is

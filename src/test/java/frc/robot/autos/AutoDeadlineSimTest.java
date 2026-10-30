@@ -244,7 +244,7 @@ class AutoDeadlineSimTest {
     }
 
     private List<RoutineStep> adaptiveFirstThenSecond(double travelSeconds) {
-        var first = new RoutineStep.AimedShot(.6, AutoRoutines.trenchBumpShotFinishSeconds(0, true));
+        var first = new RoutineStep.AimedShot(1.2, AutoRoutines.trenchBumpShotFinishSeconds(0, true));
         return List.of(new RoutineStep.WaitSeconds(travelSeconds),
                 new RoutineStep.AimedShotEither(first, first),
                 new RoutineStep.OnlyIfBefore(AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S,
@@ -261,14 +261,14 @@ class AutoDeadlineSimTest {
                         // The second command is constructed before the deferred first command;
                         // count only actual scheduled execution, not callback construction.
                         if (shots[0]++ == 0) {
-                            assertEquals(.6, min, 1e-9);
+                            assertEquals(1.2, min, 1e-9);
                             firstMaximum[0] = max;
                         }
                     }), () -> fresh, () -> true, context().movingAim());
-            // Exactly enough for the .6 s minimum plus the retained .1 s handoff.
-            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.6), ctx);
+            // Exactly enough for the longer 1.2 s minimum plus the retained .1 s handoff.
+            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.0), ctx);
             double elapsed = run(command, 12);
-            assertTrue(firstMaximum[0] >= .6 && firstMaximum[0] <= .8 + 1e-9,
+            assertTrue(firstMaximum[0] >= 1.2 && firstMaximum[0] <= 1.4 + 1e-9,
                     "arrival and scheduler handoff consume reserve before the window is supplied: " + firstMaximum[0]);
             assertEquals(2, shots[0], "late first arrival must still admit the complete next callback");
             assertTrue(elapsed < 11.0, "no unused upper-bound wait is inserted: " + elapsed);
@@ -287,9 +287,9 @@ class AutoDeadlineSimTest {
                 }), () -> true, () -> true, context().movingAim());
         Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(0), ctx);
         double elapsed = run(command, 3);
-        assertEquals(2.5, firstMaximum[0], 1e-9);
+        assertEquals(3.25, firstMaximum[0], 1e-9);
         assertEquals(2, shots[0]);
-        assertTrue(elapsed >= .7 && elapsed < 1.2, "cleared first volley does not burn 2.5 s: " + elapsed);
+        assertTrue(elapsed >= 1.3 && elapsed < 1.8, "cleared first volley does not burn 3.25 s: " + elapsed);
         assertStopped(command);
     }
 
@@ -302,9 +302,9 @@ class AutoDeadlineSimTest {
                     (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(30).beforeStarting(() -> {
                         shots[0]++;
                         firstMaximum[0] = max;
-                        assertEquals(.6, min, 1e-9);
+                        assertEquals(1.2, min, 1e-9);
                     }), () -> fresh, () -> true, context().movingAim());
-            // Beyond the feasible 9.6 s boundary; the next cycle cannot fit.
+            // Beyond the feasible 9.0 s boundary; the next cycle cannot fit.
             Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.7), ctx);
             double elapsed = run(command, 21);
             assertEquals(1, shots[0], "no second pass can start once its complete reserve no longer fits");

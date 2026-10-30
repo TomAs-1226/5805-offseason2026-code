@@ -272,6 +272,22 @@ final class BumpTraversal {
             return null;
         }
         if (!valid) {
+            // A deployed robot still wholly on the flat approach may need ordinary lateral
+            // tracking after leaving the boost's narrow lane. Revoke the boost, but do not
+            // insert a zero-velocity pulse ahead of the ramp. Unknown sensors, closed gates,
+            // intake prerequisites and any body already at the ramp retain their stops.
+            boolean flatTracking = deployed && clock && fresh && !tilted && tucked && square
+                    && !out.holdingAtGate() && Double.isFinite(forward) && forward > 0
+                    && Double.isFinite(out.vy()) && Double.isFinite(x) && Double.isFinite(y)
+                    && x >= crossing.corridorMinX() && x <= crossing.corridorMaxX()
+                    && crossing.direction() * (x - crossing.centerX())
+                            < -(RAMP_HALF_M + bodyHalfM + .05);
+            if (flatTracking) {
+                runupSpent = true;
+                commandedSpeed = 0;
+                status = "FLAT APPROACH TRACKING";
+                return unchanged(out, false);
+            }
             if (!runupSpent || previous) {
                 runupSpent = true;
                 commandedSpeed = 0;
