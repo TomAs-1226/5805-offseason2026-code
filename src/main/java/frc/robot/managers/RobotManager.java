@@ -216,6 +216,12 @@ public class RobotManager {
     // It verifies sequencing, not hardware tracking. Active scoring keeps the same asymmetric window.
     boolean rawAtSpeed = shooterSpeedInWindow(shooter.getVelocityRps() * 60.0, commandedRpm,
         state, org.wpilib.framework.RobotBase.isSimulation());
+    // Keep the driver's established teleop window. Authored auto volleys must not keep feeding
+    // above their normal entry-speed allowance after a recovery/load transition.
+    if (RobotState.isAutonomous() && (state == RobotManagerState.SCORE
+        || state == RobotManagerState.FALLBACK_SCORE || state == RobotManagerState.FORCE_SCORE)) {
+      rawAtSpeed &= shooter.getVelocityRps() * 60.0 <= commandedRpm + ShooterConfig.RPM_TOLERANCE;
+    }
     shooterAtSpeedNow = rawAtSpeed;
     // The debounce rides through a ball's dip at one speed. Across a change of speed it would carry
     // the old speed's answer - "at 250 RPM" for three loops after the shot asks for 1700 - and a
@@ -797,8 +803,9 @@ public class RobotManager {
     shotSpeedErrorRpm = measuredRpm - commandedRpm;
     shotRecoveryAssistAmps = ShooterConfig.recoveryAssistAmps(measuredRpm, commandedRpm);
     requestedShotFeedforwardAmps = (Double.isFinite(ff) ? ff : 0.0) + shotRecoveryAssistAmps;
-    appliedShotFeedforwardAmps = ShooterConfig.limitShotFeedforwardAmps(
-        requestedShotFeedforwardAmps, measuredRpm, commandedRpm);
+    appliedShotFeedforwardAmps = RobotState.isAutonomous()
+        ? ShooterConfig.limitShotFeedforwardAmps(requestedShotFeedforwardAmps, measuredRpm, commandedRpm)
+        : requestedShotFeedforwardAmps;
     shooter.setFeedforwardAmps(appliedShotFeedforwardAmps);
   }
 

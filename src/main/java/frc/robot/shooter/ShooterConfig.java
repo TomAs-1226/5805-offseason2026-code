@@ -97,7 +97,7 @@ public final class ShooterConfig {
   public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 100.0;
 
   /** Active scoring overspeed allowance; a load impact does not justify a sustained fast shot. */
-  public static final double RPM_TOLERANCE_SCORING_OVERSPEED = RPM_TOLERANCE;
+  public static final double RPM_TOLERANCE_SCORING_OVERSPEED = 100.0;
 
   /** Manual close shot selected by the operator; independent of pose and moving-shot range. */
   public static final double FORCE_SCORING_DISTANCE_METERS = 1.42;

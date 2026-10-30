@@ -10,9 +10,11 @@ requested speed stays about 1552–1555 RPM and range 2.847–2.897 m, but measu
 remains about 23.9 degrees and chassis speed is negligible. Other captured volleys also swing
 above target. This supports a load-recovery contributor; it does not prove the missing run's cause.
 
-Feeder-current compensation previously added torque even above target. It now retains full assist
-at/below target and fades it to zero by +50 RPM. Running scoring's upper speed window also returns
-to the existing +50 RPM entry limit; the -100 RPM impact allowance remains. Native velocity gains,
+The driver subsequently clarified that teleop shots work. The final correction is **auto-only**:
+feeder-current compensation retains full assist at/below target and fades it to zero by +50 RPM
+only during autonomous. Auto scoring's upper speed window also uses the existing +50 RPM entry
+limit; the -100 RPM impact allowance remains. Teleop retains its original compensation and speed
+windows. Native velocity gains,
 current limits, shot tables, saved calibration, hood targets and route geometry are unchanged.
 Requested/applied feedforward and an overspeed-limited flag remain visible in telemetry.
 
