@@ -153,6 +153,18 @@ final class BumpTraversal {
         boolean square = Double.isFinite(headingDeg)
                 && (deployed || Math.abs(Math.IEEEremainder(headingDeg - crossing.headingDeg(), 360)) <= 10);
         boolean bodyAtRamp = Math.abs(x - crossing.centerX()) <= RAMP_HALF_M + bodyHalfM;
+        // The narrow centerline is an approach target, not the edge of the physical ramp.
+        // A deployed robot already on the incline must keep traction while the bounded lateral
+        // controller brings it back toward center. Zeroing both axes at 11 cm error deadlocked
+        // a real crossing at 8.5 degrees tilt, despite the full robot still fitting in the lane.
+        // Flat approaches retain their existing centering policy; actual footprint/corridor
+        // violations, unknown IMU data and crossing deadlines still stop motion.
+        if (deployed && fresh && (latched || tilted && bodyAtRamp)
+                && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(headingDeg)
+                && x >= crossing.corridorMinX() && x <= crossing.corridorMaxX()
+                && deployedFitsLane(y, headingDeg)) {
+            lane = true;
+        }
         if (deployed && (!Double.isFinite(headingDeg) || bodyAtRamp && !deployedFitsLane(y, headingDeg))) {
             levelSince = Double.NaN;
             return stopped("DEPLOYED FOOTPRINT OUTSIDE SAFE LANE");

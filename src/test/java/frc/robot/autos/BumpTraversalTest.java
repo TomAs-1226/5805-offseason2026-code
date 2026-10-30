@@ -2,6 +2,7 @@ package frc.robot.autos;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.Constants;
@@ -10,6 +11,81 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BumpTraversalTest {
+    @Test
+    void measuredRedRightFirstReturnTiltKeepsTractionInsideThePhysicalLane() {
+        var points = AutoRoutines.trenchBumpPaths(true, true).get(1).stream()
+                .map(AutoRoutines::flipped).toList();
+        var c = BumpTraversal.find(points);
+        var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
+        double x = 11.3704, y = 5.3074, yaw = -91.5288;
+        double progress = c.entryProgressM() + c.direction() * (x - c.entryX());
+        assertEquals(5.464, c.laneY(), 1e-9, "recorded Red Right first-return lane");
+        assertEquals(1, c.direction(), "Red return moves toward increasing field X");
+        assertTrue(Math.abs(y - c.laneY()) > .10, "recorded center error exceeded the approach target");
+
+        var crossing = guard.update(output(3, c.headingDeg(), false, progress),
+                x, y, yaw, 8.4742, false, 0);
+
+        assertTrue(crossing.physicalCrossing(), "measured tilt and ramp position must latch the crossing");
+        assertTrue(crossing.vx() > 0, "retain homeward traction instead of stopping on the incline");
+        assertTrue(crossing.vy() > 0, "correct the measured negative lane offset toward center");
+        assertTrue(crossing.vy() <= .20 + 1e-9, "lateral correction stays bounded");
+        assertTrue(Math.hypot(crossing.vx(), crossing.vy()) <= BumpTraversal.LOADED_SPEED_MPS);
+        assertFalse(crossing.shotAllowed(), "an active incline cannot authorize feeding");
+        assertFalse(crossing.completionAllowed(), "an active incline cannot declare arrival");
+    }
+
+    @Test
+    void latchedRedRightFirstReturnRecentersAtTheMeasuredOffsetEvenOnALevelCrest() {
+        var points = AutoRoutines.trenchBumpPaths(true, true).get(1).stream()
+                .map(AutoRoutines::flipped).toList();
+        var c = BumpTraversal.find(points);
+        double x = 11.3704, y = 5.3074, yaw = -91.5288;
+        double progress = c.entryProgressM() + c.direction() * (x - c.entryX());
+        for (double inclination : new double[] {8.4742, 0}) {
+            var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
+            var latched = guard.update(output(3, c.headingDeg(), false, progress),
+                    x, c.laneY(), c.headingDeg(), 8.4742, false, 0);
+            assertTrue(latched.physicalCrossing());
+
+            var recovering = guard.update(output(3, c.headingDeg(), false, progress),
+                    x, y, yaw, inclination, false, .02);
+
+            assertTrue(recovering.physicalCrossing());
+            assertTrue(recovering.vx() > 0, "safe center error must not revoke latched crossing traction");
+            assertTrue(recovering.vy() > 0, "keep recentering through a level crest");
+            assertTrue(recovering.vy() <= .20 + 1e-9);
+            assertTrue(Math.hypot(recovering.vx(), recovering.vy())
+                    <= BumpTraversal.LOADED_SPEED_MPS);
+            assertFalse(recovering.shotAllowed());
+            assertFalse(recovering.completionAllowed());
+        }
+    }
+
+    @Test
+    void measuredRedRightRampRecoveryStillStopsForAnActualDeployedFootprintViolation() {
+        var points = AutoRoutines.trenchBumpPaths(true, true).get(1).stream()
+                .map(AutoRoutines::flipped).toList();
+        var c = BumpTraversal.find(points);
+        double x = 11.3704, yaw = -91.5288;
+        double progress = c.entryProgressM() + c.direction() * (x - c.entryX());
+        for (boolean latchFirst : new boolean[] {false, true}) {
+            var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
+            if (latchFirst) {
+                guard.update(output(3, c.headingDeg(), false, progress),
+                        x, c.laneY(), c.headingDeg(), 8.4742, false, 0);
+            }
+
+            var stopped = guard.update(output(3, c.headingDeg(), false, progress),
+                    x, 5.20, yaw, 8.4742, false, .02);
+
+            assertEquals(0, Math.hypot(stopped.vx(), stopped.vy()), 1e-9);
+            assertEquals("DEPLOYED FOOTPRINT OUTSIDE SAFE LANE", guard.status());
+            assertFalse(stopped.shotAllowed());
+            assertFalse(stopped.completionAllowed());
+        }
+    }
+
     @Test
     void deployedFlatLaneCorrectionRevokesBoostWithoutAnArtificialStop() {
         for (boolean right : new boolean[] {false, true}) {
@@ -142,9 +218,10 @@ class BumpTraversalTest {
             for (boolean deep : new boolean[] {false, true}) {
                 for (boolean red : new boolean[] {false, true}) {
                     var paths = squarePaths(right, deep);
-                    for (int leg : new int[] {1, 3, 4}) {
+                    for (int leg : new int[] {1, 4}) {
                         var points = red ? paths.get(leg).stream().map(AutoRoutines::flipped).toList() : paths.get(leg);
                         var crossing = BumpTraversal.find(points);
+                        assertNotNull(crossing, "catalog return leg " + leg + " must cross a bump");
                         BumpTraversal guard = new BumpTraversal(points);
                         var first = guard.update(output(3 * crossing.direction(), crossing.headingDeg(), false, 0),
                                 crossing.centerX(), crossing.laneY(), crossing.headingDeg(), 4, true, 0);
@@ -298,10 +375,11 @@ class BumpTraversalTest {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean red : new boolean[] {false, true}) {
                 var paths = AutoRoutines.trenchBumpPaths(right, true);
-                for (int leg : new int[] {1, 3, 4}) {
+                for (int leg : new int[] {1, 4}) {
                     var blue = paths.get(leg);
                     var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
                     var c = BumpTraversal.find(points);
+                    assertNotNull(c, "catalog return leg " + leg + " must cross a bump");
                     var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
                     // An error larger than the legacy ten-degree check must not impose a turn wait.
                     double actualYaw = c.headingDeg() + 25;
@@ -375,7 +453,8 @@ class BumpTraversalTest {
         for (int fault = 0; fault < 4; fault++) {
             var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
             guard.update(out, c.centerX(), c.laneY(), c.headingDeg(), 6, false, 0);
-            var result = guard.update(out, c.centerX(), c.laneY() + (fault == 1 ? .2 : 0),
+            // A center offset alone can still fit the deployed body; exercise the physical edge.
+            var result = guard.update(out, c.centerX(), c.laneY() + (fault == 1 ? -.30 : 0),
                     fault == 2 ? Double.NaN : c.headingDeg(), fault == 0 ? Double.NaN : 6,
                     false, fault == 3 ? 2.0 : .1);
             assertEquals(0, result.vx(), "physical guard remains active for fault " + fault);
@@ -453,11 +532,18 @@ class BumpTraversalTest {
 
     @Test
     void deployedOutboundClearanceFollowsDiagonalPathBeyondTheOldCrossingLane() {
+        // Pass two now exits through the trench. Keep this outbound bump guard regression
+        // independent of that catalog route, with the former physical crossing and diagonal exit.
+        var leftOutbound = List.of(
+                new PathPoint(2.90, 5.464, 150, AutoRoutines.BUMP_SPEED),
+                new PathPoint(6.15, 5.464, 150, AutoRoutines.BUMP_SPEED),
+                new PathPoint(6.50, 6.25, 150, AutoRoutines.BUMP_SPEED));
         for (boolean right : new boolean[] {false, true}) {
             for (boolean red : new boolean[] {false, true}) {
-                var blue = AutoRoutines.trenchBumpPaths(right, true).get(3);
+                var blue = right ? AutoRoutines.mirrored(leftOutbound) : leftOutbound;
                 var points = red ? blue.stream().map(AutoRoutines::flipped).toList() : blue;
                 var c = BumpTraversal.find(points);
+                assertNotNull(c, "explicit outbound fixture must cross a bump on either side/alliance");
                 var guard = new BumpTraversal(points, RoutineStep.BumpMode.DEPLOYED);
                 guard.update(output(3 * c.direction(), c.headingDeg(), false, 0),
                         c.centerX(), c.laneY(), c.headingDeg(), 6, false, 0);

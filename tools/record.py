@@ -37,9 +37,17 @@ CORE = [
     *[f"/Catalyst/Vision/{c}/{k}" for c in CAMERAS for k in ("InnovationXY", "InnovationRot", "TagCount", "Status")],
     "/Catalyst/Numbers/Speed", "/Catalyst/Numbers/SpeedScale", "/Catalyst/Numbers/BatteryVolts",
     "/Catalyst/Loop/Robot/AverageMs", "/Catalyst/Systemcore/BatteryVolts",
+    # These topics first appear when auto runs. Subscribe before they exist, otherwise a capture
+    # started while disabled permanently misses the very blocker/command data it needs to diagnose.
+    *[f"/Catalyst/Numbers/Auto/{key}" for key in (
+        "Path", "BumpStatus", "HoldingAtGate", "ProgressM", "RequestedVxMps", "RequestedVyMps",
+        "PathHeadingDeg", "PhysicalBumpCrossing", "NavigationMotion", "NavigationMotionWhy",
+        "Lost", "IntakeBumpReady", "IntakeTucked", "OffPathM")],
 ]
 # The managers and mechanisms, and /Catalyst/Aim/ for when aiming lands.
 PREFIXES = ["/Catalyst/RobotManager/", "/Catalyst/HopperManager/", "/Catalyst/Hood/", "/Catalyst/Deploy/",
+            "/Catalyst/Intake/", "/Catalyst/Numbers/Intake/", "/Catalyst/Conveyor/",
+            "/Catalyst/Numbers/DriverStation/", "/Catalyst/Numbers/Build/",
             "/Catalyst/HubActivity/", "/Catalyst/Aim/", "/Catalyst/Shooter/", "/Catalyst/ShooterPrimary/",
             "/Catalyst/Numbers/Shooter/", "/Catalyst/Numbers/Hopper/",
             "/Catalyst/Numbers/Localization/", "/Catalyst/Numbers/Shared/",
