@@ -133,6 +133,7 @@ public class RobotManager {
   // The RPM we last commanded the shooter (for the manager-side tolerance ladder — see Shooter.java,
   // which fixes atSpeed() at the tight 50 RPM tolerance and delegates the 50/300/500 ladder here).
   private double commandedRpm = 0.0;
+  private double autoWarmupDistanceMeters = Double.NaN;
   private double requestedShotFeedforwardAmps;
   private double appliedShotFeedforwardAmps;
   private double shotRecoveryAssistAmps;
@@ -398,7 +399,7 @@ public class RobotManager {
         hood.setAngleDeg(hoodDeg());
       }
       case WARMUP_SCORE -> {
-        commandShooter(scoreRpm()); // prepare-spin the shooter...
+        commandShooter(warmupScoreRpm()); // prepare-spin at the upcoming auto shot distance
         hood.idle(); // ...but keep the hood DOWN for latency hiding / vision.
       }
       case PREPARE_SCORE -> {
@@ -508,7 +509,7 @@ public class RobotManager {
         hopperManager.feedRequest();
       }
       case WARMUP_SCORE -> {
-        commandShooter(scoreRpm());
+        commandShooter(warmupScoreRpm());
         hood.idle();
         hopperManager.idleRequest();
       }
@@ -793,6 +794,17 @@ public class RobotManager {
 
   private double scoreRpm() {
     return scoreRpm(scoringDistanceMeters);
+  }
+
+  /** Upcoming autonomous shot only: prespin never requests feed, hood motion or a drive cap. */
+  public void setAutoWarmupDistanceMeters(double distanceMeters) {
+    autoWarmupDistanceMeters = Double.isFinite(distanceMeters) && distanceMeters > 0
+        ? distanceMeters : Double.NaN;
+  }
+
+  private double warmupScoreRpm() {
+    return RobotState.isAutonomous() && Double.isFinite(autoWarmupDistanceMeters)
+        ? scoreRpm(autoWarmupDistanceMeters) : scoreRpm();
   }
 
   private double scoreRpm(double distanceMeters) {
@@ -1486,6 +1498,7 @@ public class RobotManager {
     CatalystLog.log("RobotManager/ShotArrivalDelaySeconds",
         scoreTimeOfFlight() + ShooterConfig.FEEDER_TO_SHOOTER_TRAVEL_TIME);
     CatalystLog.log("RobotManager/CommandedRpm", commandedRpm);
+    CatalystLog.log("RobotManager/AutoWarmupDistanceMeters", autoWarmupDistanceMeters);
     CatalystLog.log("RobotManager/ScoringBaselineRpm", ShooterConfig.scoringRpm(scoringDistanceMeters));
     CatalystLog.log("RobotManager/ManualScoreRpmActive",
         !RobotState.isAutonomous() && ShooterConfig.manualScoreRpm() > 0.0);

@@ -1349,8 +1349,8 @@ public final class Numbers {
   /**
    * An auto shot: the robot held where it is while the aim turns it onto the hub, for 581's SHOOT
    * window - {@code minSeconds}, then until the hopper has stopped shooting, {@code maxSeconds} at
-   * most. A never-loaded hopper skips its volley after sustained valid empty readings; a loaded volley
-   * requires actual feeding and its normal minimum before confirming empty.
+   * most. Empty bulk-sensor readings can finish a volley only after actual feeding has met its
+   * minimum; preparation and readiness pauses cannot masquerade as an already-empty volley.
    * Missing CANrange feedback and RPM/aim pauses keep a loaded bounded volley available.
    */
   CatalystCommand aimedShot(double minSeconds, double maxSeconds) {

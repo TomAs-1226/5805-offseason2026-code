@@ -511,6 +511,23 @@ public final class AutoRoutines {
                 new PathPoint(BUMP_OFF_X, BUMP_Y, SHOT_START_DEG, BUMP_SPEED));
     }
 
+    /** Short second return: face the rear shooter at the hub before entering the ramp. */
+    static List<PathPoint> trenchBumpLeftSecondReturn(Sweep sweep) {
+        double stopX = 3.00;
+        double heading = normalizeDegrees(Math.toDegrees(Math.atan2(
+                RebuiltField.BLUE_HUB_CENTER.getY() - BUMP_Y,
+                RebuiltField.BLUE_HUB_CENTER.getX() - stopX)) + 180);
+        return List.of(
+                sweep.end(SWEEP_2_START_Y),
+                // Turn in the open while approaching the entry, then retain that yaw over the ramp.
+                new PathPoint(6.45, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(6.15, BUMP_Y, heading, BUMP_SPEED),
+                new PathPoint(3.55, BUMP_Y, heading, BUMP_SPEED),
+                new PathPoint(3.35, BUMP_Y, heading, BUMP_SPEED),
+                // This remains beyond the conservative full-deployed-body clearance (~3.25 m).
+                new PathPoint(stopX, BUMP_Y, heading, BUMP_SPEED));
+    }
+
     /**
      * A stationary shot marker for the preview's existing path slots. Both ends are the clear
      * return endpoint; no crawl toward the trench is scheduled. The aimed finish owns shooting.
@@ -578,7 +595,7 @@ public final class AutoRoutines {
      */
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
-        if (deep) return sweepPaths(right, sweep, new Sweep(Sweep.DEEP.farX(), -90, 1.20));
+        if (deep) return sweepPaths(right, sweep, new Sweep(Sweep.DEEP.farX(), -90, 1.50));
         return sweepPaths(right, sweep, new Sweep(7.52, -105, 1.20));
     }
 
@@ -592,9 +609,12 @@ public final class AutoRoutines {
         // pass retains its validated shorter collection line. The first pass gets the deeper mouth;
         // giving the second the square/deeper line overshot the centre exclusion and its time reserve.
         var secondOut = trenchBumpLeftSweep2(secondSweep);
+        var secondBack = trenchBumpLeftSecondReturn(secondSweep);
+        var secondStop = secondBack.getLast();
+        var secondShot = List.of(secondStop, secondStop);
         List<List<PathPoint>> left = List.of(
                 trenchBumpLeftSweep1(sweep), trenchBumpLeftReturn(sweep, SWEEP_1_START_Y), trenchBumpLeftShootingLeg(),
-                secondOut, trenchBumpLeftReturn(secondSweep, SWEEP_2_START_Y), trenchBumpLeftShootingLeg(), secondOut);
+                secondOut, secondBack, secondShot, secondOut);
         return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
     }
 
@@ -1384,6 +1404,14 @@ public final class AutoRoutines {
                             .map(p -> flip ? flipped(p) : p)
                             .toList();
                     follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
+                    if (bumpPath) {
+                        PathPoint shot = step.bluePoints().get(step.bluePoints().size() - 1);
+                        ctx.robotManager().setAutoWarmupDistanceMeters(Math.hypot(
+                                RebuiltField.BLUE_HUB_CENTER.getX() - shot.x(),
+                                RebuiltField.BLUE_HUB_CENTER.getY() - shot.y()));
+                    } else {
+                        ctx.robotManager().setAutoWarmupDistanceMeters(Double.NaN);
+                    }
                     traversal[0] = new BumpTraversal(points, deployedBump
                             ? RoutineStep.BumpMode.DEPLOYED : RoutineStep.BumpMode.SQUARE_TUCKED);
                     motionGuard[0] = new PathMotionGuard(points);

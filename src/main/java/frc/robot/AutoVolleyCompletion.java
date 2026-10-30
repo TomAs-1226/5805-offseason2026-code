@@ -4,7 +4,6 @@ package frc.robot;
 final class AutoVolleyCompletion {
   static final double EMPTY_CONFIRM_SECONDS = .35;
   private boolean feedingSeen;
-  private boolean fuelSeen;
   private boolean lastFeeding;
   private double feedingSeconds;
   private double emptySince = Double.NaN;
@@ -27,22 +26,19 @@ final class AutoVolleyCompletion {
     lastNow = now;
     lastFeeding = feeding;
     feedingSeen |= feeding;
-    fuelSeen |= rangeValid && fuelPresent;
-    // A hopper that has been reliably empty since entry has no volley to wait for. Once any
-    // Fuel has been observed, only actual feeding can establish that the volley cleared it.
-    boolean emptyAtEntry = !fuelSeen;
-    if (!clockContinuous || !rangeValid || fuelPresent || !emptyAtEntry && (!feedingSeen || !feeding)) {
+    // A bulk range sensor can miss a pile while the hood/aim/RPM are still preparing.
+    // Empty readings must never skip that preparation or the actual minimum feeding window.
+    if (!clockContinuous || !rangeValid || fuelPresent || !feedingSeen || !feeding) {
       emptySince = Double.NaN;
       return false;
     }
     if (!Double.isFinite(emptySince)) emptySince = now;
-    return (emptyAtEntry || feedingSeconds + 1e-9 >= minimum)
+    return feedingSeconds + 1e-9 >= minimum
         && now - emptySince >= EMPTY_CONFIRM_SECONDS;
   }
 
   void reset() {
     feedingSeen = false;
-    fuelSeen = false;
     lastFeeding = false;
     feedingSeconds = 0;
     emptySince = lastNow = Double.NaN;

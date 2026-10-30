@@ -34,3 +34,34 @@ CAN assignments, mechanism travel/current limits, or teleop SOTF settings. Simul
 heading assertions have been updated for the requested policy but were not rerun after the request
 to skip checks. The next physical run must establish actual trench tuck time, two-pass timing,
 first-return continuity, correct hub aim, and final stationary feed duration.
+
+## October 29 follow-up: closer second stop and longer second collection
+
+The copied `WPILIB_20261030_014458` run shows the first stationary shot starting around
+182.49 s but departing for pass two at 182.87 s, despite a 3.25-second maximum. The final
+stationary request ran from about 190.38 to 190.74 s, cycling through pose, heading and
+spin-up blockers. This matches the bulk-empty-at-entry shortcut's 0.35-second confirmation.
+The shortcut is removed: early completion now requires the minimum actual feeding time and
+confirmed empty readings. The absolute auto deadline remains authoritative.
+
+During bump returns, warm-up now uses the upcoming endpoint's hub distance, rather than
+continually chasing the changing travel distance. This does not request feeding, raise the
+hood, change shot tables or impose the scoring translation cap. Normal scoring still uses
+the live qualified shot solution at the actual shooting location. No tests were run.
+
+Following the deployed `96927e8` run, the next geometry candidate extends the deep second
+collection strip from 1.20 to 1.50 m (Blue Left Y6.35 to4.85, at X7.30). It does not move the
+collection strip across the existing midfield exclusion. The second return is now distinct from
+the first: its stop is Blue X3.00/Y5.464 instead of X2.10. Existing full-deployed-body and level
+IMU checks still control ramp clearance; X3.00 is beyond their conservative approximately X3.25
+clearance boundary. The first return's endpoint and geometry stay unchanged.
+
+The rear-shooter-to-hub bearing is calculated from this closer stop, giving approximately139
+front-heading degrees on Blue Left. The path begins turning toward that bearing in the open
+between the collection strip and the gated bump approach at X6.45; it keeps that same heading
+through the ramp and stop. Thus the intake/front points generally toward our wall at the stop,
+while the rear shooter points toward our hub. Right mirrors the path; Red rotates it180degrees.
+The second stationary preview marker is updated to that same actual endpoint. Actual aiming,
+pre-spin and feeding policy are handled by the runtime change; this geometry does not declare
+vision lock or bypass readiness. No tests, simulation, or physical checks were run for this revision,
+as requested. The longer collection and shorter return have not been timed on hardware.
