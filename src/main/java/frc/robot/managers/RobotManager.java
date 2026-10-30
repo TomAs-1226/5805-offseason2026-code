@@ -134,6 +134,7 @@ public class RobotManager {
   // which fixes atSpeed() at the tight 50 RPM tolerance and delegates the 50/300/500 ladder here).
   private double commandedRpm = 0.0;
   private double autoWarmupDistanceMeters = Double.NaN;
+  private boolean autoWarmupClearForHood;
   private double requestedShotFeedforwardAmps;
   private double appliedShotFeedforwardAmps;
   private double shotRecoveryAssistAmps;
@@ -400,7 +401,7 @@ public class RobotManager {
       }
       case WARMUP_SCORE -> {
         commandShooter(warmupScoreRpm()); // prepare-spin at the upcoming auto shot distance
-        hood.idle(); // ...but keep the hood DOWN for latency hiding / vision.
+        prepareWarmupHood();
       }
       case PREPARE_SCORE -> {
         commandShooter(scoreRpm());
@@ -510,7 +511,7 @@ public class RobotManager {
       }
       case WARMUP_SCORE -> {
         commandShooter(warmupScoreRpm());
-        hood.idle();
+        prepareWarmupHood();
         hopperManager.idleRequest();
       }
       case WARMUP_FEED -> {
@@ -703,10 +704,18 @@ public class RobotManager {
    * would hit the trench structure) or when blind, otherwise raise it to the scoring angle.
    */
   private void smartHoodPrepareScore() {
-    if (!localizationHealthy() || nearTrench()) {
+    if (nearTrench()) {
       hood.idle();
-    } else {
+    } else if (localizationHealthy()) {
       hood.setAngleDeg(hoodDeg());
+    } else if (RobotState.isAutonomous() && autoWarmupClearForHood
+        && Double.isFinite(autoWarmupDistanceMeters)) {
+      // Preparation is not permission to feed. A physically clear autonomous return can raise
+      // to its planned shot angle while camera-qualified aiming is still being acquired.
+      hood.setAngleDeg(HoodConfig.DISTANCE_TO_SCORE_DEG.get(autoWarmupDistanceMeters)
+          + ShooterConfig.hoodOffsetDeg());
+    } else {
+      hood.idle();
     }
   }
 
@@ -800,6 +809,17 @@ public class RobotManager {
   public void setAutoWarmupDistanceMeters(double distanceMeters) {
     autoWarmupDistanceMeters = Double.isFinite(distanceMeters) && distanceMeters > 0
         ? distanceMeters : Double.NaN;
+    autoWarmupClearForHood = false;
+  }
+
+  /** Only the path's measured full-body/level clearance opens anticipatory hood preparation. */
+  public void setAutoWarmupClearForHood(boolean clear) {
+    autoWarmupClearForHood = clear;
+  }
+
+  private void prepareWarmupHood() {
+    if (RobotState.isAutonomous() && autoWarmupClearForHood) smartHoodPrepareScore();
+    else hood.idle();
   }
 
   private double warmupScoreRpm() {
@@ -1104,6 +1124,7 @@ public class RobotManager {
 
   /** Drops the robot to IDLE. Also the teleop-init default. */
   public void idleRequest() {
+    autoWarmupClearForHood = false;
     hopperManager.setAutonomousCollectionRequested(false);
     hopperManager.resetScoreCompaction();
     setStateFromRequest(RobotManagerState.IDLE);

@@ -1606,8 +1606,11 @@ public final class Numbers {
     var motion = physics.motion();
     var nativeState = drivetrain.getStateCopy();
     double nativeAge = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp;
-    boolean freshNative = freshVisionAimUsable(nativeState.Pose, nativeAge,
-        Math.hypot(nativeState.Velocity.vx, nativeState.Velocity.vy), now, motion.faultTimestampSeconds());
+    // Camera qualification decides whether aiming/scoring is trusted, not which motion clock
+    // drives the estimator. A transient camera rejection must not discard fresh wheel/gyro
+    // measurements or continually reset the moving-shot reference between two motion bases.
+    boolean freshNative = drivetrain.isOdometryValid() && Double.isFinite(nativeAge)
+        && nativeAge >= 0 && nativeAge <= .035 && shootingPoseHealthy();
     Pose2d pose = freshNative ? nativeState.Pose : motion.pose();
     double age = freshNative ? nativeAge : now - motion.timestampSeconds();
     Translation2d fieldVelocity = freshNative
@@ -1618,7 +1621,7 @@ public final class Numbers {
     double gyroRate = freshFaceYawRate();
     var sample = frc.robot.aiming.AimMotionSample.project(pose, fieldVelocity, gyroRate, age,
         freshNative ? .035 : .10, freshNative || motion.usable());
-    String source = sample.valid() ? freshNative ? "NATIVE_CAMERA" : "PHYSICS" : "UNAVAILABLE";
+    String source = sample.valid() ? freshNative ? "NATIVE_WHEEL_GYRO" : "PHYSICS" : "UNAVAILABLE";
     if (!source.equals(aimMotionSource)) shot.tracker().measurementBasisChanged();
     aimMotionSource = source;
     CatalystLog.log("Numbers/Aim/MotionSource", source);

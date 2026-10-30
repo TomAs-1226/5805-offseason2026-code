@@ -499,7 +499,9 @@ public final class AutoRoutines {
      */
     static List<PathPoint> trenchBumpLeftReturn(Sweep sweep, double sweepStartY) {
         PathPoint end = sweep.end(sweepStartY);
-        double heading = sweep.intakeDeg();
+        // Turn during the open approach instead of spending the first volley rotating.
+        // The deployed crossing still checks its actual footprint and carries translation.
+        double heading = SHOT_START_DEG;
         return List.of(
                 end,
                 new PathPoint(6.45, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
@@ -542,8 +544,10 @@ public final class AutoRoutines {
     static List<PathPoint> trenchBumpLeftSweep2(Sweep sweep) {
         return List.of(
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, TRENCH_SPEED),
-                // Complete the sideways heading and carriage tuck before entering the low opening.
-                // The approach stays wholly on the alliance side of the bump/barrier.
+                // Complete the lateral approach well behind the barrier before accelerating through
+                // the opening. The extra .70 m straight lead-in prevents the diagonal clipping its post.
+                new PathPoint(2.60, TRENCH_Y, -90, 2.2),
+                // Full-tuck and heading checks remain at the original home-side entry gate.
                 new PathPoint(3.30, TRENCH_Y, -90, TRENCH_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(TRENCH_EXIT_X, TRENCH_Y, -90, TRENCH_SPEED),
                 // A single diagonal into the collection strip replaces the bump-side corner detour.
@@ -553,7 +557,7 @@ public final class AutoRoutines {
                 sweep.end(SWEEP_2_START_Y));
     }
 
-    private static final int INTAKE_OUT_AT_SWEEP_2 = 2;
+    private static final int INTAKE_OUT_AT_SWEEP_2 = 3;
 
     /**
      * Back over the bump with the intake out, retaining the shot heading through the crossing.
@@ -626,8 +630,8 @@ public final class AutoRoutines {
      */
     private static final double BLIND_SHOT_SHORTEST_S = 0.6;
     private static final double BLIND_SHOT_LONGEST_S = 1.1;
-    static final double FIRST_VOLLEY_MIN_S = 1.2;
-    private static final double FIRST_VOLLEY_MAX_S = 3.25;
+    static final double FIRST_VOLLEY_MIN_S = 1.5;
+    private static final double FIRST_VOLLEY_MAX_S = 4.0;
     private static final double FIRST_VOLLEY_HANDOFF_S = .1;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
@@ -1310,6 +1314,10 @@ public final class AutoRoutines {
                     // Wheel slip on a bump can advance XY odometry without clearing the incline.
                     // Keep travel power and path heading until the gyro also confirms a level chassis.
                     boolean levelForShot = crossing.shotAllowed() && ctx.robotManager().chassisLevelForShot();
+                    // Prepare the hood during the clear return instead of paying its whole travel
+                    // time after stopping. This warm-up flag cannot request conveyor feeding.
+                    ctx.robotManager().setAutoWarmupClearForHood(bumpPath && levelForShot
+                            && out.progressM() >= follower[0].distanceAt(step.bluePoints().size() - 2));
                     boolean shooting = levelForShot && step.shootFromPoint() >= 0
                             && out.progressM() >= follower[0].distanceAt(step.shootFromPoint());
                     boolean preparing = levelForShot && step.requestAtPoint() >= 0

@@ -65,3 +65,39 @@ The second stationary preview marker is updated to that same actual endpoint. Ac
 pre-spin and feeding policy are handled by the runtime change; this geometry does not declare
 vision lock or bypass readiness. No tests, simulation, or physical checks were run for this revision,
 as requested. The longer collection and shorter return have not been timed on hardware.
+
+## October 29 follow-up: second-trench corner clearance
+
+The reported `0ab6d7f` run clipped the trench entry corner. The new second departure reaches
+Blue Left (2.60,7.45) at -90 degrees before its original gated (3.30,7.45) approach, then runs
+straight to the fully clear exit (5.75,7.45). This moves the lateral alignment/turn home-side and
+provides a0.70m straight lead-in, instead of turning diagonally at the entry post. The approach
+point is a flowing waypoint capped at2.2m/s, with no timed hold or additional gate. The original
+entry gate still requires position alignment, sideways heading and a confirmed full intake tuck.
+
+The physical rationale uses the existing0.864m by0.902m bumper dimensions: at the intended -90
+heading the X half-width is0.451m. The alignment-point frontmost X is3.051m, well home-side of
+the trench's X4.03 edge; even the tucked rectangle's approximately0.625m maximum rotational
+radius remains home-side at X3.225m. These are nominal geometric margins, not measured tracking
+performance. Right mirrors Y and Red rotates the full route. No field boundary, guard tolerance,
+mechanism travel or current limit changes. Because the additional waypoint shifts the exit to
+index3, the intake deployment marker is updated to3 in both second-departure branches. The first
+pass,1.50m second collection strip, exact hub-facing return heading and X3.00 second stop remain.
+No tests, build, simulation or hardware validation was run for this source revision, as requested.
+
+## Follow-up preparation and motion continuity
+
+The first return now begins the hub-facing turn on its open approach rather than retaining
+collection yaw until off the ramp. Its stationary finish asks for 1.5 to 4.0 seconds, still
+bounded by the actual remaining second-pass reserve and the absolute auto deadline.
+After measured full-body/level clearance, warm-up can raise the hood before stopping, using
+the qualified live solution or the planned endpoint angle while acquiring pose trust. Trench
+exclusion, hood travel/current limits, and all actual feeding readiness checks remain active.
+Idle clears this anticipatory hood permission; it cannot carry into another routine.
+
+Aim motion selection now prefers fresh valid native wheel/gyro data whenever existing shot
+health permits aiming, rather than changing motion basis solely on camera certificate state.
+Camera qualification remains a separate permission to score. This avoids unnecessary reference
+resets between valid native/Physics Core sources; it does not authorize a blind or stale shot.
+The newest reported no-shot run is not downloaded yet. These changes compiled without tests;
+no new hardware result or guaranteed scoring is claimed.
