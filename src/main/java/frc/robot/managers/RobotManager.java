@@ -817,6 +817,11 @@ public class RobotManager {
     autoWarmupClearForHood = clear;
   }
 
+  /** Authored return has passed its full-body and measured level clearance checkpoint. */
+  public boolean autonomousReturnClear() {
+    return RobotState.isAutonomous() && autoWarmupClearForHood;
+  }
+
   private void prepareWarmupHood() {
     if (RobotState.isAutonomous() && autoWarmupClearForHood) smartHoodPrepareScore();
     else hood.idle();

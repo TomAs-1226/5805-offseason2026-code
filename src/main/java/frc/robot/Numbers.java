@@ -1431,11 +1431,32 @@ public final class Numbers {
   }
 
   private boolean shootingPoseHealthy() {
-    return shootingHeadingReferenced() && (localization.healthy() && motionUsable() || freshVisionAimUsable());
+    return shootingHeadingReferenced() && (localization.healthy() && motionUsable()
+        || freshVisionAimUsable() || autonomousReturnShotPoseUsable());
   }
 
   private boolean shootingPoseTrustworthy() {
-    return shootingHeadingReferenced() && (localization.trustworthy() && motionUsable() || freshVisionScoreUsable());
+    return shootingHeadingReferenced() && (localization.trustworthy() && motionUsable()
+        || freshVisionScoreUsable() || autonomousReturnShotPoseUsable());
+  }
+
+  /** Standard wheel/gyro shooting after the known autonomous return checkpoint.
+   * Inertial-model warnings are advisory here; teleop still uses its existing qualification.
+   * Aim, RPM, hood, hub activity, tilt and normal transport readiness remain authoritative.
+   */
+  private boolean autonomousReturnShotPoseUsable() {
+    if (!RobotState.isAutonomous() || !shootingHeadingReferenced()
+        || !robotManager.autonomousReturnClear() || !drivetrain.isOdometryValid()) return false;
+    var nativeState = drivetrain.getStateCopy();
+    double age = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp;
+    Pose2d pose = nativeState.Pose;
+    return Double.isFinite(age) && age >= 0 && age <= .035
+        && pose != null && Double.isFinite(pose.getX()) && Double.isFinite(pose.getY())
+        && Double.isFinite(pose.getRotation().getRadians())
+        && pose.getX() >= 0 && pose.getX() <= frc.robot.field.RebuiltField.FIELD_LENGTH_X
+        && pose.getY() >= 0 && pose.getY() <= frc.robot.field.RebuiltField.FIELD_WIDTH_Y
+        && Double.isFinite(nativeState.Velocity.vx) && Double.isFinite(nativeState.Velocity.vy)
+        && Double.isFinite(freshFaceYawRate());
   }
 
   private double lastNativeMotionTimestamp = Double.NEGATIVE_INFINITY;
@@ -1567,7 +1588,9 @@ public final class Numbers {
     CatalystLog.log("Numbers/Localization/ScoringUsable", shootingPoseTrustworthy());
     CatalystLog.log("Numbers/Shot/PoseSource", freshVisionAimUsable()
         ? (freshVisionShot.usingCarry(now)?"CAMERA_ODOMETRY":"FRESH_VISION")
+        : autonomousReturnShotPoseUsable() ? "AUTO_WHEEL_GYRO"
         : motionUsable() ? "PHYSICS" : "UNAVAILABLE");
+    CatalystLog.log("Numbers/Shot/AutoWheelGyroFallback", autonomousReturnShotPoseUsable());
     CatalystLog.log("Numbers/Shot/CameraCarryAgeSeconds", freshVisionShot.carryAgeSeconds(now));
     CatalystLog.log("Numbers/Shot/CameraCarryTravelMeters", freshVisionShot.carryTravelMeters());
     CatalystLog.log("Numbers/Shot/FreshVisionCapture", freshVisionShot.captureStatus());

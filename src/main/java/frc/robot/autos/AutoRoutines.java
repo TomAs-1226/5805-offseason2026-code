@@ -499,9 +499,7 @@ public final class AutoRoutines {
      */
     static List<PathPoint> trenchBumpLeftReturn(Sweep sweep, double sweepStartY) {
         PathPoint end = sweep.end(sweepStartY);
-        // Turn during the open approach instead of spending the first volley rotating.
-        // The deployed crossing still checks its actual footprint and carries translation.
-        double heading = SHOT_START_DEG;
+        double heading = sweep.intakeDeg();
         return List.of(
                 end,
                 new PathPoint(6.45, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),

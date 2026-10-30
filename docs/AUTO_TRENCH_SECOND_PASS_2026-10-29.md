@@ -90,6 +90,19 @@ No tests, build, simulation or hardware validation was run for this source revis
 The second return's close X3.00 stop was subsequently withdrawn after the physical run.
 It now continues to the original X2.10 shooting stop. The early crossing heading and warm-up
 distance are calculated from that restored endpoint, with Right/Red transforms retained.
+The first return's earlier pre-alignment change was also withdrawn: its crossing again retains
+the collection heading, then hands yaw to normal aiming after clearance.
+
+The copied 0ab6d7f run subsequently established that the first volley used its full window but
+was POSE LOST throughout: camera accepted count froze and all three camera-health rows reported
+no data. Its HOT warnings were advisory; no current aim solution existed. At Thomas's request,
+the autonomous return can now use conventional wheel/gyro pose after its measured full-body and
+level clearance checkpoint. It requires referenced field heading, valid native odometry, finite
+in-field pose/velocity and fresh native frame (35 ms) and gyro rate. The routine's absolute deadline
+and mode scope bound this permission; idle clears it. Normal calculated heading, RPM, hood,
+zone, hub-activity and tilt/feed gates remain. Teleop pose qualification is unchanged. This
+supersedes the earlier camera-only return-shot policy; it is not a forced feed or a claim of
+camera recovery. AUTO_WHEEL_GYRO telemetry identifies the fallback. No tests were run.
 
 The first return now begins the hub-facing turn on its open approach rather than retaining
 collection yaw until off the ramp. Its stationary finish asks for 1.5 to 4.0 seconds, still
