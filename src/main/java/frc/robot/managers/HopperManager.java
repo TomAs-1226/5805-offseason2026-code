@@ -200,6 +200,12 @@ public class HopperManager {
   private boolean driverWantsIntake = false;
   private boolean driverWantsEject = false;
   private boolean operatorWantsStow = false;
+  private boolean autoIntakeRollerPrespin;
+
+  /** Rollers only: this never changes the carriage's stow/deploy intent. */
+  public void setAutoIntakeRollerPrespin(boolean enabled) {
+    autoIntakeRollerPrespin = enabled;
+  }
   private boolean wantsSafeStow = false;
   private boolean autonomousCollectionRequested;
   private final frc.robot.intake.IntakeReach intakeReach = new frc.robot.intake.IntakeReach();
@@ -335,6 +341,11 @@ public class HopperManager {
    * the Fuel in front of it is carried in rather than pinched under it; once it is in, they stop.
    */
   private void runRollersWhileRetracting() {
+    if (autoIntakeRollerPrespin && RobotState.isAutonomousEnabled()) {
+      runCollectionRollers();
+      conveyor.idle();
+      return;
+    }
     // Not for ever: an intake that jams part-way, or has no zero, never reports itself in, and the
     // floor would run until the robot was disabled.
     if (deploy.isFullyStowed() || timeInState() > RETRACT_ASSIST_LONGEST_S) {
@@ -905,6 +916,7 @@ public class HopperManager {
         Deploy.DEPLOYED_LENGTH_INCHES + intakeReach.extraInches()));
     CatalystLog.log("HopperManager/TowerSensorDebounced", towerSensorDebounced);
     CatalystLog.log("HopperManager/DriverWantsIntake", driverWantsIntake);
+    CatalystLog.log("HopperManager/AutoRollerPrespin", autoIntakeRollerPrespin && RobotState.isAutonomousEnabled());
     CatalystLog.log("HopperManager/DriverWantsEject", driverWantsEject);
     CatalystLog.log("HopperManager/OperatorWantsStow", operatorWantsStow);
     CatalystLog.log("HopperManager/IsFull", isFull());

@@ -1137,6 +1137,7 @@ public class RobotManager {
 
   /** Drops the robot to IDLE. Also the teleop-init default. */
   public void idleRequest() {
+    hopperManager.setAutoIntakeRollerPrespin(false);
     autoWarmupClearForHood = false;
     hopperManager.setAutonomousCollectionRequested(false);
     hopperManager.resetScoreCompaction();
@@ -1410,7 +1411,13 @@ public class RobotManager {
 
   /** Starts intaking (581 intakeAutoRequest -> hopper driverWantsIntake = true). */
   public void startIntake() {
+    hopperManager.setAutoIntakeRollerPrespin(false);
     hopperManager.setDriverWantsIntake(true);
+  }
+
+  /** Auto trench transit can spin rollers before the carriage's existing deploy-clear marker. */
+  public void setAutoIntakeRollerPrespin(boolean enabled) {
+    hopperManager.setAutoIntakeRollerPrespin(enabled);
   }
 
   /** Stops intaking (581 cancelIntakeRequest -> hopper driverWantsIntake = false). */

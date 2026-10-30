@@ -516,10 +516,12 @@ public final class AutoRoutines {
                 new PathPoint(BUMP_OFF_X, BUMP_Y, SHOT_START_DEG, BUMP_SPEED));
     }
 
-    /** Second return: pre-align the rear shooter, then continue to the original clear shot stop. */
+    /** Second return: cross at the first pass's working stance, then turn after physical clearance. */
     static List<PathPoint> trenchBumpLeftSecondReturn(Sweep sweep) {
         double stopX = SECOND_SHOT_STOP_X;
-        double heading = SHOT_START_DEG;
+        // Match the successful first crossing's sideways stance. Rotating the deployed intake
+        // toward shot yaw here widened its footprint and stopped the real second return at the ramp.
+        double heading = sweep.intakeDeg();
         return List.of(
                 secondCollectionTurn(sweep).getLast(),
                 // The collecting U has already turned and lined up; continue straight into the ramp.
@@ -528,7 +530,7 @@ public final class AutoRoutines {
                 new PathPoint(3.55, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.35, BUMP_Y, heading, BUMP_SPEED),
                 // This remains beyond the conservative full-deployed-body clearance (~3.25 m).
-                new PathPoint(stopX, BUMP_Y, heading, BUMP_SPEED));
+                new PathPoint(stopX, BUMP_Y, SHOT_START_DEG, BUMP_SPEED));
     }
 
     /** Twelve segments of a clockwise half-circle: eastward entry, southward collection, westward exit. */
@@ -537,7 +539,7 @@ public final class AutoRoutines {
         double centerX = sweep.farX() - radius - SECOND_COLLECTION_INSET_M;
         double centerY = BUMP_Y + radius;
         List<PathPoint> curve = new ArrayList<>();
-        double finalYawAdjustment = Math.IEEEremainder(SHOT_START_DEG + 180, 360);
+        double finalYawAdjustment = Math.IEEEremainder(sweep.intakeDeg() + 180, 360);
         for (int i = 1; i <= 12; i++) {
             double t = i / 12.0;
             double phi = Math.PI * (.5 - t);
@@ -547,7 +549,7 @@ public final class AutoRoutines {
             // Set the shared endpoint exactly, so the continuous runtime handoff retains
             // identical position/heading rather than depending on sin/cos roundoff.
             curve.add(i == 12
-                    ? new PathPoint(centerX, BUMP_Y, SHOT_START_DEG, 2.6)
+                    ? new PathPoint(centerX, BUMP_Y, sweep.intakeDeg(), 2.6)
                     : new PathPoint(centerX + radius * Math.cos(phi),
                             centerY + radius * Math.sin(phi), heading, 2.6));
         }
@@ -1304,6 +1306,7 @@ public final class AutoRoutines {
         boolean[] asked = new boolean[1];
         boolean[] collectionStarted = {false};
         boolean[] returnPrepared = {false};
+        boolean secondTrenchCollection = handoff != null && startsDeepCollectionWarmup(handoff.collection());
         var activePoints = new java.util.concurrent.atomic.AtomicReference<List<PathPoint>>();
         boolean bumpPath = containsBumpCrossing(step.bluePoints());
         int bumpEntry = bumpEntryGate(step.bluePoints());
@@ -1370,6 +1373,12 @@ public final class AutoRoutines {
                             gate -> gate == bumpEntry && !retainTuck ? deployedBump || bumpReady : tucked,
                             gate -> !(deployedBump && gate == bumpEntry));
                     if (navigationGuarded) motionGuard[0].projected(pose, out.progressM());
+                    // Spin only the rollers during the already tucked second trench transit.
+                    // Carriage deployment still waits for its original full-clear marker.
+                    if (secondTrenchCollection) {
+                        ctx.robotManager().setAutoIntakeRollerPrespin(!collectionStarted[0] && !returnPrepared[0]
+                                && out.progressM() >= follower[0].distanceAt(INTAKE_OUT_AT_SWEEP_2 - 1));
+                    }
                     if (handoff != null && !returnPrepared[0]
                             && out.progressM() >= follower[0].distanceAt(handoff.preparationPoint())) {
                         // Transition mechanism intent once, in this same drive frame. The
@@ -1540,6 +1549,7 @@ public final class AutoRoutines {
                 })
                 .untilTrue(arrival::reached)
                 .finallyDo(interrupted -> {
+                    if (secondTrenchCollection) ctx.robotManager().setAutoIntakeRollerPrespin(false);
                     if (step.shootFromPoint() >= 0 && ctx.movingAim() != null) {
                         ctx.movingAim().end();
                     }
