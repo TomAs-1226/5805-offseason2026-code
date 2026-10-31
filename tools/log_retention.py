@@ -2,7 +2,7 @@
 """Bound Numbers' historical WPILib/Phoenix logs without touching active recordings.
 
 Runs separately from the robot program. A cleanup failure cannot gate startup or enable.
-The 2 GiB budget is a target: the latest 24 hours are never selected; open descriptors
+The 2 GiB budget is a target: the latest 2 hours are never selected; open descriptors
 are checked immediately before each deletion. Writers do not participate in an atomic lock.
 """
 import argparse
@@ -18,8 +18,10 @@ ROOT = Path('/home/systemcore/logs')
 GIB = 1024 ** 3
 MAX_BYTES = 2 * GIB
 MIN_FREE = GIB
-RECENT_SECONDS = 24 * 60 * 60
-MAX_AGE_SECONDS = 7 * RECENT_SECONDS
+# 24 h protected a whole event day: at CAMIS (2026-10-31) every log was recent, nothing could go,
+# and the disk filled. Two hours still keeps the latest match until it is copied off.
+RECENT_SECONDS = 2 * 60 * 60
+MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 LOG_NAME = re.compile(
     r'(?:WPILIB_(?:\d{8}_\d{6}[^/]*|TBD_[^/]+)\.wpilog|'
     r'(?:can_s\d_)?\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.hoot)\Z')
@@ -135,7 +137,7 @@ def cleanup(root=ROOT, dry_run=False):
     result = {'dry_run': dry_run, 'log_files': len(files),
               'log_bytes_before': sum(f.size for f in files),
               'free_bytes_before': free, 'target_log_bytes': MAX_BYTES,
-              'minimum_free_bytes': MIN_FREE, 'protect_recent_hours': 24,
+              'minimum_free_bytes': MIN_FREE, 'protect_recent_hours': RECENT_SECONDS / 3600,
               'candidate_count': len(selected), 'deleted_count': 0,
               'deleted_bytes': 0, 'candidate_paths': [str(f.path) for f in selected]}
     if not dry_run:

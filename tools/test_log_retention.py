@@ -23,6 +23,12 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(retention.plan_cleanup([opened, recent], {str(opened.path)},
                                                1000000, 0), [])
 
+    def test_event_day_frees_space_from_earlier_matches_but_keeps_the_latest(self):
+        # CAMIS 2026-10-31: every log was under 24 h old and the disk filled to 5 MB free.
+        earlier = self.item('WPILIB_20261031_173031_CAMIS_Q6.wpilog', retention.GIB // 2, 3 * 3600)
+        latest = self.item('WPILIB_20261031_205615_CAMIS_Q22.wpilog', retention.GIB // 2, 3600)
+        self.assertEqual(retention.plan_cleanup([earlier, latest], set(), 1000000, 0), [earlier])
+
     def test_space_floor_cleans_even_below_log_budget(self):
         old = self.item('WPILIB_20261001_000000.wpilog', retention.GIB, 100000)
         self.assertEqual(retention.plan_cleanup([old], set(), 1000000, 0), [old])
