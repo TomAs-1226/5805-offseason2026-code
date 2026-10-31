@@ -163,26 +163,24 @@ class BumpRunUpTest {
     }
   }
 
-  @Test void laneShoveAfterTheRunUpRecentersInsteadOfFreezingTheRoutine() {
-    // 2026-10-30 match log: a brownout shove left the deployed robot 12 cm off the lane just
-    // after its run-up began, and the cancel then commanded zero for the rest of auto.
+  @Test void laneShoveDuringTheDeployedRunUpCommitsInsteadOfStoppingAtTheRamp() {
+    // 2026-10-30: a shove 12 cm off the lane after the run-up began froze the routine. CAMIS Q12:
+    // recentering in place with the deployed front already at the ramp lost the momentum and beached.
     for(boolean right:new boolean[]{false,true}) for(boolean red:new boolean[]{false,true}) {
       var path=points(right,red,1);var c=BumpTraversal.find(path);
       var guard=new BumpTraversal(path,RoutineStep.BumpMode.DEPLOYED);
       double x=c.entryX()+c.direction()*.30;
       var started=guard.update(output(c,3.4,c.entryProgressM()+.30,false),x,c.laneY(),c.headingDeg(),0,true,0);
       assertTrue(speed(started)>0);assertEquals("RUN UP",guard.status());
+      assertTrue(guard.engaged(0),"the crossing is committed once the run-up begins");
+      assertFalse(guard.engaged(BumpTraversal.ENGAGED_LIMIT_S+.1),"and never holds camera fixes past its limit");
       double off=c.laneY()+(c.laneY()>4?.12:-.12);
       var shoved=guard.update(output(c,3.4,c.entryProgressM()+.35,false),
           x+c.direction()*.05,off,c.headingDeg(),0,true,.02);
-      assertEquals("RECENTERING",guard.status());
-      assertEquals(0,shoved.vx(),1e-9,"no forward progress toward the ramp while off the lane");
-      assertTrue(shoved.vy()!=0&&Math.signum(shoved.vy())==Math.signum(c.laneY()-off),"slides back toward the lane");
+      assertEquals("COMMITTED TO RAMP",guard.status());
+      assertTrue(c.direction()*shoved.vx()>=AutoRoutines.BUMP_SPEED-.25,"keeps the momentum the climb needs");
+      assertTrue(shoved.vy()!=0&&Math.signum(shoved.vy())==Math.signum(c.laneY()-off),"steers back toward the lane");
       assertFalse(shoved.shotAllowed());assertFalse(shoved.completionAllowed());
-      BumpTraversal.Result resumed=shoved;
-      for(int i=2;i<40;i++) resumed=guard.update(output(c,3.4,c.entryProgressM()+.35,false),
-          x+c.direction()*.05,c.laneY()+.02,c.headingDeg(),0,true,i*.02);
-      assertTrue(c.direction()*resumed.vx()>1,"forward motion resumes once back on the lane: "+guard.status());
     }
   }
 

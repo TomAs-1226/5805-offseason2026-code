@@ -37,9 +37,29 @@ final class BumpTraversal {
     private double runupStarted = Double.NaN;
     private boolean runupSpent;
     private boolean approachOverride;
+    private boolean cleared;
+    private double engagedAt = Double.NaN;
+    /** A crossing takes 1-2 s; a hold on camera fixes never outlasts this, cleared or not. */
+    static final double ENGAGED_LIMIT_S = 3.0;
 
     /** Includes bounded flat-ground handoff; suppress generic backing-off during the run-up. */
     boolean controlsApproach() { return approachOverride; }
+
+    /** Run-up begun or on the ramp, and not yet confirmed clear: a started crossing always finishes. */
+    boolean committed() {
+        return crossing != null && !cleared && (latched || Double.isFinite(runupStarted));
+    }
+
+    /**
+     * Committed to this crossing (run-up begun or on the ramp), not yet confirmed clear, and within
+     * {@link #ENGAGED_LIMIT_S} of committing - so a crossing that never confirms clear cannot hold
+     * camera fixes through the shot that follows it.
+     */
+    boolean engaged(double now) {
+        if (!committed()) return false;
+        if (!Double.isFinite(engagedAt)) engagedAt = now;
+        return Double.isFinite(now) && now - engagedAt <= ENGAGED_LIMIT_S;
+    }
 
     String status() { return status; }
 
@@ -223,6 +243,7 @@ final class BumpTraversal {
                 return crossingMotion(commandedSpeed, y);
             }
             latched = false;
+            cleared = true;
             recoveryStarted = Double.NaN;
             status = "CLEAR";
             return unchanged(out, true);
@@ -263,6 +284,7 @@ final class BumpTraversal {
             // Subsequent heading gates and collection markers belong to the follower. Keeping
             // the old crossing heading here could pin the next 90-degree turn indefinitely.
             runupSpent = true;
+            if (Double.isFinite(runupStarted)) cleared = true;
             return null;
         }
         boolean valid = clock && fresh && !tilted && lane && tucked && square && !out.holdingAtGate()
@@ -304,11 +326,23 @@ final class BumpTraversal {
             // lane just after its run-up began, and the zero below then repeated for the rest
             // of auto. On flat floor with fresh sensors, hold forward progress and slide back
             // onto the lane instead; the handoff below resumes once every check passes again.
-            boolean recenter = clock && fresh && !tilted && tucked && square && !out.holdingAtGate()
+            boolean movable = clock && fresh && tucked && !out.holdingAtGate()
                     && Double.isFinite(forward) && forward > 0
                     && Double.isFinite(x) && Double.isFinite(y)
-                    && x >= crossing.corridorMinX() && x <= crossing.corridorMaxX()
-                    && crossing.direction() * (x - crossing.centerX()) < -RAMP_HALF_M;
+                    && x >= crossing.corridorMinX() && x <= crossing.corridorMaxX();
+            double behindRamp = -crossing.direction() * (x - crossing.centerX());
+            boolean bodyClearOfRamp = behindRamp > RAMP_HALF_M + bodyHalfM + .05;
+            // CAMIS Q12: recentering with the deployed front already at the ramp lost the momentum
+            // the climb needs and beached the robot. Once the front reaches the ramp, commit. A
+            // level robot whose center reads as on the ramp is a pose contradiction and still stops.
+            if (movable && !bodyClearOfRamp && behindRamp > RAMP_HALF_M) {
+                runupSpent = true;
+                commandedSpeed = Math.min(LOADED_SPEED_MPS, Math.max(commandedSpeed, AutoRoutines.BUMP_SPEED));
+                approachOverride = true;
+                status = "COMMITTED TO RAMP";
+                return approachMotion(y);
+            }
+            boolean recenter = movable && bodyClearOfRamp && !tilted && square;
             if (recenter) {
                 runupSpent = true;
                 commandedSpeed = 0;

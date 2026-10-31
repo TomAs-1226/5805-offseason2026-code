@@ -13,8 +13,11 @@ public final class DSOptions {
   /** Off: no tag fix is fused, localization reads LOST and normal shooting waits for usable pose. */
   public static final BooleanSubscriber USE_TAG_LIMELIGHTS = DSOption.of("UseTagLimelights", true);
 
-  /** Numbers has one rear camera: retain all mapped tags by default instead of narrowing its view. */
-  public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", false);
+  /**
+   * Hub-tag priority (HubTagMode): on by default since CAMIS, where mixing cameras on different tags
+   * made the pose jump 30 cm. Turn off in the pit to return every camera to all field tags.
+   */
+  public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", true);
   public static final BooleanSubscriber USE_HUB_STATE = DSOption.of("UseHubState", true);
   /**
    * 581's bump assist (FieldAssist): driving at a bump, the heading snaps square to it and the driver

@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
  * points as PathPlanner path files, to look at before the robot ever moves.
  */
 class SweepPathsTest {
-    /** Deployed-outline buffer from the center line: 0.40 until Thomas took the deep line to 7.55. */
+    /** Deployed-outline buffer from the center line in the route sims (was 0.40; the field-run 7.35 line needs 0.15). */
     static final double CORRIDOR_BUFFER_M = .15;
 
 
@@ -488,9 +488,9 @@ class SweepPathsTest {
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
                     if (deep) {
-                        assertEquals(7.55, far.x(), 1e-9);
+                        assertEquals(7.35, far.x(), 1e-9);
                         assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
-                        assertEquals(7.55, mouthX, 1e-9,
+                        assertEquals(7.35, mouthX, 1e-9,
                                 "centerward hunt retains the square intake mouth at the new depth");
                     } else {
                         assertTrue(mouthX - oldShallowMouthX >= .20,

@@ -439,10 +439,10 @@ public final class AutoRoutines {
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
         /**
-         * Square centerward mouth. Thomas moved it 0.20 m deeper on 2026-10-31 (CAMIS) for more Fuel;
-         * the deployed outline keeps a 0.15 m buffer from the center line in the route sims.
+         * Square centerward mouth. A 7.55 line (CAMIS Q12) met other robots at the center and lost
+         * the auto; 7.35 is the depth that crossed and scored both volleys in Q6.
          */
-        static final Sweep DEEP = new Sweep(7.55, -90, 2.00);
+        static final Sweep DEEP = new Sweep(7.35, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -481,11 +481,8 @@ public final class AutoRoutines {
     /** Where each sweep begins, across the field: the second further toward the field's middle (y 4.03). */
     private static final double SWEEP_1_START_Y = 6.85;
     private static final double SWEEP_2_START_Y = 6.35;
-    /**
-     * Deployed-intake clearance while the U turns. With the deep line at 7.55, .30 keeps the U exactly
-     * where it ran on 2026-10-30 (deepest X7.25); a deeper U overshot the 0.15 m center buffer in sim.
-     */
-    private static final double SECOND_COLLECTION_INSET_M = .30;
+    /** Deployed-intake clearance while the U turns; deepest point X7.25 as run in CAMIS Q6. */
+    private static final double SECOND_COLLECTION_INSET_M = .10;
 
     private static final Pose2d SWEEP_LEFT_START = new Pose2d(START_X, TRENCH_Y, Rotation2d.fromDegrees(-90));
     private static final Pose2d SWEEP_RIGHT_START =
@@ -663,6 +660,31 @@ public final class AutoRoutines {
     }
 
     private static final double PATH_TIMEOUT_S = 7.0;
+
+    private static final java.util.concurrent.atomic.AtomicBoolean BUMP_ENGAGED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * True while an auto bump crossing is committed and not yet clear. Numbers holds camera fixes
+     * then: in CAMIS Q12 a fix 15 cm sideways at the ramp base pushed the pose off the bump lane.
+     */
+    public static boolean bumpEngaged() {
+        return BUMP_ENGAGED.get();
+    }
+
+    /** Timestamp the running routine started, NaN outside a routine. */
+    private static volatile double routineStartedAt = Double.NaN;
+
+    /**
+     * Seconds of auto a bump crossing needs (0.6 s run-up plus the climb). With less left, the
+     * routine holds on flat ground instead: in the Trench Red Right sim the 19.8 s deadline caught a
+     * late second return 0.5 m short of the ramp, and teleop must never start high-centered.
+     */
+    static final double MIN_CROSSING_SECONDS = 1.5;
+
+    static boolean crossingFits(double startedAt, double now) {
+        return !Double.isFinite(startedAt) || remainingAutoSeconds(startedAt, now) >= MIN_CROSSING_SECONDS;
+    }
 
     /**
      * The moving leg may spend its whole time waiting for readiness. Give the stopped volley a
@@ -988,6 +1010,7 @@ public final class AutoRoutines {
         return Commands.sequence(commands.toArray(Command[]::new))
                 .beforeStarting(() -> {
                     startedAt[0] = org.wpilib.system.Timer.getTimestamp();
+                    routineStartedAt = startedAt[0];
                     lost[0] = false;
                     // Clear held driver intent before authored requests reissue collection/stow.
                     ctx.robotManager().stopIntake();
@@ -1418,10 +1441,16 @@ public final class AutoRoutines {
                             !retainTuck && bumpEntry >= 0 ? bumpReady : tucked, now);
                     // Deployed sweep returns only: a guard hold that outlasts the watchdog forfeits
                     // the rest of the leg to the authored path so the routine still crosses and shoots.
+                    BUMP_ENGAGED.set(bumpPath && traversal[0].engaged(now));
                     if (deployedBump && bumpPath && watchdog[0] != null) {
                         crossing = watchdog[0].filter(crossing, out, now);
                         CatalystLog.log("Numbers/Auto/BumpForced", watchdog[0].forced());
                     }
+                    // Never begin a crossing the deadline would cut short; once committed, finish it.
+                    boolean holdForTime = bumpPath && !traversal[0].committed() && !crossing.physicalCrossing()
+                            && !crossingFits(routineStartedAt, now);
+                    CatalystLog.log("Numbers/Auto/BumpHeldForTime", holdForTime);
+                    if (holdForTime) crossing = new BumpTraversal.Result(0, 0, out.headingDeg(), false, false, false);
                     if (handoff != null && !collectionStarted[0] && !returnPrepared[0]
                             && crossingRequestAllowed(RobotRequest.START_INTAKE, crossing, false)
                             && out.progressM() >= follower[0].distanceAt(handoff.collection().requestAtPoint())) {
@@ -1571,6 +1600,7 @@ public final class AutoRoutines {
                 })
                 .untilTrue(arrival::reached)
                 .finallyDo(interrupted -> {
+                    BUMP_ENGAGED.set(false);
                     if (secondTrenchCollection) ctx.robotManager().setAutoIntakeRollerPrespin(false);
                     if (step.shootFromPoint() >= 0 && ctx.movingAim() != null) {
                         ctx.movingAim().end();

@@ -12,10 +12,13 @@ import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
 
 /**
- * 581's hub-tag mode ({@code comp-bot/.../vision/Vision.java}, {@code Limelight.java}): while the
- * robot scores, the selected scoring camera is told to solve from our own hub's eight tags, so the
- * pose the shot is aimed from comes from the tags nearest the target and no far tag can pull it away
- * mid-shot. Side localization cameras keep all 32 tags; outside a shot every camera does too.
+ * Hub-tag priority, built on 581's hub-tag mode ({@code comp-bot/.../vision/Vision.java}): whenever a
+ * camera sees our hub's tags, one camera - the shooter camera when it can - becomes the leader and
+ * solves from those eight tags alone, and the other cameras pause, so the pose has a single source
+ * next to the target, as on the practice field where only hub tags were installed. The CAMIS logs
+ * showed each camera steady on its own (1.5-3.5 cm fix to fix) but 30 cm jumps once cameras on
+ * different tags were mixed. The leader is held through brief dropouts; when no hub tag has been
+ * seen for {@link #HOLD_SECONDS}, every camera returns to all 32 tags.
  *
  * <p>As 581 does, the switch waits for a hub tag to be in view (debounced) - asking cameras that
  * see no hub tag to use only hub tags would leave them blind. Until then they keep all tags.
@@ -34,6 +37,9 @@ public final class HubTagMode {
   /** Every tag on the 2026 field. */
   static final double[] ALL_TAGS = range(1, 32);
 
+  /** A filter no field tag matches: a paused camera contributes no pose. */
+  static final double[] NO_TAGS = {0};
+
   /** Limelight's rawfiducials: seven numbers per tag, the id first. */
   private static final int RAW_FIDUCIAL_STRIDE = 7;
 
@@ -46,8 +52,13 @@ public final class HubTagMode {
   private final List<DoubleArrayPublisher> filters = new ArrayList<>();
   private final List<DoubleArraySubscriber> raw = new ArrayList<>();
   private final List<Boolean> hubFiltered = new ArrayList<>();
-  private final Debouncer seeingHubTag = new Debouncer(0.1, DebounceType.BOTH);
+  /** Hub priority outlasts a brief dropout (a robot crossing, a turn) so the source never flickers. */
+  static final double HOLD_SECONDS = .75;
+
+  private final Debouncer seeingHubTag = new Debouncer(0.1, DebounceType.RISING);
+  private long lastSeenNanos = Long.MIN_VALUE;
   private Mode mode = Mode.ALL_TAGS;
+  private int leader = -1;
   private double[] written;
 
   /** @param cameraNames the cameras' NetworkTables names, e.g. {@code limelight-shooter} */
@@ -55,7 +66,10 @@ public final class HubTagMode {
     this(cameraNames, Set.copyOf(cameraNames));
   }
 
-  /** Only selected cameras narrow to hub tags; side localization cameras retain global tags. */
+  /**
+   * Only {@code hubFilteredNames} may lead, earliest in {@code cameraNames} first; the others keep
+   * all tags throughout.
+   */
   public HubTagMode(List<String> cameraNames, Set<String> hubFilteredNames) {
     for (String name : cameraNames) {
       NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
@@ -63,7 +77,7 @@ public final class HubTagMode {
       raw.add(table.getDoubleArrayTopic("rawfiducials").subscribe(new double[0]));
       hubFiltered.add(hubFilteredNames.contains(name));
     }
-    write(ALL_TAGS);
+    write(BLUE_HUB_TAGS);
   }
 
   /**
@@ -75,7 +89,8 @@ public final class HubTagMode {
    */
   public void update(boolean wanted, boolean enabled, boolean red) {
     Set<Integer> hub = red ? RED_HUB_TAGS : BLUE_HUB_TAGS;
-    boolean seeing = false;
+    int firstSeeing = -1;
+    boolean leaderSees = false;
     Set<Integer> visible = new java.util.TreeSet<>();
     long nowNanos = org.wpilib.networktables.NetworkTablesJNI.now();
     for (int camera = 0; camera < raw.size(); camera++) {
@@ -84,17 +99,32 @@ public final class HubTagMode {
       if (freshFrame(nowNanos, frame.timestamp)) {
         // A retained detector record is not evidence that the camera still sees a hub tag.
         // Selection and visibility diagnostics must use the same fresh observation.
-        seeing |= hubFiltered.get(camera) && seesAny(frame.value, hub);
+        boolean sees = hubFiltered.get(camera) && seesAny(frame.value, hub);
+        if (sees && firstSeeing < 0) firstSeeing = camera;
+        if (sees && camera == leader) leaderSees = true;
         for (double id : visibleHubIds(frame.value, hub)) visible.add((int) id);
       }
     }
-    boolean seen = seeingHubTag.calculate(seeing);
+    boolean leading = mode == Mode.HUB_TAGS && leader >= 0;
+    // Only the leader's own sightings keep its hold; paused cameras cannot take over mid-shot.
+    boolean seeing = leading ? leaderSees : firstSeeing >= 0;
+    boolean rising = seeingHubTag.calculate(seeing);
+    if (seeing) lastSeenNanos = nowNanos;
+    boolean held = leading && lastSeenNanos != Long.MIN_VALUE
+        && nowNanos - lastSeenNanos <= HOLD_SECONDS * 1e9;
+    boolean seen = rising || held;
 
     mode = next(wanted && enabled, seen);
-    write(mode == Mode.HUB_TAGS ? toArray(hub) : ALL_TAGS);
+    if (mode != Mode.HUB_TAGS) {
+      leader = -1;
+    } else if (leader < 0) {
+      leader = firstSeeing;
+    }
+    write(hub);
     CatalystLog.log("Numbers/Vision/TagMode", mode.name());
+    CatalystLog.log("Numbers/Vision/HubLeader", leader >= 0 ? (double) leader : -1.0);
     CatalystLog.log("Numbers/Vision/SeeingHubTag", seen);
-    CatalystLog.log("Numbers/Vision/AllowedTagIds", written);
+    CatalystLog.log("Numbers/Vision/AllowedTagIds", mode == Mode.HUB_TAGS ? toArray(hub) : ALL_TAGS);
     // Raw detector visibility is distinct from the fused pose's Vision/<camera>/TagCount.
     CatalystLog.log("Numbers/Vision/VisibleRawHubTagIds", toArray(visible));
     CatalystLog.log("Numbers/Vision/VisibleRawHubTagCount", (double) visible.size());
@@ -141,14 +171,26 @@ public final class HubTagMode {
     return toArray(visible);
   }
 
-  private void write(double[] ids) {
-    if (java.util.Arrays.equals(ids, written)) {
+  /** Leader on hub tags, other eligible cameras paused; or every camera on all tags. */
+  private void write(Set<Integer> hub) {
+    double[] hubIds = toArray(hub);
+    double[] signature = new double[filters.size() + 1];
+    signature[0] = mode == Mode.HUB_TAGS ? hub.iterator().next() : -1;
+    for (int camera = 0; camera < filters.size(); camera++) signature[camera + 1] = camera == leader ? 1 : 0;
+    if (java.util.Arrays.equals(signature, written)) {
       return;
     }
-    written = ids;
+    written = signature;
     for (int camera = 0; camera < filters.size(); camera++) {
-      filters.get(camera).set(hubFiltered.get(camera) ? ids : ALL_TAGS);
+      double[] ids = mode != Mode.HUB_TAGS || !hubFiltered.get(camera) ? ALL_TAGS
+          : camera == leader ? hubIds : NO_TAGS;
+      filters.get(camera).set(ids);
     }
+  }
+
+  /** The leading camera's index in the constructor's list, or -1 outside hub priority. */
+  public int leader() {
+    return leader;
   }
 
   static double[] toArray(Set<Integer> tags) {

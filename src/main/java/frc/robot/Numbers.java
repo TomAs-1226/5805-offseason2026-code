@@ -555,10 +555,9 @@ public final class Numbers {
         .build();
 
     vision = new VisionSubsystem(visionConfig());
-    // Side cameras localize from every mapped field tag, including trench tags, even while scoring.
-    // Tag identity supplies field pose only; NumbersAiming still targets the fixed alliance hub.
-    hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList(),
-        java.util.Set.of(Constants.Vision.SHOOTER.name()));
+    // Hub-tag priority: whenever our hub's tags are in view, every camera solves from them alone, so
+    // cameras on different tags cannot pull the pose apart. Without a hub tag all field tags return.
+    hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList());
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
     robotManager.setLocalization(this::shootingPoseHealthy, this::shootingPoseTrustworthy);
@@ -1436,6 +1435,15 @@ public final class Numbers {
     return RobotBase.isSimulation() || headingContinuity.referenced();
   }
 
+  /**
+   * Wheels carry the pose across a bump. In CAMIS Q12 a camera fix landed 15 cm sideways at the
+   * ramp base and the auto, believing it was off its lane, beached; a tilted chassis also skews tags.
+   */
+  private boolean visionHeldForBump() {
+    double tilt = robotManager.chassisInclinationDeg();
+    return frc.robot.autos.AutoRoutines.bumpEngaged() || Double.isFinite(tilt) && tilt > 3.0;
+  }
+
   private boolean shootingPoseHealthy() {
     return shootingHeadingReferenced() && (localization.healthy() && shotMotionUsable()
         || freshVisionAimUsable() || autonomousReturnShotPoseUsable());
@@ -1606,12 +1614,10 @@ public final class Numbers {
             && physicsHealth.sampleAgeSeconds() <= .25,
         physicsQuality.translationStdDevMeters());
     RobotManagerState state = robotManager.getState();
-    // The cameras go to the hub's tags while the robot scores, and already when a shot is likely
-    // soon (a full hopper in our zone, roughly facing the hub): getting the pose ready moves nothing.
-    // Whether the robot itself warms up then is the assist level's (RobotManager.setAutoWarmup).
+    // Hub tags take priority whenever they are in view, not only while scoring: the pose the robot
+    // drives and aims from then has one source. Whether the robot warms up is the assist level's.
     boolean shotSoon = robotManager.shotLikelySoon();
-    hubTags.update(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE || shotSoon,
-        frc.robot.config.DSOptions.USE_HUB_TAG_MODE.get(), red());
+    hubTags.update(true, frc.robot.config.DSOptions.USE_HUB_TAG_MODE.get(), red());
     CatalystLog.log("Numbers/Shot/LikelySoon", shotSoon);
 
     CatalystLog.log("Numbers/Localization/Level", level.name());
@@ -2420,6 +2426,10 @@ public final class Numbers {
           public void addVisionMeasurement(Pose2d pose, double timestamp, Matrix<N3, N1> stdDevs) {
             // The pit switch: vision off fuses nothing, and localization reads LOST.
             if (!frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()) {
+              return;
+            }
+            if (visionHeldForBump()) {
+              CatalystLog.log("Numbers/Vision/HeldForBump", timestamp);
               return;
             }
             // A tag seen but not placeable reads as the field's centre; never fuse it.

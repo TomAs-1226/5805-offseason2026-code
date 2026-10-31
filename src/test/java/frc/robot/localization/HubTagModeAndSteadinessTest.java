@@ -8,29 +8,57 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 class HubTagModeAndSteadinessTest {
-  @Test void heldScoreHubPolicyKeepsSideGlobalTagsEligible() throws Exception {
+  @Test void hubPriorityNarrowsEveryCameraToHubTagsOnceAHubTagIsSeen() throws Exception {
     assertTrue(org.wpilib.hardware.hal.HAL.initialize());
     org.wpilib.simulation.SimHooks.resumeTiming();
     var nt=org.wpilib.networktables.NetworkTableInstance.getDefault();
     var names=java.util.List.of("limelight-test-rear-global","limelight-test-left-global","limelight-test-right-global");
-    var mode=new HubTagMode(names,java.util.Set.of(names.get(0)));
+    var mode=new HubTagMode(names); // As Numbers builds it: every camera takes the hub priority.
     for(int i=0;i<2;i++) {
       nt.getTable(names.get(0)).getEntry("rawfiducials").setDoubleArray(new double[]{20,i*.01,0,1,3,3,0});
       nt.getTable(names.get(1)).getEntry("rawfiducials").setDoubleArray(new double[]{14,i*.01,0,1,3,3,0});
       nt.flush();Thread.sleep(5);
-      mode.update(true,true,false); // Same held-SCORE/prepare trigger used by Numbers.
+      mode.update(true,true,false); // Numbers asks for hub priority every loop.
       if(i==0) Thread.sleep(120);
     }
     assertEquals(HubTagMode.Mode.HUB_TAGS,mode.mode());
     assertArrayEquals(HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS),
         nt.getTable(names.get(0)).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+    assertEquals(0,mode.leader(),"the shooter camera, first in the list, leads");
     for(String side:names.subList(1,3))
-      assertArrayEquals(HubTagMode.ALL_TAGS,
+      assertArrayEquals(HubTagMode.NO_TAGS,
           nt.getTable(side).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]),
-          "a side camera retains tag14 and every other global field tag while scoring");
+          "a side camera on tag 14 pauses instead of pulling the pose away from the leader");
     mode.update(false,true,false);
     assertArrayEquals(HubTagMode.ALL_TAGS,
         nt.getTable(names.get(0)).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+  }
+
+  @Test void aSideCameraLeadsWhenItAloneSeesTheHubAndTheOthersPause() throws Exception {
+    assertTrue(org.wpilib.hardware.hal.HAL.initialize());
+    org.wpilib.simulation.SimHooks.resumeTiming();
+    var nt=org.wpilib.networktables.NetworkTableInstance.getDefault();
+    var names=java.util.List.of("limelight-test-rear-lead","limelight-test-left-lead","limelight-test-right-lead");
+    var mode=new HubTagMode(names);
+    for(int i=0;i<2;i++) {
+      nt.getTable(names.get(0)).getEntry("rawfiducials").setDoubleArray(new double[]{14,i*.01,0,1,3,3,0});
+      nt.getTable(names.get(2)).getEntry("rawfiducials").setDoubleArray(new double[]{10,i*.01,0,1,3,3,0});
+      nt.flush();Thread.sleep(5);
+      mode.update(true,true,true);
+      if(i==0) Thread.sleep(120);
+    }
+    assertEquals(HubTagMode.Mode.HUB_TAGS,mode.mode());
+    assertEquals(2,mode.leader(),"the only camera seeing a red hub tag leads");
+    assertArrayEquals(HubTagMode.toArray(HubTagMode.RED_HUB_TAGS),
+        nt.getTable(names.get(2)).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+    for(String other:names.subList(0,2))
+      assertArrayEquals(HubTagMode.NO_TAGS,
+          nt.getTable(other).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
+    mode.update(true,false,true);
+    for(String any:names)
+      assertArrayEquals(HubTagMode.ALL_TAGS,
+          nt.getTable(any).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]),
+          "the pit switch returns every camera to all tags");
   }
 
   @Test
@@ -44,7 +72,7 @@ class HubTagModeAndSteadinessTest {
   }
 
   @Test
-  void retainedHubRecordAfterCameraDropoutRestoresAllTagsAfterExistingDebounce() throws Exception {
+  void briefHubDropoutHoldsPriorityAndOnlyASustainedLossRestoresAllTags() throws Exception {
     assertTrue(org.wpilib.hardware.hal.HAL.initialize());
     org.wpilib.simulation.SimHooks.resumeTiming();
     var nt = org.wpilib.networktables.NetworkTableInstance.getDefault();
@@ -67,10 +95,14 @@ class HubTagModeAndSteadinessTest {
       assertArrayEquals(HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS),
           table.getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
       long retainedTimestamp = subscriber.getAtomic().timestamp;
-      // A dropped camera leaves its last nonempty array in NT; it must not keep selecting hub tags.
+      // A brief dropout (a robot crossing, a turn) keeps hub priority, so the source never flickers.
       Thread.sleep(275);
       mode.update(true, true, false);
       Thread.sleep(120);
+      mode.update(true, true, false);
+      assertEquals(HubTagMode.Mode.HUB_TAGS, mode.mode(), "0.4 s without a hub tag is held");
+      // A dropped camera leaves its last nonempty array in NT; it must not keep selecting hub tags.
+      Thread.sleep(450);
       mode.update(true, true, false);
       assertEquals(retainedTimestamp, subscriber.getAtomic().timestamp);
       assertEquals(20, subscriber.getAtomic().value[0]);
