@@ -1593,10 +1593,7 @@ public final class Numbers {
       freshVisionShot.invalidateBefore(motion.faultTimestampSeconds());
     }
     Translation2d measured = motion.fieldVelocity();
-    // Physical disturbances arrive through analysis.isDisturbed() and collision/fault events above.
-    // Physics Core's motion certificate stayed unusable for all of CAMIS Q6 teleop after one bump in
-    // auto, and as an input here it held localization DEGRADED for the whole match.
-    boolean unsafeMotion = !drivetrain.isOdometryValid();
+    boolean unsafeMotion = !motionUsable();
     // Normal commanded acceleration is a transient shot-steadiness gate, not evidence that the
     // absolute pose was lost. Invalidate anchors on unexplained motion/traction loss instead.
     LocalizationStatus.Level level = localization.update(now,
@@ -2497,11 +2494,8 @@ public final class Numbers {
   static double acceptedShadowVisionAgreement(PhysicsCore core, PoseObservation observation,
       double nativeDisagreementMeters) {
     var previous = core.lastAcceptedShadowPoseFix();
-    if (!Double.isFinite(nativeDisagreementMeters) || nativeDisagreementMeters < 0) return Double.NaN;
-    // A faulted shadow estimate rejects every fix beyond its 1 m outlier gate. In the 2026-10-31
-    // CAMIS Q6 log it drifted 1.07 m in auto and then rejected all 8089 teleop fixes, although
-    // they landed 0.09 m (median) from the native pose they correct. Only a healthy shadow vetoes.
-    if (!core.observe(observation)) return core.motion().usable() ? Double.NaN : nativeDisagreementMeters;
+    if (!Double.isFinite(nativeDisagreementMeters) || nativeDisagreementMeters < 0
+        || !core.observe(observation)) return Double.NaN;
     if (!core.gyroWheelOdometryControlsMotion()) return nativeDisagreementMeters;
     var accepted = core.lastAcceptedShadowPoseFix();
     if (accepted.isEmpty() || accepted.get().timestampSeconds() != observation.timestampSeconds()
