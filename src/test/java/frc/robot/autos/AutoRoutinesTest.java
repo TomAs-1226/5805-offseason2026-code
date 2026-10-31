@@ -51,8 +51,8 @@ class AutoRoutinesTest {
             var strip = paths.get(0);
             var far = strip.get(strip.size() - 3);
             var end = strip.get(strip.size() - 1);
-            assertEquals(7.35, far.x(), EPS);
-            assertEquals(7.35, end.x(), EPS);
+            assertEquals(7.55, far.x(), EPS);
+            assertEquals(7.55, end.x(), EPS);
             assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
             assertEquals(2.00, Math.abs(end.y() - far.y()), EPS);
             // The second pass: home-side lead-in, gated trench, clear exit, then the collecting U.
@@ -65,7 +65,7 @@ class AutoRoutinesTest {
                         second.get(i).y(), EPS);
             }
             double deepest = second.stream().mapToDouble(PathPoint::x).max().orElseThrow();
-            assertEquals(7.25, deepest, EPS, "the U stays .10 m homeward of the 7.35 deep line");
+            assertEquals(7.25, deepest, EPS, "the U keeps its field-run depth below the 7.55 deep line");
             assertEquals(6.35, second.getLast().x(), EPS);
             assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464,
                     second.getLast().y(), EPS, "the U exits directly onto the bump lane");

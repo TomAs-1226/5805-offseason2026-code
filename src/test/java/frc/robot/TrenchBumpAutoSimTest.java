@@ -156,9 +156,10 @@ class TrenchBumpAutoSimTest {
         + ", skipped=" + autoTopics.getEntry("Skipped").getString("")
         + ", chose=" + autoTopics.getEntry("Chose").getString(""));
 
-    assertTrue(furthestX > 7.27 && furthestX < 7.54,
-        "the existing deep choice reaches its centerward collection strip at x7.35: furthest x " + furthestX);
-    assertTrue(furthestFootprintX <= frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .40,
+    assertTrue(furthestX > 7.47 && furthestX < 7.74,
+        "the existing deep choice reaches its centerward collection strip at x7.55: furthest x " + furthestX);
+    // 0.15 m center-line buffer, matching SweepPathsTest.CORRIDOR_BUFFER_M (was 0.40 before 7.55).
+    assertTrue(furthestFootprintX <= frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .15,
         "full deployed outline stays below the reserved partner corridor: " + furthestFootprintX);
     String skipped = autoTopics.getEntry("Skipped").getString("");
     assertTrue(skipped.isEmpty(), "the revised short route must admit both passes: " + skipped);

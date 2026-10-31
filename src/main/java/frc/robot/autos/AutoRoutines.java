@@ -438,8 +438,11 @@ public final class AutoRoutines {
          */
         static final Sweep SHALLOW = new Sweep(7.58, -90, 1.80);
 
-        /** Keep model tracking margin inside the partner corridor with a square centerward mouth. */
-        static final Sweep DEEP = new Sweep(7.35, -90, 2.00);
+        /**
+         * Square centerward mouth. Thomas moved it 0.20 m deeper on 2026-10-31 (CAMIS) for more Fuel;
+         * the deployed outline keeps a 0.15 m buffer from the center line in the route sims.
+         */
+        static final Sweep DEEP = new Sweep(7.55, -90, 2.00);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -478,8 +481,11 @@ public final class AutoRoutines {
     /** Where each sweep begins, across the field: the second further toward the field's middle (y 4.03). */
     private static final double SWEEP_1_START_Y = 6.85;
     private static final double SWEEP_2_START_Y = 6.35;
-    /** Leave nominal deployed-intake clearance inside the existing partner corridor. */
-    private static final double SECOND_COLLECTION_INSET_M = .10;
+    /**
+     * Deployed-intake clearance while the U turns. With the deep line at 7.55, .30 keeps the U exactly
+     * where it ran on 2026-10-30 (deepest X7.25); a deeper U overshot the 0.15 m center buffer in sim.
+     */
+    private static final double SECOND_COLLECTION_INSET_M = .30;
 
     private static final Pose2d SWEEP_LEFT_START = new Pose2d(START_X, TRENCH_Y, Rotation2d.fromDegrees(-90));
     private static final Pose2d SWEEP_RIGHT_START =
