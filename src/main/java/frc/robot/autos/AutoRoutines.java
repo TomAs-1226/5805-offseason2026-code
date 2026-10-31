@@ -662,7 +662,9 @@ public final class AutoRoutines {
     private static final double BLIND_SHOT_LONGEST_S = 1.1;
     static final double FIRST_VOLLEY_MIN_S = 1.5;
     private static final double FIRST_VOLLEY_MAX_S = 4.0;
-    private static final double FIRST_VOLLEY_HANDOFF_S = .1;
+    // Ending the volley command and admitting the next cycle took ~.2 s in the full-auto sims;
+    // at .1 the Red Right sim missed its 8.8 s second-pass admission by .1 s.
+    private static final double FIRST_VOLLEY_HANDOFF_S = .3;
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {

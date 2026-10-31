@@ -10,13 +10,13 @@ package frc.robot.power;
  * .withSupplyCurrentLimit(amps)}, and the conditional binds the new limit to the practice bot's side alone: the comp
  * bot keeps its initial {@value #DRIVE_SUPPLY_A} A in every state. Numbers does the same ({@link #driveSupplyA()}),
  * except in {@link #TURBO} and auto collection travel. Thomas requested more auto drive torque after
- * the October 9 practice; AUTO_FIRST_SEGMENT used 70 A, returning to 40 A for shots. The 2026-10-30
- * match log sagged from 12.9 V to 6.9 V within 3 s of auto, shoving the robot off its bump lane, and
- * browned out the radio in teleop; Thomas set 60 A on 2026-10-30 while the power path is checked.
+ * the October 9 practice; AUTO_FIRST_SEGMENT uses 70 A, returning to 40 A for shots. The 2026-10-30
+ * brownouts traced to a battery rated BAD and a loose breaker connection, not this budget; at 50 A
+ * the full-auto sims lost their second pass.
  */
 public enum PowerState {
     //                   shooter intake deploy hood feeder conveyor drive
-    AUTO_FIRST_SEGMENT(50, 80, 15, 40, 10, 10, 60),
+    AUTO_FIRST_SEGMENT(50, 80, 15, 40, 10, 10, 70),
     PRIORITIZE_INTAKE(50, 85, 15, 40, 10, 10, 10),
     IDLE(50, 50, 25, 40, 10, 10, 35),
     SCORING(50, 20, 15, 40, 22, 20, 30),

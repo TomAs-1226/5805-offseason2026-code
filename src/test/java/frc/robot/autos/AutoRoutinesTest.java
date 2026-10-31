@@ -473,9 +473,9 @@ class AutoRoutinesTest {
     @Test
     void firstVolleySpendsOnlySpareTimeAndNeverShortensItsOrdinaryMinimum() {
         assertEquals(4.0, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
-        assertEquals(3.7, AutoRoutines.firstVolleyFinishSeconds(5), EPS);
-        assertEquals(1.5, AutoRoutines.firstVolleyFinishSeconds(7.2), EPS);
-        assertEquals(AutoRoutines.remainingAutoSeconds(0, 7.3), AutoRoutines.firstVolleyFinishSeconds(7.3), EPS);
+        assertEquals(3.5, AutoRoutines.firstVolleyFinishSeconds(5), EPS);
+        assertEquals(1.5, AutoRoutines.firstVolleyFinishSeconds(7.0), EPS);
+        assertEquals(AutoRoutines.remainingAutoSeconds(0, 7.1), AutoRoutines.firstVolleyFinishSeconds(7.1), EPS);
         assertEquals(AutoRoutines.remainingAutoSeconds(0, 10), AutoRoutines.firstVolleyFinishSeconds(10), EPS,
                 "when a second full cycle cannot fit, finish the first volley instead of idling away auto");
         assertEquals(AutoRoutines.remainingAutoSeconds(0, 10.7), AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
@@ -483,11 +483,11 @@ class AutoRoutinesTest {
         assertEquals(1.5, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
         assertEquals(1.5, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
         double latestSecondStart = AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S;
-        for (double elapsed = 0; elapsed <= 7.2; elapsed += .025) {
+        for (double elapsed = 0; elapsed <= 7.0; elapsed += .025) {
             double finish = AutoRoutines.firstVolleyFinishSeconds(elapsed);
             assertTrue(finish >= 1.5 && finish <= 4.0);
-            assertTrue(elapsed + finish <= latestSecondStart - .1 + EPS,
-                    "when the minimum fits, preserve .1 s for admission handoff");
+            assertTrue(elapsed + finish <= latestSecondStart - .3 + EPS,
+                    "when the minimum fits, preserve .3 s for admission handoff");
         }
         for (boolean right : new boolean[] {false, true}) {
             var single = AutoRoutines.onePassSteps(right, true);

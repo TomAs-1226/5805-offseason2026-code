@@ -265,9 +265,9 @@ class AutoDeadlineSimTest {
                             firstMaximum[0] = max;
                         }
                     }), () -> fresh, () -> true, context().movingAim());
-            // Exactly enough for the 1.5 s minimum plus the retained .1 s handoff before the
+            // Exactly enough for the 1.5 s minimum plus the retained .3 s handoff before the
             // 8.8 s second admission (19.8 s deadline less the 11 s reserve).
-            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(7.2), ctx);
+            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(7.0), ctx);
             double elapsed = run(command, 10);
             assertTrue(firstMaximum[0] >= 1.5 && firstMaximum[0] <= 1.7 + 1e-9,
                     "arrival and scheduler handoff consume reserve before the window is supplied: " + firstMaximum[0]);
@@ -305,7 +305,7 @@ class AutoDeadlineSimTest {
                         firstMaximum[0] = max;
                         assertEquals(AutoRoutines.FIRST_VOLLEY_MIN_S, min, 1e-9);
                     }), () -> fresh, () -> true, context().movingAim());
-            // Beyond the feasible 7.2 s boundary; the next cycle cannot fit.
+            // Beyond the feasible 7.0 s boundary; the next cycle cannot fit.
             Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.7), ctx);
             double elapsed = run(command, 21);
             assertEquals(1, shots[0], "no second pass can start once its complete reserve no longer fits");
@@ -588,7 +588,7 @@ class AutoDeadlineSimTest {
         run(command, .2);
         assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
         assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
-        assertEquals(60.0, power.requested().driveSupplyA());
+        assertEquals(70.0, power.requested().driveSupplyA());
         assertEquals(0, aimCalls, "inclined path must retain its own heading");
         assertEquals(0, fallbackLimitCalls, "inclined travel is not yet a shooting leg");
 
@@ -616,7 +616,7 @@ class AutoDeadlineSimTest {
         run(command, .2);
         assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
         assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
-        assertEquals(60.0, power.requested().driveSupplyA());
+        assertEquals(70.0, power.requested().driveSupplyA());
         assertEquals(previousAimCalls, aimCalls);
         assertEquals(previousFallbackCalls, fallbackLimitCalls);
         assertTrue(aimEnded, "inclination must release moving aim");
