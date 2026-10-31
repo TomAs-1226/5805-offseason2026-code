@@ -68,6 +68,7 @@ final class WheelSetup {
   private final TalonFX[] driveMotors = new TalonFX[4];
   private final TalonFX[] steerMotors = new TalonFX[4];
   private final BooleanEntry zeroRequest;
+  private final org.wpilib.networktables.StringEntry zeroOneRequest;
   private final BooleanEntry holdRequest;
   private final BooleanEntry resetDriveTurns;
   private boolean holding;
@@ -100,6 +101,8 @@ final class WheelSetup {
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
     zeroRequest = nt.getBooleanTopic("/Catalyst/" + SETUP + "ZeroWheels").getEntry(false);
     zeroRequest.set(false);
+    zeroOneRequest = nt.getStringTopic("/Catalyst/" + SETUP + "ZeroOneWheel").getEntry("");
+    zeroOneRequest.set("");
     holdRequest = nt.getBooleanTopic("/Catalyst/" + SETUP + "CalibrationHold").getEntry(false);
     holdRequest.set(false);
     resetDriveTurns = nt.getBooleanTopic("/Catalyst/" + SETUP + "ResetDriveTurns").getEntry(false);
@@ -185,6 +188,19 @@ final class WheelSetup {
       // Never on a field: this rewrites all four wheel zeros to wherever the wheels point, for good.
       if (!RobotState.isFMSAttached()) {
         zeroWheels(false);
+      }
+    }
+    // One module only (FL, FR, BL or BR): after a CANcoder is replaced the other three keep their
+    // calibrated zeros instead of being re-zeroed to wherever hands happen to hold them.
+    String one = zeroOneRequest.get().trim().toUpperCase(java.util.Locale.ROOT);
+    if (!one.isEmpty()) {
+      zeroOneRequest.set("");
+      primed = false;
+      int module = java.util.Arrays.asList(MODULE_KEYS).indexOf(one);
+      if (module < 0) {
+        CatalystLog.log(SETUP + "ZeroResult", "Zero one wheel refused: name FL, FR, BL or BR, not " + one);
+      } else if (!RobotState.isFMSAttached()) {
+        zeroWheels(false, module);
       }
     }
   }
@@ -377,14 +393,20 @@ final class WheelSetup {
    *     driver
    */
   String zeroWheels(boolean heldStill) {
+    return zeroWheels(heldStill, -1);
+  }
+
+  /** As {@link #zeroWheels(boolean)}, for every module ({@code only} -1) or that one module alone. */
+  String zeroWheels(boolean heldStill, int only) {
     if (RobotState.isEnabled() && !heldStill) {
       String refused = "Zero wheels refused: disable the robot first, or use the Zero wheels here mode";
       AlertManager.getInstance().warning("Numbers setup", refused);
       CatalystLog.log(SETUP + "ZeroResult", refused);
       return refused;
     }
-    StringBuilder sb = new StringBuilder("Wheels zeroed:");
+    StringBuilder sb = new StringBuilder(only < 0 ? "Wheels zeroed:" : "Wheel zeroed:");
     for (int i = 0; i < 4; i++) {
+      if (only >= 0 && i != only) continue;
       CANcoder encoder = drivetrain.getModule(i).getEncoder();
       String key = TunerConstants.OFFSET_KEYS[i];
       double reading = encoder.getAbsolutePosition().refresh().getValueAsDouble();
