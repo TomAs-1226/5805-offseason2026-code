@@ -403,8 +403,12 @@ public final class AutoRoutines {
                     ctx.robotManager().idleRequest();
                 }).withName("Center back-and-shoot");
     }
-    /** Reserve trench departure, collecting bend, bump return and a stationary final volley. */
-    static final double SWEEP_2_RESERVE_S = 11.0;
+    /**
+     * Reserve trench departure, collecting bend, bump return and a stationary final volley. The
+     * full-auto sims measure that cycle at 9.3-9.6 s; the provisional 11 s cost Red Right its
+     * second pass on a 7.1 s first arrival. The 19.8 s deadline still bounds the final volley.
+     */
+    static final double SWEEP_2_RESERVE_S = 10.5;
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
 
     private static final double TRENCH_SPEED = 4.0;

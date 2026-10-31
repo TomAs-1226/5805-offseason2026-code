@@ -1437,13 +1437,22 @@ public final class Numbers {
   }
 
   private boolean shootingPoseHealthy() {
-    return shootingHeadingReferenced() && (localization.healthy() && motionUsable()
+    return shootingHeadingReferenced() && (localization.healthy() && shotMotionUsable()
         || freshVisionAimUsable() || autonomousReturnShotPoseUsable());
   }
 
   private boolean shootingPoseTrustworthy() {
-    return autoShotVisionReady() && shootingHeadingReferenced() && (localization.trustworthy() && motionUsable()
+    return autoShotVisionReady() && shootingHeadingReferenced() && (localization.trustworthy() && shotMotionUsable()
         || freshVisionScoreUsable() || autonomousReturnShotPoseUsable());
+  }
+
+  /**
+   * Teleop shots aim on the camera-anchored pose with valid drivetrain odometry. Physics Core's
+   * stricter motion certificate stayed unusable for 61 of 64 s on 2026-10-30 and held shots;
+   * autonomous keeps requiring it.
+   */
+  private boolean shotMotionUsable() {
+    return motionUsable() || RobotState.isTeleop() && drivetrain.isOdometryValid();
   }
 
   /** Auto may prespin/aim on wheels, but feeds only with a recently accepted field-tag position.

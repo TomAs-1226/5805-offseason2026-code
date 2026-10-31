@@ -246,7 +246,7 @@ class LocalizationStatusTest {
       s.recordFix(10.15, .01);
       checked(s, 10.35, 3, 4, true, .04, false);
       assertFalse(s.healthy(), "a delayed pre-impact frame cannot resume automatic shuttle");
-      s.recordFix(10.4, .3);
+      s.recordFix(10.4, .45); // Beyond the .30 m post-disturbance recovery agreement.
       checked(s, 10.41, 3, 4, true, .04, false);
       assertFalse(s.healthy(), "a post-impact but disagreeing frame is not a repaired anchor");
       s.recordFix(10.5, .01);

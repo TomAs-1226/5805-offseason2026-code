@@ -39,6 +39,11 @@ public final class LocalizationStatus {
     public double trustedFixAgeS = 0.5;
     /** How far a fix may land from the fused pose and still count as agreement for TRUSTED, m. */
     public double trustedAgreementM = 0.15;
+    /**
+     * After a slip or impact, a fix this close clears the disturbance, m. Wider than TRUSTED so a
+     * camera a few centimetres off cannot hold the pose DEGRADED for a whole match, as on 2026-10-30.
+     */
+    public double recoveryAgreementM = 0.30;
     /** A fix this recent makes the pose HEALTHY, s. */
     public double healthyFixAgeS = 2.0;
     /** A fix landing further than this from the fused pose is not evidence of health, m. */
@@ -178,7 +183,7 @@ public final class LocalizationStatus {
       recordDisturbance(now);
     }
     if (!slipping && visionOn && seeded && onField && age >= 0.0
-        && lastFixTime > motionUnsafeTime && disagreement <= config.trustedAgreementM) {
+        && lastFixTime > motionUnsafeTime && disagreement <= config.recoveryAgreementM) {
       needsPostDisturbanceFix = false;
     }
 
