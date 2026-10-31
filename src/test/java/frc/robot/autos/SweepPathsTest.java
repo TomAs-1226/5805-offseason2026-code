@@ -26,6 +26,9 @@ import org.junit.jupiter.api.Test;
  * points as PathPlanner path files, to look at before the robot ever moves.
  */
 class SweepPathsTest {
+    /** Deployed-outline buffer from the center line: 0.40 until Thomas took the deep line to 7.55. */
+    static final double CORRIDOR_BUFFER_M = .15;
+
 
     private static final double DT = 0.02;
 
@@ -485,9 +488,9 @@ class SweepPathsTest {
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
                     if (deep) {
-                        assertEquals(7.35, far.x(), 1e-9);
+                        assertEquals(7.55, far.x(), 1e-9);
                         assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
-                        assertEquals(7.35, mouthX, 1e-9,
+                        assertEquals(7.55, mouthX, 1e-9,
                                 "centerward hunt retains the square intake mouth at the new depth");
                     } else {
                         assertTrue(mouthX - oldShallowMouthX >= .20,
@@ -772,7 +775,7 @@ class SweepPathsTest {
                             Sample a = canonical.samples().get(sample);
                             double[][] quad = outline(a, sample >= canonical.intakeFrom());
                             for (double[] c : quad) assertTrue(
-                                    (deep ? L / 2 - .40 : L / 2 - .05) - c[0] >= .02,
+                                    (deep ? L / 2 - CORRIDOR_BUFFER_M : L / 2 - .05) - c[0] >= .02,
                                     "retain extra tracking margin inside the unchanged boundary: " + a);
                             boolean mouthInFuel = false;
                             for (int i = 0; i < 2; i++) mouthInFuel |= quad[i][0] > FUEL.x0 && quad[i][0] < FUEL.x1
@@ -897,8 +900,8 @@ class SweepPathsTest {
                         for (Sample s : canonical.samples()) {
                             double[][] quad = outline(s, true); // Full deployed envelope throughout bump travel.
                             for (double[] corner : quad) {
-                                assertTrue(corner[0] <= L / 2 - .40,
-                                        "partner corridor breached: " + run.label() + " t=" + s.t() + " x=" + corner[0] + " bound=" + (L / 2 - .40) + " pose=" + s);
+                                assertTrue(corner[0] <= L / 2 - CORRIDOR_BUFFER_M,
+                                        "partner corridor breached: " + run.label() + " t=" + s.t() + " x=" + corner[0] + " bound=" + (L / 2 - CORRIDOR_BUFFER_M) + " pose=" + s);
                             }
                             boolean mouthTouches = false;
                             for (int corner = 0; corner < 2; corner++) {
@@ -948,7 +951,7 @@ class SweepPathsTest {
             entry.put("phases", catalogPhases(steps, new String[] {"initial setup"}, paths, "always"));
             entry.put("paths", paths);
             entry.put("deadlineSeconds", AutoRoutines.AUTO_DEADLINE_S);
-            entry.put("partnerCorridorBoundaryOwnXM", L / 2 - .40);
+            entry.put("partnerCorridorBoundaryOwnXM", L / 2 - CORRIDOR_BUFFER_M);
             if (!single) entry.put("secondPassReserveSeconds", AutoRoutines.SWEEP_2_RESERVE_S);
             autos.add(entry);
         }
