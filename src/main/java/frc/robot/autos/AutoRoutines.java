@@ -1300,6 +1300,7 @@ public final class AutoRoutines {
         BooleanSupplier red = ctx.red();
         PathFollower[] follower = new PathFollower[1];
         BumpTraversal[] traversal = new BumpTraversal[1];
+        BumpWatchdog[] watchdog = new BumpWatchdog[1];
         PathMotionGuard[] motionGuard = new PathMotionGuard[1];
         boolean navigationGuarded = ctx.navigationPose() != null || ctx.navigationUsable() != null;
         boolean[] navigationHeld = {false};
@@ -1403,6 +1404,12 @@ public final class AutoRoutines {
                     BumpTraversal.Result crossing = traversal[0].update(out, pose.getX(), pose.getY(),
                             pose.getRotation().getDegrees(), inclination,
                             !retainTuck && bumpEntry >= 0 ? bumpReady : tucked, now);
+                    // Deployed sweep returns only: a guard hold that outlasts the watchdog forfeits
+                    // the rest of the leg to the authored path so the routine still crosses and shoots.
+                    if (deployedBump && bumpPath && watchdog[0] != null) {
+                        crossing = watchdog[0].filter(crossing, out, now);
+                        CatalystLog.log("Numbers/Auto/BumpForced", watchdog[0].forced());
+                    }
                     if (handoff != null && !collectionStarted[0] && !returnPrepared[0]
                             && crossingRequestAllowed(RobotRequest.START_INTAKE, crossing, false)
                             && out.progressM() >= follower[0].distanceAt(handoff.collection().requestAtPoint())) {
@@ -1526,6 +1533,7 @@ public final class AutoRoutines {
                             .toList();
                     activePoints.set(points);
                     follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
+                    watchdog[0] = new BumpWatchdog();
                     if (bumpPath) {
                         PathPoint shot = step.bluePoints().get(step.bluePoints().size() - 1);
                         ctx.robotManager().setAutoWarmupDistanceMeters(Math.hypot(
