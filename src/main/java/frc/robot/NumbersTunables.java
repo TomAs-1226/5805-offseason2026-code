@@ -151,7 +151,7 @@ final class NumbersTunables {
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.RPM_TRIM_KEY, "Shot RPM multiplier", shot,
         0.7, 1.4, 0.01, null));
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.SCORE_RPM_OFFSET_KEY,
-        "Score RPM offset (after saved trims)", shot, -100.0, 100.0, 1.0, "RPM"));
+        "Score RPM offset (after saved trims)", shot, -100.0, 100.0, 0.5, "RPM"));
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.HOOD_OFFSET_KEY, "Shot hood offset", shot,
         -5.0, 5.0, 0.1, "deg"));
     t.add(Tunable.number(frc.robot.shooter.ShooterConfig.NEAR_RPM_TRIM_KEY, "Near score RPM correction (1.42 m)", shot,

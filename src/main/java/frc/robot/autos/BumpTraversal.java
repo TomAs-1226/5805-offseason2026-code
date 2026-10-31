@@ -300,6 +300,23 @@ final class BumpTraversal {
                 status = "FLAT APPROACH TRACKING";
                 return unchanged(out, false);
             }
+            // The 2026-10-30 match log: a brownout shove left the deployed robot 12 cm off the
+            // lane just after its run-up began, and the zero below then repeated for the rest
+            // of auto. On flat floor with fresh sensors, hold forward progress and slide back
+            // onto the lane instead; the handoff below resumes once every check passes again.
+            boolean recenter = clock && fresh && !tilted && tucked && square && !out.holdingAtGate()
+                    && Double.isFinite(forward) && forward > 0
+                    && Double.isFinite(x) && Double.isFinite(y)
+                    && x >= crossing.corridorMinX() && x <= crossing.corridorMaxX()
+                    && crossing.direction() * (x - crossing.centerX()) < -RAMP_HALF_M;
+            if (recenter) {
+                runupSpent = true;
+                commandedSpeed = 0;
+                approachOverride = true;
+                status = "RECENTERING";
+                double vy = Math.clamp(LATERAL_KP * (crossing.laneY() - y), -LATERAL_MAX_MPS, LATERAL_MAX_MPS);
+                return new Result(0, vy, crossing.headingDeg(), false, false, false);
+            }
             if (!runupSpent || previous) {
                 runupSpent = true;
                 commandedSpeed = 0;

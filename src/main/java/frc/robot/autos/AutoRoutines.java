@@ -575,7 +575,9 @@ public final class AutoRoutines {
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, TRENCH_SPEED),
                 // Complete the lateral approach well behind the barrier before accelerating through
                 // the opening. The extra .70 m straight lead-in prevents the diagonal clipping its post.
-                new PathPoint(2.60, TRENCH_Y, -90, 2.2),
+                // At 2.2 m/s the follower carried ~.22 m past the lane and put a corner beyond the
+                // field wall in simulation; 1.6 m/s keeps it ~.13 m inside and arrives sooner overall.
+                new PathPoint(2.60, TRENCH_Y, -90, 1.6),
                 // Full-tuck and heading checks remain at the original home-side entry gate.
                 new PathPoint(3.30, TRENCH_Y, -90, TRENCH_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(TRENCH_EXIT_X, TRENCH_Y, -90, TRENCH_SPEED),

@@ -82,10 +82,11 @@ public class TunerConstants {
   // this becomes RemoteCANcoder.)
   private static final SteerFeedbackType kSteerFeedbackType = SteerFeedbackType.FusedCANcoder;
 
-  // The stator current at which the wheels start to slip. 120 A is Tuner X's default, not a
-  // measurement: the Slip current mode measures it against a wall and prints the line to put here.
+  // The stator current at which the wheels start to slip. Still not a measurement: the Slip
+  // current mode measures it against a wall and prints the line to put here. Thomas chose 80 A
+  // over Tuner X's 120 A default on 2026-10-30, after the match log browned out under drive load.
   private static final Current kSlipCurrent =
-      Amps.of(Constants.placeholder("TunerConstants.SLIP_CURRENT_A", 120.0));
+      Amps.of(Constants.placeholder("TunerConstants.SLIP_CURRENT_A", 80.0));
 
   /**
    * What the robot currently believes the slip current is, in amps.

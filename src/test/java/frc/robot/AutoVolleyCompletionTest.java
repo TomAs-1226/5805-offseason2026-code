@@ -4,12 +4,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class AutoVolleyCompletionTest {
-  @Test void neverLoadedHopperSkipsItsVolleyAfterFreshContinuousEmptyWithoutWaitingForReadiness() {
+  @Test void emptyReadingsBeforeAnyFeedingCannotEndTheVolleyEarly() {
+    // The 0ab6d7f field log showed the empty-at-entry shortcut abandoning a loaded volley.
     var completion = new AutoVolleyCompletion();
-    for (int i = 0; i < 18; i++)
-      assertFalse(completion.finished(i * .02, 0, .6, 2, false, true, false));
-    assertTrue(completion.finished(.36, 0, .6, 2, false, true, false),
-        "an empty-at-entry hopper should not spend the shot window or second-pass reserve");
+    for (int i = 0; i < 100; i++)
+      assertFalse(completion.finished(i * .02, 0, .6, 2, false, true, false),
+          "a bulk sensor reading empty before feeding cannot skip the volley");
+    assertTrue(completion.finished(2, 0, .6, 2, false, true, false), "the maximum still ends it");
   }
 
   @Test void anyObservedFuelCancelsEmptyAtEntrySkippingAndRequiresActualFeeding() {

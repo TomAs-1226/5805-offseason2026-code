@@ -48,24 +48,27 @@ class AutoRoutinesTest {
             assertEquals((right ? AutoRoutines.Routine.RIGHT_DEEP : AutoRoutines.Routine.LEFT_DEEP).startBlue,
                     routine.startBlue);
             var paths = AutoRoutines.undercutPaths(right);
-            for (int leg : new int[] {0, 3}) {
-                var strip = paths.get(leg);
-                var far = strip.get(strip.size() - 3);
-                var end = strip.get(strip.size() - 1);
-                assertEquals(7.30, far.x(), EPS);
-                assertEquals(7.30, end.x(), EPS);
-                assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
-                assertEquals(leg == 0 ? 2.00 : 1.20, Math.abs(end.y() - far.y()), EPS);
-            }
+            var strip = paths.get(0);
+            var far = strip.get(strip.size() - 3);
+            var end = strip.get(strip.size() - 1);
+            assertEquals(7.35, far.x(), EPS);
+            assertEquals(7.35, end.x(), EPS);
+            assertEquals(right ? 90 : -90, far.headingDeg(), EPS);
+            assertEquals(2.00, Math.abs(end.y() - far.y()), EPS);
+            // The second pass: home-side lead-in, gated trench, clear exit, then the collecting U.
             var second = paths.get(3);
-            assertEquals(3.30, second.get(1).x(), EPS);
-            assertEquals(5.75, second.get(2).x(), EPS);
-            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 7.45 : 7.45,
-                    second.get(1).y(), EPS);
-            assertEquals(second.get(1).y(), second.get(2).y(), EPS);
-            assertEquals(7.30, second.get(3).x(), EPS);
-            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 6.35 : 6.35,
-                    second.get(3).y(), EPS);
+            assertEquals(2.60, second.get(1).x(), EPS);
+            assertEquals(3.30, second.get(2).x(), EPS);
+            assertEquals(5.75, second.get(3).x(), EPS);
+            for (int i = 1; i <= 3; i++) {
+                assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 7.45 : 7.45,
+                        second.get(i).y(), EPS);
+            }
+            double deepest = second.stream().mapToDouble(PathPoint::x).max().orElseThrow();
+            assertEquals(7.25, deepest, EPS, "the U stays .10 m homeward of the 7.35 deep line");
+            assertEquals(6.35, second.getLast().x(), EPS);
+            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464,
+                    second.getLast().y(), EPS, "the U exits directly onto the bump lane");
             var steps = AutoRoutines.undercutSteps(right);
             var firstOut = (RoutineStep.DrivePath) steps.stream()
                     .filter(RoutineStep.DrivePath.class::isInstance).findFirst().orElseThrow();
@@ -92,15 +95,15 @@ class AutoRoutinesTest {
                             "no preparatory bump-facing turn on either return");
                 }
                 int gate = AutoRoutines.bumpEntryGate(back);
-                assertEquals(6.45, back.get(gate).x(), EPS);
+                assertEquals(leg == 1 ? 6.45 : 6.25, back.get(gate).x(), EPS);
                 assertEquals(.10, back.get(gate).gateM(), EPS);
-                assertEquals(2.10, back.get(back.size() - 1).x(), EPS);
+                assertEquals(leg == 1 ? 2.10 : 1.85, back.get(back.size() - 1).x(), EPS);
             }
             var second = paths.get(3);
             assertEquals(right ? 90 : -90, second.get(1).headingDeg(), EPS);
             assertEquals(second.get(1).headingDeg(), second.get(2).headingDeg(), EPS);
-            assertEquals(2, AutoRoutines.trenchBumpIntakeOutAt()[1]);
-            assertEquals(2, AutoRoutines.trenchBumpIntakeOutAt()[2]);
+            assertEquals(3, AutoRoutines.trenchBumpIntakeOutAt()[1]);
+            assertEquals(3, AutoRoutines.trenchBumpIntakeOutAt()[2]);
         }
     }
 
@@ -154,7 +157,7 @@ class AutoRoutinesTest {
                         continue;
                     }
                     assertTrue(gate > 0, "a real authored entry gate must precede the crossing");
-                    double entryX = 6.45;
+                    double entryX = pathIndex == 1 ? 6.45 : 6.25;
                     assertEquals(red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - entryX : entryX,
                             points.get(gate).x(), EPS, "only the actual pre-bump entry is relaxed");
                     var f = new PathFollower(points, PathFollower.Limits.DEFAULT);
@@ -454,8 +457,8 @@ class AutoRoutinesTest {
                     List<RoutineStep> cycle = cycles.get(i);
                     RoutineStep.AimedShotEither finish = (RoutineStep.AimedShotEither) cycle.stream()
                             .filter(RoutineStep.AimedShotEither.class::isInstance).findFirst().orElseThrow();
-                    double maximum = i == 0 ? 3.25 : 1.1;
-                    assertEquals(new RoutineStep.AimedShot(i == 0 ? 1.2 : 0.6, maximum, i == 1),
+                    double maximum = i == 0 ? 4.0 : 1.1;
+                    assertEquals(new RoutineStep.AimedShot(i == 0 ? 1.5 : 0.6, maximum, i == 1),
                             finish.whenPoseIsFresh());
                     assertEquals(finish.whenPoseIsFresh(), finish.otherwise());
                     assertEquals(maximum, AutoRoutines.trenchBumpShotFinishSeconds(i, deep), EPS,
@@ -469,19 +472,21 @@ class AutoRoutinesTest {
 
     @Test
     void firstVolleySpendsOnlySpareTimeAndNeverShortensItsOrdinaryMinimum() {
-        assertEquals(3.25, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
-        assertEquals(2.2, AutoRoutines.firstVolleyFinishSeconds(8), EPS);
-        assertEquals(1.2, AutoRoutines.firstVolleyFinishSeconds(9.0), EPS);
+        assertEquals(4.0, AutoRoutines.firstVolleyFinishSeconds(0), EPS);
+        assertEquals(3.7, AutoRoutines.firstVolleyFinishSeconds(5), EPS);
+        assertEquals(1.5, AutoRoutines.firstVolleyFinishSeconds(7.2), EPS);
+        assertEquals(AutoRoutines.remainingAutoSeconds(0, 7.3), AutoRoutines.firstVolleyFinishSeconds(7.3), EPS);
         assertEquals(AutoRoutines.remainingAutoSeconds(0, 10), AutoRoutines.firstVolleyFinishSeconds(10), EPS,
                 "when a second full cycle cannot fit, finish the first volley instead of idling away auto");
         assertEquals(AutoRoutines.remainingAutoSeconds(0, 10.7), AutoRoutines.firstVolleyFinishSeconds(10.7), EPS);
         assertEquals(0, AutoRoutines.firstVolleyFinishSeconds(20), EPS);
-        assertEquals(1.2, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
-        assertEquals(1.2, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
-        for (double elapsed = 0; elapsed <= 9.0; elapsed += .025) {
+        assertEquals(1.5, AutoRoutines.firstVolleyFinishSeconds(Double.NaN), EPS);
+        assertEquals(1.5, AutoRoutines.firstVolleyFinishSeconds(-1), EPS);
+        double latestSecondStart = AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S;
+        for (double elapsed = 0; elapsed <= 7.2; elapsed += .025) {
             double finish = AutoRoutines.firstVolleyFinishSeconds(elapsed);
-            assertTrue(finish >= 1.2 && finish <= 3.25);
-            assertTrue(elapsed + finish <= 10.2 + EPS,
+            assertTrue(finish >= 1.5 && finish <= 4.0);
+            assertTrue(elapsed + finish <= latestSecondStart - .1 + EPS,
                     "when the minimum fits, preserve .1 s for admission handoff");
         }
         for (boolean right : new boolean[] {false, true}) {
@@ -576,7 +581,7 @@ class AutoRoutinesTest {
                     int marker = AutoRoutines.trenchBumpIntakeOutAt()[leg == 0 ? 0 : 1];
                     var collect = new RoutineStep.DrivePath("unchanged outward leg", paths.get(leg), 7,
                             marker, RobotRequest.START_INTAKE);
-                    assertEquals(deep, AutoRoutines.startsDeepCollectionWarmup(collect));
+                    assertEquals(deep && leg == 3, AutoRoutines.startsDeepCollectionWarmup(collect));
                     assertFalse(AutoRoutines.startsDeepCollectionWarmup(new RoutineStep.DrivePath(
                             "earlier unsafe marker", paths.get(leg), 7, marker - 1, RobotRequest.START_INTAKE)));
                     assertFalse(AutoRoutines.startsDeepCollectionWarmup(new RoutineStep.DrivePath(
@@ -599,7 +604,7 @@ class AutoRoutinesTest {
                     .filter(RoutineStep.DrivePathEither.class::isInstance).findFirst().orElseThrow();
             for (var branch : List.of(departure.whenPoseIsFresh(), departure.otherwise())) {
                 assertEquals(RoutineStep.BumpMode.SQUARE_TUCKED, branch.bumpMode());
-                assertEquals(2, branch.requestAtPoint(), "rollers/deployment start only after the trench exit");
+                assertEquals(3, branch.requestAtPoint(), "rollers/deployment start only after the trench exit");
             }
             for (var cycle : List.of(first, second, AutoRoutines.onePassSteps(right, true))) {
                 int groups = 0;

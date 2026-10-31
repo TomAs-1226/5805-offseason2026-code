@@ -478,24 +478,17 @@ class SweepPathsTest {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
                 var paths = AutoRoutines.trenchBumpPaths(right, deep);
-                for (int leg : new int[] {0, 3}) {
+                // The second pass is a collecting U after the trench; its depth is checked with the U.
+                for (int leg : new int[] {0}) {
                     var points = paths.get(leg);
                     // The last three points are the far mouth, the straight entry and strip end.
                     var far = points.get(points.size() - 3);
                     double mouthX = far.x() + front * Math.cos(Math.toRadians(far.headingDeg()));
                     if (deep) {
-                        assertEquals(7.30, far.x(), 1e-9);
+                        assertEquals(7.35, far.x(), 1e-9);
                         assertEquals(right ? 90 : -90, far.headingDeg(), 1e-9);
-                        assertEquals(7.30, mouthX, 1e-9,
+                        assertEquals(7.35, mouthX, 1e-9,
                                 "centerward hunt retains the square intake mouth at the new depth");
-                    } else if (leg == 3) {
-                        // The flowing approach preserves the original short collection strip
-                        // while retaining the full deployed envelope inside the unchanged bounds.
-                        assertEquals(7.52, far.x(), 1e-9);
-                        assertEquals(right ? 105 : -105, far.headingDeg(), 1e-9);
-                        var end = points.get(points.size() - 1);
-                        assertEquals(1.20, Math.hypot(end.x() - far.x(), end.y() - far.y()), 1e-9);
-                        assertEquals(oldShallowMouthX, mouthX, 1e-9);
                     } else {
                         assertTrue(mouthX - oldShallowMouthX >= .20,
                                 "actual mouth depth, not just path length, must increase");
@@ -535,23 +528,26 @@ class SweepPathsTest {
         for (boolean right : new boolean[] {false, true}) {
             for (boolean deep : new boolean[] {false, true}) {
                 List<PathPoint> points = AutoRoutines.trenchBumpPaths(right, deep).get(3);
-                // The loose alignment gate follows the full-body-clear bump exit. The follower
-                // rearms a cleared gate when the robot returns behind its incoming entry plane.
-                // Every subsequent linear leg must remain forward of that plane, even on the
-                // intentionally backward Fuel sweep; checking all vertices checks those legs too.
-                int gateIndex = points.size() - 4;
-                PathPoint gate = points.get(gateIndex);
-                PathPoint before = points.get(gateIndex - 1);
-                assertTrue(gate.gateM() > .15, "this is the Fuel heading gate, after the deployed crossing position gate");
-                double dx = gate.x() - before.x();
-                double dy = gate.y() - before.y();
-                double length = Math.hypot(dx, dy);
-                for (int i = gateIndex + 1; i < points.size(); i++) {
-                    PathPoint point = points.get(i);
-                    double beyond = ((point.x() - gate.x()) * dx + (point.y() - gate.y()) * dy) / length;
-                    assertTrue(beyond > .15,
-                            "the later Fuel strip must retain margin beyond the gate entry plane: " + beyond);
+                // The follower rearms a cleared gate when the robot returns behind its incoming
+                // entry plane. Every later vertex - including the U that swings back homeward -
+                // must stay forward of each gate's plane; checking all vertices checks the legs too.
+                int gates = 0;
+                for (int gateIndex = 1; gateIndex < points.size(); gateIndex++) {
+                    PathPoint gate = points.get(gateIndex);
+                    if (gate.gateM() <= 0) continue;
+                    gates++;
+                    PathPoint before = points.get(gateIndex - 1);
+                    double dx = gate.x() - before.x();
+                    double dy = gate.y() - before.y();
+                    double length = Math.hypot(dx, dy);
+                    for (int i = gateIndex + 1; i < points.size(); i++) {
+                        PathPoint point = points.get(i);
+                        double beyond = ((point.x() - gate.x()) * dx + (point.y() - gate.y()) * dy) / length;
+                        assertTrue(beyond > .15,
+                                "the later Fuel collection must retain margin beyond the gate entry plane: " + beyond);
+                    }
                 }
+                assertTrue(gates > 0, "the trench entry gate remains");
             }
         }
     }
@@ -566,8 +562,8 @@ class SweepPathsTest {
         assertEquals(2.6, shallow.get(0).get(4).maxSpeedMps(), 1e-9);
         assertEquals(.50, Math.hypot(shallow.get(0).get(4).x() - shallow.get(0).get(3).x(),
                 shallow.get(0).get(4).y() - shallow.get(0).get(3).y()), 1e-9);
-        assertEquals(2.2, shallow.get(3).get(3).maxSpeedMps(), 1e-9);
         assertEquals(2.2, shallow.get(3).get(4).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(0).get(2).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(0).get(3).maxSpeedMps(), 1e-9);
         var deepFirst = deep.get(0);
@@ -578,14 +574,15 @@ class SweepPathsTest {
         assertEquals(2.6, deepFirst.get(deepFar + 1).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(3).get(4).maxSpeedMps(), 1e-9,
                 "both hub-side corners brake before the outward component can overshoot the corridor");
-        assertEquals(2.2, deep.get(3).get(3).maxSpeedMps(), 1e-9);
+        assertEquals(2.2, deep.get(3).get(5).maxSpeedMps(), 1e-9);
         assertEquals(.50, Math.hypot(deepFirst.get(deepFar + 1).x() - deepFirst.get(deepFar).x(),
                 deepFirst.get(deepFar + 1).y() - deepFirst.get(deepFar).y()), 1e-9);
         for (List<List<PathPoint>> paths : List.of(shallow, deep)) {
-            for (int out : new int[] {0, 3}) {
-                List<PathPoint> points = paths.get(out);
-                assertEquals(3.6, points.get(points.size() - 1).maxSpeedMps(), 1e-9);
-            }
+            List<PathPoint> firstOut = paths.get(0);
+            assertEquals(3.6, firstOut.get(firstOut.size() - 1).maxSpeedMps(), 1e-9);
+            // The second collection U flows straight into its return at the U's own pace.
+            List<PathPoint> secondOut = paths.get(3);
+            assertEquals(2.6, secondOut.get(secondOut.size() - 1).maxSpeedMps(), 1e-9);
             List<PathPoint> back = paths.get(1);
             double stopX = back.get(back.size() - 1).x();
             double brakeStartsX = stopX + AutoRoutines.BUMP_SPEED * AutoRoutines.BUMP_SPEED
@@ -721,7 +718,7 @@ class SweepPathsTest {
                                     paths.get(1).size() - 2).seconds()
                             + drive("first shot marker", paths.get(2), 0).seconds();
                     double first = firstTravel + AutoRoutines.firstVolleyFinishSeconds(firstTravel);
-                    double second = drive("second out", paths.get(3), 2).seconds()
+                    double second = drive("second out", paths.get(3), AutoRoutines.trenchBumpIntakeOutAt()[1]).seconds()
                             + drive("second return", paths.get(4), 0).seconds()
                             + drive("second shot marker", paths.get(5), 0).seconds()
                             + AutoRoutines.trenchBumpShotFinishSeconds(1, deep);
@@ -743,18 +740,21 @@ class SweepPathsTest {
     @Test
     void trenchSecondDepartureKeepsItsTuckedThenDeployedBodyClearAfterShoves() {
         AutoRoutines.centerStart(false);
-        assertEquals(2, AutoRoutines.trenchBumpIntakeOutAt()[1]);
-        assertEquals(2, AutoRoutines.trenchBumpIntakeOutAt()[2]);
+        assertEquals(3, AutoRoutines.trenchBumpIntakeOutAt()[1]);
+        assertEquals(3, AutoRoutines.trenchBumpIntakeOutAt()[2]);
         for (boolean deep : new boolean[] {false, true}) {
             var left = AutoRoutines.trenchBumpPaths(false, deep).get(3);
-            assertEquals(6, left.size());
-            assertEquals(3.30, left.get(1).x(), 1e-9);
+            assertEquals(19, left.size());
+            // Home-side lead-in: square before the post, and slow enough not to carry into the wall.
+            assertEquals(2.60, left.get(1).x(), 1e-9);
             assertEquals(7.45, left.get(1).y(), 1e-9);
             assertEquals(-90, left.get(1).headingDeg(), 1e-9);
-            assertTrue(left.get(1).gateM() > 0 && left.get(1).gateM() <= .15);
-            assertEquals(5.75, left.get(2).x(), 1e-9, "whole chassis clears trench before deploying");
-            assertEquals(deep ? 7.30 : 7.52, left.get(3).x(), 1e-9);
-            assertEquals(6.35, left.get(3).y(), 1e-9);
+            assertTrue(left.get(1).maxSpeedMps() <= 1.6, "faster lead-in overshoots the lane toward the wall");
+            assertEquals(3.30, left.get(2).x(), 1e-9);
+            assertEquals(7.45, left.get(2).y(), 1e-9);
+            assertEquals(-90, left.get(2).headingDeg(), 1e-9);
+            assertTrue(left.get(2).gateM() > 0 && left.get(2).gateM() <= .15);
+            assertEquals(5.75, left.get(3).x(), 1e-9, "whole chassis clears trench before deploying");
             for (boolean right : new boolean[] {false, true}) {
                 var blue = right ? AutoRoutines.mirrored(left) : left;
                 for (boolean red : new boolean[] {false, true}) {
@@ -762,7 +762,7 @@ class SweepPathsTest {
                     for (Shove shove : new Shove[] {null,
                             new Shove(.10, .15, -.40, 20), new Shove(.10, .10, .08, -20),
                             new Shove(.10, -.50, -.60, 40)}) {
-                        Run run = drive("trench second departure", world, 2, shove, 0);
+                        Run run = drive("trench second departure", world, 3, shove, 0);
                         var canonical = red ? new Run(run.label(), blue, run.samples().stream()
                                 .map(a -> new Sample(a.t(), L - a.x(), W - a.y(),
                                         Math.IEEEremainder(a.headingDeg() + 180, 360), a.speed())).toList(), run.intakeFrom()) : run;
@@ -884,7 +884,7 @@ class SweepPathsTest {
                     List<Run> runs = List.of(drive("undercut first out", paths.get(0), 1),
                             drive("undercut first back", paths.get(1), 0, null, tuckDelay, paths.get(1).size() - 2),
                             drive("undercut first shot", paths.get(2), -1),
-                            drive("undercut second out", paths.get(3), 2),
+                            drive("undercut second out", paths.get(3), AutoRoutines.trenchBumpIntakeOutAt()[1]),
                             drive("undercut second back", paths.get(4), 0),
                             drive("undercut second shot", paths.get(5), -1));
                     for (int leg = 0; leg < runs.size(); leg++) {

@@ -244,7 +244,7 @@ class AutoDeadlineSimTest {
     }
 
     private List<RoutineStep> adaptiveFirstThenSecond(double travelSeconds) {
-        var first = new RoutineStep.AimedShot(1.2, AutoRoutines.trenchBumpShotFinishSeconds(0, true));
+        var first = new RoutineStep.AimedShot(AutoRoutines.FIRST_VOLLEY_MIN_S, AutoRoutines.trenchBumpShotFinishSeconds(0, true));
         return List.of(new RoutineStep.WaitSeconds(travelSeconds),
                 new RoutineStep.AimedShotEither(first, first),
                 new RoutineStep.OnlyIfBefore(AutoRoutines.AUTO_DEADLINE_S - AutoRoutines.SWEEP_2_RESERVE_S,
@@ -261,17 +261,18 @@ class AutoDeadlineSimTest {
                         // The second command is constructed before the deferred first command;
                         // count only actual scheduled execution, not callback construction.
                         if (shots[0]++ == 0) {
-                            assertEquals(1.2, min, 1e-9);
+                            assertEquals(AutoRoutines.FIRST_VOLLEY_MIN_S, min, 1e-9);
                             firstMaximum[0] = max;
                         }
                     }), () -> fresh, () -> true, context().movingAim());
-            // Exactly enough for the longer 1.2 s minimum plus the retained .1 s handoff.
-            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.0), ctx);
-            double elapsed = run(command, 12);
-            assertTrue(firstMaximum[0] >= 1.2 && firstMaximum[0] <= 1.4 + 1e-9,
+            // Exactly enough for the 1.5 s minimum plus the retained .1 s handoff before the
+            // 8.8 s second admission (19.8 s deadline less the 11 s reserve).
+            Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(7.2), ctx);
+            double elapsed = run(command, 10);
+            assertTrue(firstMaximum[0] >= 1.5 && firstMaximum[0] <= 1.7 + 1e-9,
                     "arrival and scheduler handoff consume reserve before the window is supplied: " + firstMaximum[0]);
             assertEquals(2, shots[0], "late first arrival must still admit the complete next callback");
-            assertTrue(elapsed < 11.0, "no unused upper-bound wait is inserted: " + elapsed);
+            assertTrue(elapsed < 9.2, "no unused upper-bound wait is inserted: " + elapsed);
             assertStopped(command);
         }
     }
@@ -287,9 +288,9 @@ class AutoDeadlineSimTest {
                 }), () -> true, () -> true, context().movingAim());
         Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(0), ctx);
         double elapsed = run(command, 3);
-        assertEquals(3.25, firstMaximum[0], 1e-9);
+        assertEquals(4.0, firstMaximum[0], 1e-9);
         assertEquals(2, shots[0]);
-        assertTrue(elapsed >= 1.3 && elapsed < 1.8, "cleared first volley does not burn 3.25 s: " + elapsed);
+        assertTrue(elapsed >= 1.6 && elapsed < 2.1, "cleared first volley does not burn 4.0 s: " + elapsed);
         assertStopped(command);
     }
 
@@ -302,9 +303,9 @@ class AutoDeadlineSimTest {
                     (min, max) -> frc.lib.catalyst.command.Commands.waitSeconds(30).beforeStarting(() -> {
                         shots[0]++;
                         firstMaximum[0] = max;
-                        assertEquals(1.2, min, 1e-9);
+                        assertEquals(AutoRoutines.FIRST_VOLLEY_MIN_S, min, 1e-9);
                     }), () -> fresh, () -> true, context().movingAim());
-            // Beyond the feasible 9.0 s boundary; the next cycle cannot fit.
+            // Beyond the feasible 7.2 s boundary; the next cycle cannot fit.
             Command command = AutoRoutines.toCommand(adaptiveFirstThenSecond(9.7), ctx);
             double elapsed = run(command, 21);
             assertEquals(1, shots[0], "no second pass can start once its complete reserve no longer fits");
@@ -587,7 +588,7 @@ class AutoDeadlineSimTest {
         run(command, .2);
         assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
         assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
-        assertEquals(70.0, power.requested().driveSupplyA());
+        assertEquals(60.0, power.requested().driveSupplyA());
         assertEquals(0, aimCalls, "inclined path must retain its own heading");
         assertEquals(0, fallbackLimitCalls, "inclined travel is not yet a shooting leg");
 
@@ -615,7 +616,7 @@ class AutoDeadlineSimTest {
         run(command, .2);
         assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState());
         assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested());
-        assertEquals(70.0, power.requested().driveSupplyA());
+        assertEquals(60.0, power.requested().driveSupplyA());
         assertEquals(previousAimCalls, aimCalls);
         assertEquals(previousFallbackCalls, fallbackLimitCalls);
         assertTrue(aimEnded, "inclination must release moving aim");
@@ -682,8 +683,9 @@ class AutoDeadlineSimTest {
     }
 
     @Test
-    void deepCollectionMarkerPrespinsWithoutStoppingRollersDeployingHoodOrFeeding() throws Exception {
+    void firstCollectionMarkerStartsIntakeWithoutPrespinningTheShooter() throws Exception {
         for (boolean red : new boolean[] {false, true}) {
+            // First-pass prespin moved to the return handoff (11973e5); this marker only collects.
             var out = AutoRoutines.undercutPaths(false).get(0);
             int markerIndex = AutoRoutines.trenchBumpIntakeOutAt()[0];
             PathPoint marker = out.get(markerIndex);
@@ -718,14 +720,13 @@ class AutoDeadlineSimTest {
                             AutoRoutines.trenchBumpIntakeOutAt()[0], RobotRequest.START_INTAKE)), ctx);
             run(command, .24);
             var autoNt = org.wpilib.networktables.NetworkTableInstance.getDefault().getTable("Catalyst/Numbers/Auto");
-            assertEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState(),
+            assertNotEquals(RobotManagerState.WARMUP_SCORE, robot.robotManager.getState(),
                     () -> "red=" + red + " pose=" + robot.drive.getPose()
                             + " progress=" + autoNt.getEntry("ProgressM").getDouble(-1)
                             + " bump=" + autoNt.getEntry("BumpStatus").getString("")
                             + " lost=" + autoNt.getEntry("Lost").getString(""));
             assertEquals(frc.robot.managers.HopperManagerState.INTAKING, robot.hopperManager.getState());
             assertFalse(robot.hopperManager.operatorWantsStow());
-            assertTrue(robot.shooter.getMechanism().getSetpoint() > 0);
             assertEquals(PowerState.AUTO_FIRST_SEGMENT, power.requested(), "retain intake and drive allowances");
             assertTrue(assertInstanceOf(com.ctre.phoenix6.controls.VoltageOut.class,
                     robot.intake.getMechanism().getMotor().getTalonFX().getAppliedControl()).Output > 0);

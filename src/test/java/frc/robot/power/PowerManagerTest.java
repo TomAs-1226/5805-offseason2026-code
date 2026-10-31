@@ -35,7 +35,7 @@ class PowerManagerTest {
         assertEquals(85, PowerState.PRIORITIZE_INTAKE.intakeA, 0.0);
         assertEquals(10, PowerState.PRIORITIZE_INTAKE.tableDriveA, 0.0);
         for (PowerState s : PowerState.values()) {
-            assertEquals(s == PowerState.TURBO || s == PowerState.AUTO_FIRST_SEGMENT ? 70.0 : 40.0,
+            assertEquals(s == PowerState.TURBO ? 70.0 : s == PowerState.AUTO_FIRST_SEGMENT ? 60.0 : 40.0,
                     s.driveSupplyA(), 0.0, s.name());
         }
     }
@@ -44,7 +44,7 @@ class PowerManagerTest {
     void autoTravelGivesDriveItsCurrentAndScoringCutsDriveBeforeRaisingTransport() {
         PowerManager pm = new PowerManager(recordingChannels(), Runnable::run);
         pm.request(PowerState.AUTO_FIRST_SEGMENT);
-        assertTrue(writes.contains("DRIVE=70"));
+        assertTrue(writes.contains("DRIVE=60"));
         writes.clear();
         pm.request(PowerState.SCORING);
         assertTrue(writes.indexOf("DRIVE=40") < writes.indexOf("FEEDER=22"));
