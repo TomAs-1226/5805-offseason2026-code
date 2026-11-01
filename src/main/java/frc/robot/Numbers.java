@@ -581,7 +581,18 @@ public final class Numbers {
     }, com.ctre.phoenix6.Utils::getCurrentTimeSeconds);
     CatalystLog.log("Numbers/Auto/NavigationPoseSource", "PHOENIX_WHEEL_GYRO");
     autos = new NumbersAutos(drive,
-        new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot,
+        new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, new AutoRoutines.AimedShot() {
+              @Override
+              public CatalystCommand shoot(double minSeconds, double maxSeconds) {
+                return aimedShot(minSeconds, maxSeconds, null);
+              }
+
+              @Override
+              public CatalystCommand shoot(double minSeconds, double maxSeconds,
+                  java.util.function.Supplier<org.wpilib.math.geometry.Translation2d> target) {
+                return aimedShot(minSeconds, maxSeconds, target);
+              }
+            },
             // A camera fix accepted in the last three seconds: the wheels have had no time to wander.
             () -> localization.secondsSinceFix(Timer.getTimestamp()) < 3.0,
             () -> deploy.isFullyStowed(),
@@ -891,10 +902,9 @@ public final class Numbers {
    * pose is reset to it: the routines drive to field coordinates, and a pose vision never placed is
    * wherever the robot last was, or the origin. ResetPoseForAuto off leaves the pose alone.
    *
-   * <p>A camera that can see a tag as the routine starts always wins: the robot then knows where it is,
-   * wherever it was set down, and the path is joined from there. Only without one does a routine that
-   * starts in a trench fall back to its mark whatever the level says - the one shooter camera faces the
-   * guardrail from there, so a HEALTHY can only be left over from before the robot was carried in.
+   * <p>A routine that starts in a trench always starts from its mark, so Left and Right begin alike.
+   * For any other routine a camera that can see a tag as it starts wins: the robot then knows where it
+   * is, wherever it was set down, and the path is joined from there.
    */
   private void seedAutoStart(String name) {
     String from = "VISION";
@@ -909,6 +919,20 @@ public final class Numbers {
     boolean headingAgrees = start.isEmpty()
         || Math.abs(start.get().getRotation().minus(drive.getPose().getRotation()).getDegrees())
             <= 20.0;
+    // A trench sweep starts from its mark on both sides. Only the outpost-side trench has a tag in
+    // view there: CAMIS Q12 (Right) took a fix 24 cm and 3.5 degrees off the mark and drove a different
+    // route, while every Left match, blind, reset to the mark. Fixes on the way out correct either side.
+    if (autos.startsInTrench(name) && start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
+      Pose2d camera = drive.getPose();
+      drive.resetPose(start.get());
+      recordHeadingReference("AUTO START");
+      physics.seedMotionAtRest(start.get());
+      posePlaced = true;
+      CatalystLog.log("Numbers/Auto/StartCameraOffsetM", seeingATag
+          ? camera.getTranslation().getDistance(start.get().getTranslation()) : Double.NaN);
+      CatalystLog.log("Numbers/Auto/PoseFrom", seeingATag ? "START POSE (trench mark; camera logged)" : "START POSE");
+      return;
+    }
     if (seeingATag && headingAgrees) {
       from = "VISION";
     } else if (seeingATag || !shootingHeadingReferenced() || !localization.healthy() || autos.startsBlind(name)) {
@@ -1359,17 +1383,35 @@ public final class Numbers {
    * Missing CANrange feedback and RPM/aim pauses keep a loaded bounded volley available.
    */
   CatalystCommand aimedShot(double minSeconds, double maxSeconds) {
+    return aimedShot(minSeconds, maxSeconds, null);
+  }
+
+  /**
+   * As {@link #aimedShot(double, double)}, closing on {@code target} when the cameras show the robot
+   * stopped short of it (see {@link frc.robot.autos.VolleyCreep}); null holds the robot where it is.
+   */
+  CatalystCommand aimedShot(double minSeconds, double maxSeconds,
+      java.util.function.Supplier<org.wpilib.math.geometry.Translation2d> target) {
     double[] start = new double[1];
     AutoVolleyCompletion completion = new AutoVolleyCompletion();
+    frc.robot.autos.VolleyCreep creep = new frc.robot.autos.VolleyCreep();
     return drive.run(() -> {
+          double[] v = creep.velocity(drive.getPose().getTranslation(), target == null ? null : target.get());
+          boolean creeping = v[0] != 0 || v[1] != 0;
+          // The aim takes this as the path's velocity and still turns the robot onto the hub.
+          autoShotVelocity = creeping ? v : null;
+          CatalystLog.log("Numbers/Auto/VolleyCreeping", creeping);
           if (!aiming.drive(drivetrain)) {
-            drive.driveRobotCentric(0.0, 0.0, 0.0);
+            if (creeping) drive.driveFieldAbsolute(v[0], v[1], 0.0);
+            else drive.driveRobotCentric(0.0, 0.0, 0.0);
           }
         })
         .beforeStarting(() -> {
           start[0] = Timer.getTimestamp();
           completion.reset();
+          creep.reset();
         })
+        .finallyDo(interrupted -> autoShotVelocity = null)
         .untilTrue(() -> {
           boolean feeding = switch (hopperManager.getState()) {
             case SCORE, SCORE_AND_INTAKE, FEED, FEED_AND_INTAKE -> true;

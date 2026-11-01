@@ -74,6 +74,8 @@ class TrenchBumpAutoSimTest {
     var autoTopics = org.wpilib.networktables.NetworkTableInstance.getDefault().getTable("Catalyst/Numbers/Auto");
     String lastPath = "";
     String lastBlocker = "";
+    // Blue-frame trace for comparing sides and drawing the route: build/auto-sim/<routine>-<alliance>.csv
+    var trace = new StringBuilder("t,x,y,headingDeg,state,path\n");
     // 26 s: long enough to see how late it is, if it is.
     for (; loops < 900 && Scheduler.getDefault().isScheduledOrRunning(auto); loops++) {
       robot.periodic();
@@ -113,6 +115,9 @@ class TrenchBumpAutoSimTest {
         statesAtShot.add(robot.robotManager.getState().toString());
       }
       String state = robot.robotManager.getState().toString();
+      Pose2d blue = red ? frc.lib.catalyst.util.AllianceFlipUtil.flip(pose) : pose;
+      trace.append(String.format(java.util.Locale.ROOT, "%.3f,%.3f,%.3f,%.1f,%s,%s%n", t, blue.getX(), blue.getY(),
+          blue.getRotation().getDegrees(), state, path.replace(',', ';')));
       String blocker = robot.robotManager.blockedBy();
       if (!blocker.equals(lastBlocker) && state.contains("SCORE")) {
         var physics = robot.physics.analyze();
@@ -140,6 +145,10 @@ class TrenchBumpAutoSimTest {
             pose.getRotation().getDegrees(), robot.robotManager.getState(), robot.hopperManager.getState() + " " + robot.robotManager.blockedBy());
       }
     }
+    var traceFile = java.nio.file.Path.of("build", "auto-sim",
+        routine.label.replace(' ', '_') + (red ? "-red" : "-blue") + ".csv");
+    java.nio.file.Files.createDirectories(traceFile.getParent());
+    java.nio.file.Files.writeString(traceFile, trace);
     if (!Scheduler.getDefault().isScheduledOrRunning(auto)) {
       finishedAt = org.wpilib.system.Timer.getTimestamp() - startedAt;
     }
@@ -156,11 +165,11 @@ class TrenchBumpAutoSimTest {
         + ", skipped=" + autoTopics.getEntry("Skipped").getString("")
         + ", chose=" + autoTopics.getEntry("Chose").getString(""));
 
-    assertTrue(furthestX > 7.27 && furthestX < 7.54,
-        "the existing deep choice reaches its centerward collection strip at x7.35: furthest x " + furthestX);
-    // 0.15 m center-line buffer, matching SweepPathsTest.CORRIDOR_BUFFER_M.
-    assertTrue(furthestFootprintX <= frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 - .15,
-        "full deployed outline stays below the reserved partner corridor: " + furthestFootprintX);
+    assertTrue(furthestX > 7.90 && furthestX < 8.25,
+        "the second pass reaches its strip at x 8.00, past the first pass's 7.35: furthest x " + furthestX);
+    // The centre-line rule is off at this event; the outline's bound matches SweepPathsTest.CORRIDOR_BUFFER_M (-0.40).
+    assertTrue(furthestFootprintX <= frc.robot.field.RebuiltField.FIELD_LENGTH_X / 2 + .40,
+        "full deployed outline stays within its bound past the centre line: " + furthestFootprintX);
     String skipped = autoTopics.getEntry("Skipped").getString("");
     assertTrue(skipped.isEmpty(), "the revised short route must admit both passes: " + skipped);
     assertTrue(visitsToShot >= 1, "the first sweep reached its clear stationary-shot endpoint");

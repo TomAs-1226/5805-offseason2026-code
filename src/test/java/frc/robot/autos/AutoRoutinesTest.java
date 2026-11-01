@@ -65,10 +65,13 @@ class AutoRoutinesTest {
                         second.get(i).y(), EPS);
             }
             double deepest = second.stream().mapToDouble(PathPoint::x).max().orElseThrow();
-            assertEquals(7.25, deepest, EPS, "the U stays .10 m homeward of the 7.35 deep line");
-            assertEquals(6.35, second.getLast().x(), EPS);
-            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 5.464 : 5.464,
-                    second.getLast().y(), EPS, "the U exits directly onto the bump lane");
+            assertEquals(8.00, deepest, EPS, "the second strip runs past the first pass's 7.35, over the centre line");
+            assertEquals(8.00 - 2 * AutoRoutines.SECOND_U_RADIUS_M, second.getLast().x(), EPS);
+            assertEquals(right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - 4.90 : 4.90,
+                    second.getLast().y(), EPS, "the U ends on its hub-side arm, below the bump lane");
+            double bottom = second.stream().mapToDouble(p -> right
+                    ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - p.y() : p.y()).min().orElseThrow();
+            assertEquals(4.90 - AutoRoutines.SECOND_U_RADIUS_M, bottom, EPS, "the U curves toward the field's middle");
             var steps = AutoRoutines.undercutSteps(right);
             var firstOut = (RoutineStep.DrivePath) steps.stream()
                     .filter(RoutineStep.DrivePath.class::isInstance).findFirst().orElseThrow();
@@ -90,12 +93,13 @@ class AutoRoutinesTest {
             for (int leg : new int[] {1, 4}) {
                 var back = paths.get(leg);
                 assertEquals(right ? 90 : -90, back.get(0).headingDeg(), EPS);
-                for (int point = 1; point < back.size() - 1; point++) {
+                // The first return turns to the hub only from x 2.70, well clear of the ramp.
+                for (int point = 1; point < back.size() - (leg == 1 ? 2 : 1); point++) {
                     assertEquals(back.get(0).headingDeg(), back.get(point).headingDeg(), EPS,
                             "no preparatory bump-facing turn on either return");
                 }
                 int gate = AutoRoutines.bumpEntryGate(back);
-                assertEquals(leg == 1 ? 6.45 : 6.25, back.get(gate).x(), EPS);
+                assertEquals(leg == 1 ? 6.45 : 6.40, back.get(gate).x(), EPS);
                 assertEquals(.10, back.get(gate).gateM(), EPS);
                 assertEquals(leg == 1 ? 2.10 : 1.85, back.get(back.size() - 1).x(), EPS);
             }
@@ -157,7 +161,7 @@ class AutoRoutinesTest {
                         continue;
                     }
                     assertTrue(gate > 0, "a real authored entry gate must precede the crossing");
-                    double entryX = pathIndex == 1 ? 6.45 : 6.25;
+                    double entryX = pathIndex == 1 ? 6.45 : 6.40;
                     assertEquals(red ? frc.robot.field.RebuiltField.FIELD_LENGTH_X - entryX : entryX,
                             points.get(gate).x(), EPS, "only the actual pre-bump entry is relaxed");
                     var f = new PathFollower(points, PathFollower.Limits.DEFAULT);
@@ -581,7 +585,8 @@ class AutoRoutinesTest {
                     int marker = AutoRoutines.trenchBumpIntakeOutAt()[leg == 0 ? 0 : 1];
                     var collect = new RoutineStep.DrivePath("unchanged outward leg", paths.get(leg), 7,
                             marker, RobotRequest.START_INTAKE);
-                    assertEquals(deep && leg == 3, AutoRoutines.startsDeepCollectionWarmup(collect));
+                    // Both variants now share the deep second pass.
+                    assertEquals(leg == 3, AutoRoutines.startsDeepCollectionWarmup(collect));
                     assertFalse(AutoRoutines.startsDeepCollectionWarmup(new RoutineStep.DrivePath(
                             "earlier unsafe marker", paths.get(leg), 7, marker - 1, RobotRequest.START_INTAKE)));
                     assertFalse(AutoRoutines.startsDeepCollectionWarmup(new RoutineStep.DrivePath(
@@ -655,7 +660,7 @@ class AutoRoutinesTest {
                         assertEquals(back.bluePoints().size() - 2, back.shootFromPoint());
                         assertTrue(Math.hypot(back.bluePoints().get(back.shootFromPoint()).x()
                                 - back.bluePoints().getLast().x(), back.bluePoints().get(back.shootFromPoint()).y()
-                                - back.bluePoints().getLast().y()) >= 1.25 - EPS);
+                                - back.bluePoints().getLast().y()) >= .60 - EPS);
                     } else {
                         assertEquals(null, back.request(), "second return only prespins; it never feeds while travelling");
                         assertEquals(-1, back.requestAtPoint());

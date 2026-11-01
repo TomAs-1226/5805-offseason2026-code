@@ -125,6 +125,11 @@ public final class NumbersAutos {
     return SWEEPS.contains(name) || CENTER_AUTO_NAME.equals(name);
   }
 
+  /** A trench sweep or disruptor: placed on its mark, so the mark is the start on either side. */
+  boolean startsInTrench(String opModeName) {
+    return SWEEPS.contains(nameFor(opModeName));
+  }
+
   /** The op mode that runs whatever the dashboard chooser points at (Robot.SelectedOnDashboard). */
   static final String CHOOSER_OP_MODE = "Selected on dashboard";
 

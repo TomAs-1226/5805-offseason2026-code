@@ -404,9 +404,10 @@ public final class AutoRoutines {
                 }).withName("Center back-and-shoot");
     }
     /**
-     * Reserve trench departure, collecting bend, bump return and a stationary final volley. The
-     * full-auto sims measure that cycle at 9.3-9.6 s; the provisional 11 s cost Red Right its
-     * second pass on a 7.1 s first arrival. The 19.8 s deadline still bounds the final volley.
+     * Reserve trench departure, the deep strip and U, bump return and a stationary final volley.
+     * The route sims measure that cycle at 9.5 s with the 8.00 strip and its curved lane entry. A
+     * first volley ends when the hopper is empty (~2 s of feeding in CAMIS Q17), well before this
+     * admission limit. The 19.8 s deadline bounds the final volley.
      */
     static final double SWEEP_2_RESERVE_S = 10.5;
     private static final double SWEEP_2_LATEST_START_S = AUTO_DEADLINE_S - SWEEP_2_RESERVE_S;
@@ -443,6 +444,13 @@ public final class AutoRoutines {
          * the auto; 7.35 is the depth that crossed and scored both volleys in Q6.
          */
         static final Sweep DEEP = new Sweep(7.35, -90, 2.00);
+
+        /**
+         * The second pass: 0.65 m further in than the first, over the centre line (allowed at this
+         * event), through Fuel the first pass never reaches; its strip ends in the U. The follower
+         * carries ~12 cm past the line, leaving ~0.2 m to an opponent sweeping its own 7.35 line.
+         */
+        static final Sweep SECOND_DEEP = new Sweep(8.00, -90, 1.45);
 
         /** Where a sweep that begins at {@code startY} ends. */
         PathPoint end(double startY) {
@@ -481,8 +489,6 @@ public final class AutoRoutines {
     /** Where each sweep begins, across the field: the second further toward the field's middle (y 4.03). */
     private static final double SWEEP_1_START_Y = 6.85;
     private static final double SWEEP_2_START_Y = 6.35;
-    /** Deployed-intake clearance while the U turns; deepest point X7.25 as run in CAMIS Q6. */
-    private static final double SECOND_COLLECTION_INSET_M = .10;
 
     private static final Pose2d SWEEP_LEFT_START = new Pose2d(START_X, TRENCH_Y, Rotation2d.fromDegrees(-90));
     private static final Pose2d SWEEP_RIGHT_START =
@@ -514,14 +520,26 @@ public final class AutoRoutines {
         double heading = sweep.intakeDeg();
         return List.of(
                 end,
+                // Curve into the gate already on the lane and heading home: straight from the strip's
+                // end the robot reached x 6.45 11-16 cm off the lane, missed the gate and came back.
+                // At 2.6 m/s through the curve it still drifted 8 cm north and backed up for a run-up.
+                new PathPoint(7.05, 5.25, heading, 2.2),
+                new PathPoint(6.75, 5.44, heading, 2.2),
                 new PathPoint(6.45, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(6.15, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.55, BUMP_Y, heading, BUMP_SPEED),
                 // Hold collection yaw across the ramp. The physical controller checks the full
                 // deployed envelope and level IMU before handing yaw/feeding to the shot.
                 new PathPoint(3.35, BUMP_Y, heading, BUMP_SPEED),
+                // The shot's speed cap starts here, not at 3.35: CAMIS Q17 and Q22 crawled the last
+                // 1.25 m at 0.75 m/s for ~2 s and never fired on the move. Turn to the hub on the way.
+                new PathPoint(SHOT_APPROACH_X, BUMP_Y, SHOT_START_DEG, SHOT_APPROACH_SPEED),
                 new PathPoint(BUMP_OFF_X, BUMP_Y, SHOT_START_DEG, BUMP_SPEED));
     }
+
+    /** Where the first return's shooting stretch (and its speed cap) begins, and how fast it arrives there. */
+    private static final double SHOT_APPROACH_X = 2.70;
+    private static final double SHOT_APPROACH_SPEED = 1.5;
 
     /** Second return: cross at the first pass's working stance, then turn after physical clearance. */
     static List<PathPoint> trenchBumpLeftSecondReturn(Sweep sweep) {
@@ -529,36 +547,73 @@ public final class AutoRoutines {
         // Match the successful first crossing's sideways stance. Rotating the deployed intake
         // toward shot yaw here widened its footprint and stopped the real second return at the ramp.
         double heading = sweep.intakeDeg();
-        return List.of(
-                secondCollectionTurn(sweep).getLast(),
-                // The collecting U has already turned and lined up; continue straight into the ramp.
-                new PathPoint(6.25, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
+        List<PathPoint> back = new ArrayList<>(List.of(secondCollectionTurn(sweep).getLast()));
+        // Up the U's hub-side arm and round a quarter turn into the lane, arriving at the entry gate
+        // already heading home: a sharp corner there carried the robot off the lane and back.
+        double radius = laneTurnRadius(sweep);
+        double centerY = BUMP_Y - radius;
+        for (int i = 1; i <= 5; i++) {
+            double phi = Math.PI / 2 * i / 6.0;
+            back.add(new PathPoint(SECOND_LANE_GATE_X + radius * Math.cos(phi), centerY + radius * Math.sin(phi),
+                    heading, SECOND_U_SPEED));
+        }
+        back.addAll(List.of(
+                new PathPoint(SECOND_LANE_GATE_X, BUMP_Y, heading, BUMP_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(6.15, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.55, BUMP_Y, heading, BUMP_SPEED),
                 new PathPoint(3.35, BUMP_Y, heading, BUMP_SPEED),
                 // This remains beyond the conservative full-deployed-body clearance (~3.25 m).
-                new PathPoint(stopX, BUMP_Y, SHOT_START_DEG, BUMP_SPEED));
+                new PathPoint(stopX, BUMP_Y, SHOT_START_DEG, BUMP_SPEED)));
+        return List.copyOf(back);
     }
 
-    /** Twelve segments of a clockwise half-circle: eastward entry, southward collection, westward exit. */
+    /** The second return's bump-entry gate: 1.2 m of straight lane before the ramp. */
+    private static final double SECOND_LANE_GATE_X = 6.40;
+
+    /** The quarter turn from the U's arm into the lane, centred level with the strip's end. */
+    private static double laneTurnRadius(Sweep sweep) {
+        return BUMP_Y - (SWEEP_2_START_Y - sweep.lengthM());
+    }
+
+    /** The U spans the strip and the lane turn's start: (8.00 - 6.96) / 2 for the second pass. */
+    private static double uRadius(Sweep sweep) {
+        return (sweep.farX() - SECOND_LANE_GATE_X - laneTurnRadius(sweep)) / 2;
+    }
+
+    /**
+     * The second pass's U: its radius (0.52 m), and its speed. The bottom (y 4.38) curves toward the
+     * middle of the field (4.03). At 2.0 m/s the U asks 7.7 m/s^2 sideways and the lane turn 7.1;
+     * the old 0.9 m U at 2.6 asked 7.5.
+     */
+    static final double SECOND_U_RADIUS_M = uRadius(Sweep.SECOND_DEEP);
+    private static final double SECOND_U_SPEED = 2.0;
+
+    /**
+     * Down the strip and round the U: twelve segments of a clockwise half-circle from the strip's
+     * end, through its bottom toward the field's middle, and up its hub-side arm. The intake leads
+     * the strip and swings round to lead the bottom, then back to the crossing stance for the return.
+     */
     private static List<PathPoint> secondCollectionTurn(Sweep sweep) {
-        double radius = sweep.lengthM() / 2;
-        double centerX = sweep.farX() - radius - SECOND_COLLECTION_INSET_M;
-        double centerY = BUMP_Y + radius;
+        double radius = uRadius(sweep);
+        double centerX = sweep.farX() - radius;
+        double centerY = SWEEP_2_START_Y - sweep.lengthM();
         List<PathPoint> curve = new ArrayList<>();
-        double finalYawAdjustment = Math.IEEEremainder(sweep.intakeDeg() + 180, 360);
+        // Collect most of the strip at speed, then slow for the U.
+        curve.add(new PathPoint(sweep.farX(), centerY + .50, sweep.intakeDeg(), 3.0));
+        curve.add(new PathPoint(sweep.farX(), centerY, sweep.intakeDeg(), SECOND_U_SPEED));
         for (int i = 1; i <= 12; i++) {
             double t = i / 12.0;
-            double phi = Math.PI * (.5 - t);
-            double blend = Math.clamp(3 * t - 2, 0, 1);
-            blend = blend * blend * (3 - 2 * blend);
-            double heading = normalizeDegrees(-180 * t + finalYawAdjustment * blend);
+            double phi = -Math.PI * t;
+            // Hold the strip's heading until the whole outline is back on our side of the centre
+            // line (t .4, centre x 7.65), then swing the intake round toward the U's west arm.
+            double swing = Math.clamp((t - .4) / .6, 0, 1);
+            double heading = normalizeDegrees(sweep.intakeDeg() - 90 * Math.sin(Math.PI * swing));
             // Set the shared endpoint exactly, so the continuous runtime handoff retains
             // identical position/heading rather than depending on sin/cos roundoff.
             curve.add(i == 12
-                    ? new PathPoint(centerX, BUMP_Y, sweep.intakeDeg(), 2.6)
+                    ? new PathPoint(centerX - radius, centerY, sweep.intakeDeg(), SECOND_U_SPEED)
                     : new PathPoint(centerX + radius * Math.cos(phi),
-                            centerY + radius * Math.sin(phi), heading, 2.6));
+                            centerY + radius * Math.sin(phi), heading, SECOND_U_SPEED));
         }
         return List.copyOf(curve);
     }
@@ -573,11 +628,11 @@ public final class AutoRoutines {
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, SHOOTING_SPEED));
     }
 
-    /** The second departure approaches the trench while tucking, then collects directly at midfield. */
+    /**
+     * The second departure: back through the trench tucked, then out past the first pass's strip,
+     * across the centre line, and down a strip of its own into the U.
+     */
     static List<PathPoint> trenchBumpLeftSweep2(Sweep sweep) {
-        double radius = sweep.lengthM() / 2;
-        double centerX = sweep.farX() - radius - SECOND_COLLECTION_INSET_M;
-        double arcStartY = BUMP_Y + 2 * radius;
         return joined(List.of(
                 new PathPoint(TRENCH_MOUTH_X, TRENCH_MOUTH_Y, SHOT_START_DEG, TRENCH_SPEED),
                 // Complete the lateral approach well behind the barrier before accelerating through
@@ -588,10 +643,14 @@ public final class AutoRoutines {
                 // Full-tuck and heading checks remain at the original home-side entry gate.
                 new PathPoint(3.30, TRENCH_Y, -90, TRENCH_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(TRENCH_EXIT_X, TRENCH_Y, -90, TRENCH_SPEED),
-                // Turn only on clear floor, then enter the wide collecting U heading east.
-                new PathPoint(6.10, TRENCH_Y, -90, 2.2),
-                new PathPoint(centerX - .25, arcStartY, -30, 2.2),
-                new PathPoint(centerX, arcStartY, 0, 2.6)), secondCollectionTurn(sweep));
+                // Past the first strip, then a gradual turn down: a single corner at 2.4 m/s carried
+                // the robot 13 cm past the strip's line in the route sims.
+                new PathPoint(sweep.farX() - .60, 7.30, -90, 2.6),
+                new PathPoint(sweep.farX() - .20, 7.05, -90, 2.4),
+                new PathPoint(sweep.farX(), 6.75, -90, 2.2),
+                // Align at the top of the strip, entered southward: the U comes back west past the
+                // corner above, and a gate there would rearm when its arm crossed that plane.
+                new PathPoint(sweep.farX(), SWEEP_2_START_Y, -90, 2.8).gated(BUMP_GATE_M)), secondCollectionTurn(sweep));
     }
 
     private static final int INTAKE_OUT_AT_SWEEP_2 = 3;
@@ -636,8 +695,8 @@ public final class AutoRoutines {
      */
     static List<List<PathPoint>> trenchBumpPaths(boolean right, boolean deep) {
         Sweep sweep = deep ? Sweep.DEEP : Sweep.SHALLOW;
-        if (deep) return sweepPaths(right, sweep, new Sweep(Sweep.DEEP.farX(), -90, 1.80));
-        return sweepPaths(right, sweep, new Sweep(7.52, -105, 1.20));
+        // Either first pass is followed by the same deep second pass.
+        return sweepPaths(right, sweep, Sweep.SECOND_DEEP);
     }
 
     /** Compatibility alias for the deep two-pass collection paths, now closer to midfield. */
@@ -646,9 +705,8 @@ public final class AutoRoutines {
     }
 
     private static List<List<PathPoint>> sweepPaths(boolean right, Sweep sweep, Sweep secondSweep) {
-        // A full deep sweep twice plus two bounded volleys exceeds the 19.8 s deadline. The second
-        // pass retains its validated shorter collection line. The first pass gets the deeper mouth;
-        // giving the second the square/deeper line overshot the centre exclusion and its time reserve.
+        // The second pass is a different line from the first: deeper, over the centre line, with a
+        // shorter strip that ends in a U, so both passes and two volleys fit the 19.8 s deadline.
         var secondOut = trenchBumpLeftSweep2(secondSweep);
         var secondBack = trenchBumpLeftSecondReturn(secondSweep);
         var secondStop = secondBack.getLast();
@@ -660,6 +718,13 @@ public final class AutoRoutines {
     }
 
     private static final double PATH_TIMEOUT_S = 7.0;
+
+    /**
+     * Where the last bump return was sent to stop (field, blue origin), for its volley to close on
+     * once the cameras correct the pose; null after any other leg.
+     */
+    private static final java.util.concurrent.atomic.AtomicReference<org.wpilib.math.geometry.Translation2d>
+            VOLLEY_TARGET = new java.util.concurrent.atomic.AtomicReference<>();
 
     private static final java.util.concurrent.atomic.AtomicBoolean BUMP_ENGAGED =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -1224,7 +1289,7 @@ public final class AutoRoutines {
             }, ctx.drive()).withName("Final volley until clear or auto deadline");
         }
         return ctx.aimedShot() != null
-                ? ctx.aimedShot().shoot(a.minSeconds(), a.maxSeconds())
+                ? ctx.aimedShot().shoot(a.minSeconds(), a.maxSeconds(), VOLLEY_TARGET::get)
                 : Commands.waitSeconds(a.maxSeconds());
     }
 
@@ -1347,6 +1412,8 @@ public final class AutoRoutines {
         boolean secondTrenchCollection = handoff != null && startsDeepCollectionWarmup(handoff.collection());
         var activePoints = new java.util.concurrent.atomic.AtomicReference<List<PathPoint>>();
         boolean bumpPath = containsBumpCrossing(step.bluePoints());
+        // The hood comes up at the first clear point after the ramp, ahead of any shooting stretch.
+        int hoodPoint = step.shootFromPoint() > 0 ? step.shootFromPoint() - 1 : step.bluePoints().size() - 2;
         int bumpEntry = bumpEntryGate(step.bluePoints());
         boolean deployedBump = !retainTuck && step.bumpMode() == RoutineStep.BumpMode.DEPLOYED;
         boolean collectionPrespin = startsDeepCollectionWarmup(step);
@@ -1476,7 +1543,7 @@ public final class AutoRoutines {
                     // Prepare the hood during the clear return instead of paying its whole travel
                     // time after stopping. This warm-up flag cannot request conveyor feeding.
                     ctx.robotManager().setAutoWarmupClearForHood(bumpPath && levelForShot
-                            && out.progressM() >= follower[0].distanceAt(step.bluePoints().size() - 2));
+                            && out.progressM() >= follower[0].distanceAt(hoodPoint));
                     boolean shooting = levelForShot && step.shootFromPoint() >= 0
                             && out.progressM() >= follower[0].distanceAt(step.shootFromPoint());
                     boolean preparing = levelForShot && step.requestAtPoint() >= 0
@@ -1573,6 +1640,8 @@ public final class AutoRoutines {
                             .map(p -> flip ? flipped(p) : p)
                             .toList();
                     activePoints.set(points);
+                    VOLLEY_TARGET.set(bumpPath && step.bluePoints().getLast().x() < RebuiltField.BLUE_HUB_CENTER.getX()
+                            ? new org.wpilib.math.geometry.Translation2d(points.getLast().x(), points.getLast().y()) : null);
                     follower[0] = new PathFollower(points, PathFollower.Limits.DEFAULT);
                     watchdog[0] = new BumpWatchdog();
                     if (bumpPath) {
@@ -1841,6 +1910,12 @@ public final class AutoRoutines {
     @FunctionalInterface
     public interface AimedShot {
         CatalystCommand shoot(double minSeconds, double maxSeconds);
+
+        /** As {@link #shoot(double, double)}, closing on {@code target} (field, blue origin; null: none). */
+        default CatalystCommand shoot(double minSeconds, double maxSeconds,
+                java.util.function.Supplier<org.wpilib.math.geometry.Translation2d> target) {
+            return shoot(minSeconds, maxSeconds);
+        }
     }
 
     @FunctionalInterface

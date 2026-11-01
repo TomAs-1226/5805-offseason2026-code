@@ -26,8 +26,11 @@ import org.junit.jupiter.api.Test;
  * points as PathPlanner path files, to look at before the robot ever moves.
  */
 class SweepPathsTest {
-    /** Deployed-outline buffer from the center line in the route sims (was 0.40; the field-run 7.35 line needs 0.15). */
-    static final double CORRIDOR_BUFFER_M = .15;
+    /**
+     * Deployed-outline buffer from the center line in the route sims; negative is past it. The
+     * centre-line rule is off at this event, and the second pass's 8.00 strip reaches ~0.3 m over.
+     */
+    static final double CORRIDOR_BUFFER_M = -.40;
 
 
     private static final double DT = 0.02;
@@ -261,9 +264,11 @@ class SweepPathsTest {
                 }
             } else {
                 for (double[] c : quad) {
-                    // G403: nothing of the robot goes over the centre line in auto.
-                    assertTrue(c[0] < L / 2 - 0.05, String.format(
-                            "%s is at the centre line at t=%.2f: a corner at x=%.6f (bound %.6f), pose=%s", run.label, s.t(), c[0], L / 2 - .05, s));
+                    // G403 (nothing over the centre line in auto) is off at this event: the bound
+                    // is the deep second pass's, CORRIDOR_BUFFER_M past the line.
+                    assertTrue(c[0] < L / 2 - CORRIDOR_BUFFER_M, String.format(
+                            "%s is past its centre-line bound at t=%.2f: a corner at x=%.6f (bound %.6f), pose=%s",
+                            run.label, s.t(), c[0], L / 2 - CORRIDOR_BUFFER_M, s));
                 }
             }
             for (Box box : SOLID) {
@@ -565,8 +570,7 @@ class SweepPathsTest {
         assertEquals(2.6, shallow.get(0).get(4).maxSpeedMps(), 1e-9);
         assertEquals(.50, Math.hypot(shallow.get(0).get(4).x() - shallow.get(0).get(3).x(),
                 shallow.get(0).get(4).y() - shallow.get(0).get(3).y()), 1e-9);
-        assertEquals(2.2, shallow.get(3).get(4).maxSpeedMps(), 1e-9);
-        assertEquals(2.2, shallow.get(3).get(5).maxSpeedMps(), 1e-9);
+        assertEquals(deep.get(3), shallow.get(3), "both variants share the deep second pass");
         assertEquals(2.2, deep.get(0).get(2).maxSpeedMps(), 1e-9);
         assertEquals(2.2, deep.get(0).get(3).maxSpeedMps(), 1e-9);
         var deepFirst = deep.get(0);
@@ -575,9 +579,9 @@ class SweepPathsTest {
         assertEquals(deepFirst.get(deepFar).x() - .55, deepFirst.get(deepFar - 1).x(), 1e-9,
                 "retain the original direct gated approach without a skippable intermediate corner");
         assertEquals(2.6, deepFirst.get(deepFar + 1).maxSpeedMps(), 1e-9);
-        assertEquals(2.2, deep.get(3).get(4).maxSpeedMps(), 1e-9,
-                "both hub-side corners brake before the outward component can overshoot the corridor");
-        assertEquals(2.2, deep.get(3).get(5).maxSpeedMps(), 1e-9);
+        assertEquals(2.6, deep.get(3).get(4).maxSpeedMps(), 1e-9,
+                "the second pass's corners brake before the strip, as the first pass's do");
+        assertEquals(2.4, deep.get(3).get(5).maxSpeedMps(), 1e-9);
         assertEquals(.50, Math.hypot(deepFirst.get(deepFar + 1).x() - deepFirst.get(deepFar).x(),
                 deepFirst.get(deepFar + 1).y() - deepFirst.get(deepFar).y()), 1e-9);
         for (List<List<PathPoint>> paths : List.of(shallow, deep)) {
@@ -585,7 +589,7 @@ class SweepPathsTest {
             assertEquals(3.6, firstOut.get(firstOut.size() - 1).maxSpeedMps(), 1e-9);
             // The second collection U flows straight into its return at the U's own pace.
             List<PathPoint> secondOut = paths.get(3);
-            assertEquals(2.6, secondOut.get(secondOut.size() - 1).maxSpeedMps(), 1e-9);
+            assertEquals(2.0, secondOut.get(secondOut.size() - 1).maxSpeedMps(), 1e-9);
             List<PathPoint> back = paths.get(1);
             double stopX = back.get(back.size() - 1).x();
             double brakeStartsX = stopX + AutoRoutines.BUMP_SPEED * AutoRoutines.BUMP_SPEED
@@ -626,7 +630,8 @@ class SweepPathsTest {
                     var points = paths.get(leg);
                     var start = points.get(points.size() - 2);
                     var end = points.get(points.size() - 1);
-                    assertTrue(Math.hypot(start.x() - end.x(), start.y() - end.y()) >= 1.25 - 1e-9);
+                    // The first return's stretch now begins at x 2.70 and arrives at speed.
+                    assertTrue(Math.hypot(start.x() - end.x(), start.y() - end.y()) >= (leg == 1 ? .60 : 1.25) - 1e-9);
                     var run = drive("moving return", points, 0, null, 0, points.size() - 2);
                     double firstMovingAt = run.samples.stream().filter(s -> s.x <= start.x())
                             .findFirst().orElseThrow().t;
@@ -747,7 +752,7 @@ class SweepPathsTest {
         assertEquals(3, AutoRoutines.trenchBumpIntakeOutAt()[2]);
         for (boolean deep : new boolean[] {false, true}) {
             var left = AutoRoutines.trenchBumpPaths(false, deep).get(3);
-            assertEquals(19, left.size());
+            assertEquals(22, left.size());
             // Home-side lead-in: square before the post, and slow enough not to carry into the wall.
             assertEquals(2.60, left.get(1).x(), 1e-9);
             assertEquals(7.45, left.get(1).y(), 1e-9);
@@ -775,7 +780,7 @@ class SweepPathsTest {
                             Sample a = canonical.samples().get(sample);
                             double[][] quad = outline(a, sample >= canonical.intakeFrom());
                             for (double[] c : quad) assertTrue(
-                                    (deep ? L / 2 - CORRIDOR_BUFFER_M : L / 2 - .05) - c[0] >= .02,
+                                    L / 2 - CORRIDOR_BUFFER_M - c[0] >= .02,
                                     "retain extra tracking margin inside the unchanged boundary: " + a);
                             boolean mouthInFuel = false;
                             for (int i = 0; i < 2; i++) mouthInFuel |= quad[i][0] > FUEL.x0 && quad[i][0] < FUEL.x1
@@ -895,7 +900,7 @@ class SweepPathsTest {
                         var canonical = red ? new Run(run.label(), blue.get(leg), run.samples().stream()
                                 .map(s -> new Sample(s.t(), L - s.x(), W - s.y(),
                                         Math.IEEEremainder(s.headingDeg() + 180, 360), s.speed())).toList(), run.intakeFrom()) : run;
-                        assertArrivesAndTouchesNothing(canonical, 7.0);
+                        assertArrivesAndTouchesNothing(canonical, 7.0, true);
                         double fuelContact = 0;
                         for (Sample s : canonical.samples()) {
                             double[][] quad = outline(s, true); // Full deployed envelope throughout bump travel.

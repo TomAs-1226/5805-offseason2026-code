@@ -253,25 +253,34 @@ class NumbersLocalizationSimTest {
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);
     assertEquals("START POSE", nt("/Catalyst/Numbers/Auto/PoseFrom"));
 
-    // Set down off its mark but pointing the way the routine starts: the camera's pose stands.
+    // A trench sweep set down off its mark with a tag in view still starts from its mark, so Left
+    // (no tag in view) and Right (an outpost tag in view) start alike; the camera's offset is logged.
     useTags.setBoolean(true);
     Pose2d offTheMark = new Pose2d(elsewhere.getTranslation(), start.getRotation());
     placeAtRest(robot, offTheMark);
     awaitFreshPlacement(robot, Timer.getTimestamp());
     robot.autonomous("Left deep 2-sweep", true,
         () -> activeRobot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_DEEP));
+    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05, diagnostic(robot));
+    assertEquals("START POSE (trench mark; camera logged)", nt("/Catalyst/Numbers/Auto/PoseFrom"));
+
+    // Any other placed routine: off its mark but pointing the way it starts, the camera's pose stands.
+    String center = NumbersAutos.CENTER_AUTO_NAME;
+    Pose2d centerStart = robot.autos.startPoseFor(center).orElseThrow();
+    placeAtRest(robot, new Pose2d(elsewhere.getTranslation(), centerStart.getRotation()));
+    awaitFreshPlacement(robot, Timer.getTimestamp());
+    robot.autonomous(center, true, () -> activeRobot.autos.centerBackAndShoot());
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(elsewhere.getTranslation()), 0.05, diagnostic(robot));
     assertEquals("VISION", nt("/Catalyst/Numbers/Auto/PoseFrom"));
 
     // A heading a quarter turn from the routine's - a robot switched on where it was set down - is a
     // camera pose worked out from the wrong heading: the mark wins.
     placeAtRest(robot, new Pose2d(elsewhere.getTranslation(),
-        start.getRotation().plus(Rotation2d.fromDegrees(90.0))));
+        centerStart.getRotation().plus(Rotation2d.fromDegrees(90.0))));
     awaitFreshPlacement(robot, Timer.getTimestamp());
-    robot.autonomous("Left deep 2-sweep", true,
-        () -> activeRobot.autos.routine(frc.robot.autos.AutoRoutines.Routine.LEFT_DEEP));
-    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(start.getTranslation()), 0.05);
-    assertEquals(0.0, robot.drive.getPose().getRotation().minus(start.getRotation()).getDegrees(), 1.0);
+    robot.autonomous(center, true, () -> activeRobot.autos.centerBackAndShoot());
+    assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(centerStart.getTranslation()), 0.05);
+    assertEquals(0.0, robot.drive.getPose().getRotation().minus(centerStart.getRotation()).getDegrees(), 1.0);
     assertEquals("START POSE (the heading was not the routine's)", nt("/Catalyst/Numbers/Auto/PoseFrom"));
     } finally {
       if (robot != null) robot.endTeleop();
