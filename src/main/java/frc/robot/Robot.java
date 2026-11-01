@@ -141,6 +141,24 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Left trench preload 1-pass", group = "Numbers",
+              description = "Depot trench: preload, deep pass, central volley, end centre")
+  public static class LeftTrenchPreload extends CommandOpMode {
+    public LeftTrenchPreload() {
+      super(() -> ROBOT.autonomous("Left trench preload 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_TRENCH_PRELOAD)));
+    }
+  }
+
+  @Autonomous(name = "Right trench preload 1-pass", group = "Numbers",
+              description = "Outpost trench: preload, deep pass, central volley, end centre")
+  public static class RightTrenchPreload extends CommandOpMode {
+    public RightTrenchPreload() {
+      super(() -> ROBOT.autonomous("Right trench preload 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_TRENCH_PRELOAD)));
+    }
+  }
+
   @Autonomous(name = "Left trench disruptor", group = "Numbers",
               description = "Depot trench start: tucked bumper curve toward midfield")
   public static class LeftTrenchDisruptor extends CommandOpMode {

@@ -1,6 +1,7 @@
 package frc.robot.autos;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import frc.robot.field.RebuiltField;
@@ -827,6 +828,78 @@ class SweepPathsTest {
     }
 
     @Test
+    void trenchPreloadStartsOutsideTheHoodZoneAndTurnsOntoTheHubClearOfWallAndBarrier() {
+        for (boolean right : new boolean[] {false, true}) {
+            double y = right ? W - AutoRoutines.PRELOAD_LANE_Y : AutoRoutines.PRELOAD_LANE_Y;
+            double x = AutoRoutines.PRELOAD_START_X;
+            assertFalse(RebuiltField.inTrench(new org.wpilib.math.geometry.Translation2d(x, y)),
+                    "the hood may rise for the preload only outside the trench zone");
+            assertEquals(3.978, x + WIDTH / 2, .002, "outer bumper on the starting line");
+            double start = right ? -AutoRoutines.PRELOAD_START_DEG : AutoRoutines.PRELOAD_START_DEG;
+            double blueY = AutoRoutines.PRELOAD_LANE_Y;
+            double shot = AutoRoutines.shotHeadingDeg(x, blueY);
+            double aim = right ? -shot : shot;
+            System.out.printf("[preload] right=%s start (%.3f, %.3f) heading %.1f -> %.1f, %.3f m from the hub%n",
+                    right, x, y, start, aim, Math.hypot(LINE_X - x, W / 2 - y));
+            // Every heading the turn onto the hub passes through: the tucked outline stays inside the field
+            // and off the barrier beside the trench.
+            for (int k = 0; k <= 20; k++) {
+                double h = start + (aim - start) * k / 20.0;
+                double[][] quad = outline(new Sample(0, x, y, h, 0), false);
+                for (double[] c : quad) {
+                    assertTrue(c[1] > 0.03 && c[1] < W - 0.03, "turning onto the hub meets the guardrail at " + h);
+                }
+                for (Box box : SOLID) assertFalse(overlaps(quad, box), "turning onto the hub meets the " + box.name());
+            }
+        }
+    }
+
+    @Test
+    void trenchPreloadDrivesItsOneDeepPassToTheCentreClearOnBothSidesAndAlliances() {
+        AutoRoutines.centerStart(false);
+        for (boolean right : new boolean[] {false, true}) {
+            for (boolean red : new boolean[] {false, true}) {
+                var blue = AutoRoutines.preloadPaths(right);
+                var paths = red ? blue.stream().map(p -> p.stream().map(AutoRoutines::flipped).toList()).toList() : blue;
+                List<Run> runs = List.of(
+                        drive("preload pass out", paths.get(0), AutoRoutines.PRELOAD_INTAKE_OUT_AT),
+                        drive("preload return", paths.get(1), 0),
+                        drive("preload to centre", paths.get(2), -1));
+                double clock = 0;
+                for (int leg = 0; leg < runs.size(); leg++) {
+                    Run run = runs.get(leg);
+                    Run canonical = red ? new Run(run.label(), blue.get(leg), run.samples().stream()
+                            .map(a -> new Sample(a.t(), L - a.x(), W - a.y(),
+                                    Math.IEEEremainder(a.headingDeg() + 180, 360), a.speed())).toList(), run.intakeFrom()) : run;
+                    assertArrivesAndTouchesNothing(canonical, 7, true);
+                    clock += run.seconds();
+                    double fuel = 0;
+                    for (int i = 0; i < canonical.samples().size(); i++) {
+                        Sample a = canonical.samples().get(i);
+                        double[][] q = outline(a, canonical.intakeOut(i));
+                        boolean in = false;
+                        for (double[] c : new double[][] {q[0], q[1]}) {
+                            in |= c[0] > FUEL.x0 && c[0] < FUEL.x1 && c[1] > FUEL.y0 && c[1] < FUEL.y1;
+                        }
+                        if (in && canonical.intakeOut(i)) fuel += a.speed() * DT;
+                    }
+                    System.out.printf("[preload right=%s red=%s] %-18s %.2f s, done at %.2f s driving, intake-in-Fuel %.2f m%n",
+                            right, red, run.label(), run.seconds(), clock, fuel);
+                    if (leg == 0) assertTrue(fuel > 1.5, "the one pass sweeps the Fuel: " + fuel);
+                }
+                // Driving plus the preload's and the central volley's bounded windows fits inside auto.
+                double planned = clock + AutoRoutines.PRELOAD_MAX_S + 3.25;
+                System.out.printf("[preload right=%s red=%s] driving %.2f s, planned with both volleys at most %.2f s%n",
+                        right, red, clock, planned);
+                assertTrue(planned < AutoRoutines.AUTO_DEADLINE_S, "the whole routine fits: " + planned);
+                var end = blue.get(2).getLast();
+                assertEquals(L / 2, end.x(), 1e-9);
+                assertEquals(W / 2, end.y(), 1e-9, "it ends at the field's centre, level with the hub");
+            }
+        }
+    }
+
+    @Test
     void theWholeRoutineFitsInAutoAndIsDrawn() throws IOException {
         Path dir = Path.of("build", "autos");
         Files.createDirectories(dir.resolve("pathplanner").resolve("paths"));
@@ -1131,6 +1204,11 @@ class SweepPathsTest {
                     }
                 }
                 case RoutineStep.WaitSeconds wait -> { phase.put("type", "wait"); phase.put("seconds", wait.seconds()); }
+                case RoutineStep.PresetShot preset -> {
+                    phase.put("type", "preset_shot"); phase.put("minSeconds", preset.minSeconds());
+                    phase.put("maxSeconds", preset.maxSeconds());
+                }
+                case RoutineStep.Glide glide -> phase.put("type", "glide");
                 case RoutineStep.DriveTo target -> {
                     phase.put("type", "drive_to_pose"); phase.put("label", target.label());
                     phase.put("targetBlue", catalogPose(target.blueTarget()));

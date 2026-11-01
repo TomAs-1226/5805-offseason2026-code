@@ -98,4 +98,18 @@ public sealed interface RoutineStep {
 
     /** Ask the power manager for {@code state}, as 581's autos do; RobotManager's next transition replaces it. */
     record Power(frc.robot.power.PowerState state) implements RoutineStep {}
+
+    /**
+     * The preload from the start: turn the shooter onto the hub from the pose (the mark, or a camera
+     * fix where one is in view) and fire at the shot table's setting for the pose's distance, with no
+     * camera-qualified aim to wait for. At least {@code minSeconds}, then until the hopper is clear,
+     * {@code maxSeconds} at most.
+     */
+    record PresetShot(double minSeconds, double maxSeconds) implements RoutineStep {}
+
+    /**
+     * From here to the end of auto the drivetrain may coast: if auto ends with the robot still
+     * driving, it glides on instead of braking. Teleop always starts braked.
+     */
+    record Glide() implements RoutineStep {}
 }

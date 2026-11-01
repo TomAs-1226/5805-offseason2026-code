@@ -719,6 +719,25 @@ public final class AutoRoutines {
 
     private static final double PATH_TIMEOUT_S = 7.0;
 
+    /** Set by a routine's {@link RoutineStep.Glide}: the drivetrain may coast until teleop. */
+    private static final java.util.concurrent.atomic.AtomicBoolean GLIDE =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Whether the running (or just-ended) auto asked to glide into teleop. */
+    public static boolean glideRequested() {
+        return GLIDE.get();
+    }
+
+    /** Teleop has the robot: no glide. */
+    public static void endGlide() {
+        GLIDE.set(false);
+    }
+
+    /** No drive request at all: the modules go neutral, and coast when the glide has set coast. */
+    private static void release(SwerveSubsystem drive) {
+        drive.getDrivetrain().setControl(new com.ctre.phoenix6.swerve.SwerveRequest.Idle());
+    }
+
     /**
      * Where the last bump return was sent to stop (field, blue origin), for its volley to close on
      * once the cameras correct the pose; null after any other leg.
@@ -835,6 +854,166 @@ public final class AutoRoutines {
             }
         }
         return List.copyOf(steps);
+    }
+
+    // ============================================================================================
+    // Trench preload, one pass (planned with 5199 and 9408, 2026-11-01)
+    // ============================================================================================
+
+    /**
+     * Set down square at the trench, alliance side of it: the outer bumper on the starting line
+     * (x 3.978 - 0.451), centred in the trench lane, front to the guardrail and the shooter facing the
+     * field. Outside the trench zone (x 3.69-5.57) the hood may rise, so the preload can be shot here.
+     */
+    public static final double PRELOAD_START_X = 3.527;
+    static final double PRELOAD_LANE_Y = 7.42;
+    static final double PRELOAD_START_DEG = 90;
+    private static final Pose2d PRELOAD_LEFT_START =
+            new Pose2d(PRELOAD_START_X, PRELOAD_LANE_Y, Rotation2d.fromDegrees(PRELOAD_START_DEG));
+    private static final Pose2d PRELOAD_RIGHT_START = new Pose2d(PRELOAD_START_X,
+            RebuiltField.FIELD_WIDTH_Y - PRELOAD_LANE_Y, Rotation2d.fromDegrees(-PRELOAD_START_DEG));
+
+    /** The preload: fire as soon as the shooter is on the hub, done when the hopper is clear. */
+    static final double PRELOAD_MIN_S = .8;
+    static final double PRELOAD_MAX_S = 3.0;
+
+    /** The one pass's strip: the second pass's 8.00 line, its U and lane turn. */
+    private static final Sweep PRELOAD_PASS = Sweep.SECOND_DEEP;
+    /**
+     * Where the swing to the strip happens: 0.22 m off the trench lane, so the robot's corner clears
+     * the guardrail while it turns (from the lane it reaches 8.04 of the field's 8.07), and the
+     * quarter turn from there down into the strip.
+     */
+    static final double PRELOAD_SWING_Y = 7.20;
+    static final double PRELOAD_TOP_TURN_RADIUS_M = .75;
+
+    /** The second shot: nearer the middle of our alliance zone than the bump-lane stop, 2.35 m from the hub. */
+    public static final double CENTRAL_SHOT_X = 2.30;
+    public static final double CENTRAL_SHOT_Y = 4.35;
+
+    /** The end: the field's centre, level with the hub. */
+    public static final double PRELOAD_END_X = RebuiltField.FIELD_LENGTH_X / 2;
+    public static final double PRELOAD_END_Y = RebuiltField.FIELD_WIDTH_Y / 2;
+
+    /** The rear-facing shot heading at a blue-frame point, deg: the shooter at the hub's centre. */
+    static double shotHeadingDeg(double x, double y) {
+        double hubX = RebuiltField.BLUE_HUB_CENTER.getX(), hubY = RebuiltField.BLUE_HUB_CENTER.getY();
+        return normalizeDegrees(Math.toDegrees(Math.atan2(hubY - y, hubX - x)) + 180);
+    }
+
+    /**
+     * Out through the trench square, then a quarter turn into the strip with the intake swinging round
+     * from the guardrail to lead it, down the strip and round the U. Ends on the U's hub-side arm.
+     */
+    static List<PathPoint> preloadLeftOut() {
+        double r = PRELOAD_TOP_TURN_RADIUS_M;
+        double farX = PRELOAD_PASS.farX();
+        double centerX = farX - r, centerY = PRELOAD_SWING_Y - r;
+        List<PathPoint> out = new ArrayList<>(List.of(
+                new PathPoint(PRELOAD_START_X, PRELOAD_LANE_Y, PRELOAD_START_DEG, 1.6),
+                // Square and tucked before the trench arm at x 4.03.
+                new PathPoint(3.70, PRELOAD_LANE_Y, PRELOAD_START_DEG, TRENCH_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(TRENCH_EXIT_X, PRELOAD_LANE_Y, PRELOAD_START_DEG, TRENCH_SPEED)));
+        // The heading turns 180 degrees clockwise from the trench exit, so the intake swings through
+        // the direction of travel: asked for nearly all of it on the drift, the turn runs at its
+        // 4.5 rad/s limit (0.7 s) and is square well before any of the robot is over the centre line,
+        // where nothing may still be turning with its intake out. Through 120 degrees first, so the
+        // half turn can only go clockwise.
+        double driftX = TRENCH_EXIT_X + .55;
+        out.add(new PathPoint(driftX, PRELOAD_SWING_Y, PRELOAD_START_DEG - 120, 1.8));
+        out.add(new PathPoint(centerX, PRELOAD_SWING_Y, PRELOAD_PASS.intakeDeg(), 1.8));
+        for (int i = 1; i <= 6; i++) {
+            double phi = Math.PI / 2 * (1 - i / 6.0);
+            // 2.2 m/s round the 0.75 m turn: 6.5 m/s^2 sideways, without carrying past the strip's line.
+            out.add(new PathPoint(centerX + r * Math.cos(phi), centerY + r * Math.sin(phi),
+                    PRELOAD_PASS.intakeDeg(), 2.2));
+        }
+        // Aligned at the top of the strip, entered southward, as the deep second pass is.
+        out.add(new PathPoint(farX, SWEEP_2_START_Y, PRELOAD_PASS.intakeDeg(), 3.0).gated(BUMP_GATE_M));
+        out.addAll(secondCollectionTurn(PRELOAD_PASS));
+        return List.copyOf(out);
+    }
+
+    /**
+     * The point of that path where the intake comes out: past the trench and turned off the guardrail.
+     * At the trench exit the front still faces the guardrail, 0.22 m away, and the intake would reach it.
+     */
+    static final int PRELOAD_INTAKE_OUT_AT = 4;
+
+    /**
+     * Round into the lane, over the bump in the crossing stance, then on to the central shot, turning
+     * the shooter onto the hub on the way. No shot on the move: it arrives at full travel speed.
+     */
+    static List<PathPoint> preloadLeftReturn() {
+        List<PathPoint> lane = trenchBumpLeftSecondReturn(PRELOAD_PASS);
+        List<PathPoint> back = new ArrayList<>(lane.subList(0, lane.size() - 1)); // through x 3.35
+        double heading = shotHeadingDeg(CENTRAL_SHOT_X, CENTRAL_SHOT_Y);
+        back.add(new PathPoint(2.85, 5.15, heading, 2.4));
+        back.add(new PathPoint(CENTRAL_SHOT_X, CENTRAL_SHOT_Y, heading, BUMP_SPEED));
+        return List.copyOf(back);
+    }
+
+    /**
+     * The long way to the middle: a wide curve back to the trench, through it square with the intake
+     * in, and down across the Fuel to the field's centre.
+     */
+    static List<PathPoint> preloadLeftToCentre() {
+        double shot = shotHeadingDeg(CENTRAL_SHOT_X, CENTRAL_SHOT_Y);
+        return List.of(
+                new PathPoint(CENTRAL_SHOT_X, CENTRAL_SHOT_Y, shot, 2.6),
+                new PathPoint(1.80, 5.10, -150, 2.8),
+                new PathPoint(1.70, 6.30, -115, 2.8),
+                new PathPoint(2.15, 7.15, -95, 2.2),
+                // The same slow, square lead-in as the second departure: it keeps the lane off the wall.
+                new PathPoint(2.60, PRELOAD_LANE_Y, -90, 1.6),
+                new PathPoint(3.30, PRELOAD_LANE_Y, -90, TRENCH_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(TRENCH_EXIT_X, PRELOAD_LANE_Y, -90, TRENCH_SPEED),
+                new PathPoint(6.70, 6.95, -90, 3.2),
+                new PathPoint(7.60, 5.40, -90, 3.4),
+                new PathPoint(PRELOAD_END_X, PRELOAD_END_Y, -90, 3.4));
+    }
+
+    static List<List<PathPoint>> preloadPaths(boolean right) {
+        List<List<PathPoint>> left = List.of(preloadLeftOut(), preloadLeftReturn(), preloadLeftToCentre());
+        return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
+    }
+
+    /**
+     * Preload from the trench, one pass, a second volley nearer the middle of our zone, then through
+     * the trench again to the field's centre for teleop. It shoots from the start straight away and
+     * keeps to its own lane while partners run theirs.
+     */
+    static List<RoutineStep> preloadSteps(boolean right) {
+        var p = preloadPaths(right);
+        List<RoutineStep> steps = new ArrayList<>();
+        steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
+        steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
+        steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
+        steps.add(new RoutineStep.PresetShot(PRELOAD_MIN_S, PRELOAD_MAX_S));
+        steps.add(new RoutineStep.Request(RobotRequest.IDLE));
+        steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
+        steps.add(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT));
+        steps.add(new RoutineStep.DrivePath("Preload pass out through trench", p.get(0), PATH_TIMEOUT_S,
+                PRELOAD_INTAKE_OUT_AT, RobotRequest.START_INTAKE));
+        steps.add(new RoutineStep.Request(RobotRequest.STOP_INTAKE));
+        steps.add(new RoutineStep.Request(RobotRequest.WARMUP_SCORE));
+        steps.add(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT));
+        steps.add(new RoutineStep.DrivePath("Preload pass return to central shot", p.get(1), PATH_TIMEOUT_S)
+                .withDeployedBump());
+        steps.add(new RoutineStep.Request(RobotRequest.PREPARE_SCORE));
+        RoutineStep.AimedShot volley = new RoutineStep.AimedShot(1.0, SHOT_MAX_S);
+        steps.add(new RoutineStep.AimedShotEither(volley, volley));
+        steps.add(new RoutineStep.Request(RobotRequest.IDLE));
+        steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
+        // Should auto end on the way, the robot rolls on to the centre rather than braking.
+        steps.add(new RoutineStep.Glide());
+        steps.add(new RoutineStep.DrivePath("To the centre through the trench", p.get(2), PATH_TIMEOUT_S));
+        return List.copyOf(steps);
+    }
+
+    public static CatalystCommand trenchPreload(AutoContext ctx, boolean right, String label) {
+        configureField();
+        return toCommand(preloadSteps(right), ctx).withName(label);
     }
 
     /** Bumper-only arc from the same placed trench start as the sweep; intake remains tucked. */
@@ -1076,6 +1255,7 @@ public final class AutoRoutines {
                 .beforeStarting(() -> {
                     startedAt[0] = org.wpilib.system.Timer.getTimestamp();
                     routineStartedAt = startedAt[0];
+                    GLIDE.set(false);
                     lost[0] = false;
                     // Clear held driver intent before authored requests reissue collection/stow.
                     ctx.robotManager().stopIntake();
@@ -1097,7 +1277,9 @@ public final class AutoRoutines {
                     if (ctx.movingAim() != null) {
                         ctx.movingAim().end();
                     }
-                    ctx.drive().driveFieldAbsolute(0, 0, 0);
+                    // A gliding routine cut off by the deadline lets the wheels coast on.
+                    if (GLIDE.get() && interrupted) release(ctx.drive());
+                    else ctx.drive().driveFieldAbsolute(0, 0, 0);
                     ctx.robotManager().stopIntake();
                     ctx.robotManager().stopEject();
                     ctx.robotManager().idleRequest();
@@ -1205,6 +1387,10 @@ public final class AutoRoutines {
                         case RoutineStep.Request r -> Commands.runOnce(requestAction(r.request(), ctx.robotManager()))
                                 .withName(r.request().name());
                         case RoutineStep.WaitSeconds w -> Commands.waitSeconds(w.seconds());
+                        case RoutineStep.PresetShot s -> ctx.aimedShot() != null
+                                ? ctx.aimedShot().presetShot(s.minSeconds(), s.maxSeconds())
+                                : Commands.waitSeconds(s.maxSeconds());
+                        case RoutineStep.Glide g -> Commands.runOnce(() -> GLIDE.set(true)).withName("Glide");
                         case RoutineStep.AimedShot a -> aimedShotCommand(a, ctx, startedAt);
                         case RoutineStep.AimedShotEither e -> Commands.either(
                                         adaptFirst ? firstVolleyCommand(e.whenPoseIsFresh(), ctx, startedAt)
@@ -1674,7 +1860,9 @@ public final class AutoRoutines {
                     if (step.shootFromPoint() >= 0 && ctx.movingAim() != null) {
                         ctx.movingAim().end();
                     }
-                    drive.driveFieldAbsolute(0, 0, 0);
+                    // Cut off short of the end while gliding: let the wheels coast on toward it.
+                    if (GLIDE.get() && !arrival.reached()) release(drive);
+                    else drive.driveFieldAbsolute(0, 0, 0);
                     if (!arrival.reached() && !lost[0]) {
                         // Out of time, or auto ended, short of the path's end.
                         lost[0] = true;
@@ -1911,6 +2099,11 @@ public final class AutoRoutines {
     public interface AimedShot {
         CatalystCommand shoot(double minSeconds, double maxSeconds);
 
+        /** A {@link RoutineStep.PresetShot}; without one, an ordinary aimed shot. */
+        default CatalystCommand presetShot(double minSeconds, double maxSeconds) {
+            return shoot(minSeconds, maxSeconds);
+        }
+
         /** As {@link #shoot(double, double)}, closing on {@code target} (field, blue origin; null: none). */
         default CatalystCommand shoot(double minSeconds, double maxSeconds,
                 java.util.function.Supplier<org.wpilib.math.geometry.Translation2d> target) {
@@ -1942,6 +2135,10 @@ public final class AutoRoutines {
                 ctx -> onePass(ctx, false, true, "Left deep 1-pass")),
         RIGHT_DEEP_ONE_PASS("Right deep 1-pass", SWEEP_RIGHT_START,
                 ctx -> onePass(ctx, true, true, "Right deep 1-pass")),
+        LEFT_TRENCH_PRELOAD("Left trench preload 1-pass", PRELOAD_LEFT_START,
+                ctx -> trenchPreload(ctx, false, "Left trench preload 1-pass")),
+        RIGHT_TRENCH_PRELOAD("Right trench preload 1-pass", PRELOAD_RIGHT_START,
+                ctx -> trenchPreload(ctx, true, "Right trench preload 1-pass")),
         LEFT_DISRUPTOR("Left trench disruptor", SWEEP_LEFT_START, ctx -> disruptor(ctx, false)),
         RIGHT_DISRUPTOR("Right trench disruptor", SWEEP_RIGHT_START, ctx -> disruptor(ctx, true));
 

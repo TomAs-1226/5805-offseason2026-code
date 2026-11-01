@@ -159,6 +159,8 @@ public class RobotManager {
   private boolean scoreHeld = false;
   private boolean shuttleHeld = false;
   private boolean forceShootHeld = false;
+  /** The force shot's distance: the driver's fixed one, or an auto preset shot's. */
+  private double forceScoreDistanceMeters = ShooterConfig.FORCE_SCORING_DISTANCE_METERS;
   /** When a tapped unjam ends, on Timer.getTimestamp(); NaN when none is running. */
   private double unjamUntil = Double.NaN;
   /** Whether the robot may warm up for a shot by itself; see {@link #setAutoWarmup}. */
@@ -398,11 +400,11 @@ public class RobotManager {
         idleShooterAndHood();
       }
       case PREPARE_FORCE_SCORE -> {
-        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
+        commandShooter(scoreRpm(forceScoreDistanceMeters));
         hood.setAngleDeg(hoodDeg());
       }
       case FORCE_SCORE -> {
-        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
+        commandShooter(scoreRpm(forceScoreDistanceMeters));
         hood.setAngleDeg(hoodDeg());
       }
       case WARMUP_SCORE -> {
@@ -472,7 +474,7 @@ public class RobotManager {
         hopperManager.scoreRequest(shouldBeastMode());
       }
       case FORCE_SCORE -> {
-        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
+        commandShooter(scoreRpm(forceScoreDistanceMeters));
         applyShootingFeedforward();
         hood.setAngleDeg(hoodDeg());
         hopperManager.scoreRequest(shouldBeastMode());
@@ -526,7 +528,7 @@ public class RobotManager {
         hopperManager.idleRequest();
       }
       case PREPARE_FORCE_SCORE -> {
-        commandShooter(scoreRpm(ShooterConfig.FORCE_SCORING_DISTANCE_METERS));
+        commandShooter(scoreRpm(forceScoreDistanceMeters));
         hood.setAngleDeg(hoodDeg());
         hopperManager.prepareScoreRequest(nearShotSpeed(shooter.getVelocityRps() * 60.0, commandedRpm));
       }
@@ -1200,6 +1202,15 @@ public class RobotManager {
   }
 
   /** The force shot, as a level: as {@link #holdShoot}, for {@link #forceShootRequest()}. */
+  /**
+   * The force shot's distance for an autonomous preset shot, m; NaN restores the driver's fixed
+   * {@link ShooterConfig#FORCE_SCORING_DISTANCE_METERS}. Only an auto routine sets it.
+   */
+  public void setForceScoreDistanceMeters(double meters) {
+    forceScoreDistanceMeters = Double.isFinite(meters) && meters > 0
+        ? meters : ShooterConfig.FORCE_SCORING_DISTANCE_METERS;
+  }
+
   public void holdForceShoot(boolean held) {
     boolean pressed = held && !forceShootHeld;
     forceShootHeld = held;
@@ -1476,7 +1487,7 @@ public class RobotManager {
     }
     double tableAngle = switch (state) {
       case PREPARE_FORCE_SCORE, FORCE_SCORE ->
-          HoodConfig.DISTANCE_TO_SCORE_DEG.get(ShooterConfig.FORCE_SCORING_DISTANCE_METERS);
+          HoodConfig.DISTANCE_TO_SCORE_DEG.get(forceScoreDistanceMeters);
       case PREPARE_FEED, FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(feedingDistanceMeters);
       case PREPARE_FALLBACK_FEED, FALLBACK_FEED -> HoodConfig.DISTANCE_TO_FEED_DEG.get(PRESET_FEED_DISTANCE);
       case UNJAM -> HoodConfig.DISTANCE_TO_SCORE_DEG.get(UNJAM_SHOT_DISTANCE_METERS);

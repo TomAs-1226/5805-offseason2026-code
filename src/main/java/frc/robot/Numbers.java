@@ -592,6 +592,11 @@ public final class Numbers {
                   java.util.function.Supplier<org.wpilib.math.geometry.Translation2d> target) {
                 return aimedShot(minSeconds, maxSeconds, target);
               }
+
+              @Override
+              public CatalystCommand presetShot(double minSeconds, double maxSeconds) {
+                return Numbers.this.presetShot(minSeconds, maxSeconds);
+              }
             },
             // A camera fix accepted in the last three seconds: the wheels have had no time to wander.
             () -> localization.secondsSinceFix(Timer.getTimestamp()) < 3.0,
@@ -805,6 +810,7 @@ public final class Numbers {
     if (!RobotState.isEnabled()) {
       startCheck.update();
     }
+    setup.glideAfterAuto(AutoRoutines.glideRequested() && !RobotState.isTeleop());
     setup.periodic();
     travelSetup.periodic();
     feeds.update();
@@ -836,6 +842,9 @@ public final class Numbers {
 
   /** The Drive op mode has started: 581's teleop hooks, then the sticks - or a refusal. */
   void startTeleop() {
+    // An auto's glide ends here: teleop always drives braked.
+    AutoRoutines.endGlide();
+    setup.glideAfterAuto(false);
     armHomingOnFirstEnable();
     hubActivity.teleopInit();
     robotManager.teleopInit();
@@ -1426,6 +1435,70 @@ public final class Numbers {
               feeding, occupancy.valid(), occupancy.present());
         })
         .withName("Aimed shot");
+  }
+
+  /** Within this of the hub bearing and turning slower than this, the preset preload may fire. */
+  static final double PRESET_AIM_TOLERANCE_DEG = 2.5;
+  static final double PRESET_AIM_SETTLED_RADPS = .6;
+
+  /**
+   * The preload from the start ({@link frc.robot.autos.RoutineStep.PresetShot}): the robot turns its
+   * shooter onto the hub from the pose (the mark, or a camera's fix where a tag is in view) and fires
+   * as a force shot at the shot table's setting for the pose's own distance. It waits for nothing a
+   * camera has to qualify, only for the flywheel and hood (RobotManager's force-shot readiness) and,
+   * before it asks, for the heading. At least {@code minSeconds} of feeding, then until the hopper is
+   * clear, {@code maxSeconds} at most.
+   */
+  CatalystCommand presetShot(double minSeconds, double maxSeconds) {
+    double[] start = new double[1];
+    boolean[] asked = new boolean[1];
+    AutoVolleyCompletion completion = new AutoVolleyCompletion();
+    return drive.run(() -> {
+          Pose2d pose = drive.getPose();
+          var hub = red() ? frc.robot.field.RebuiltField.RED_HUB_CENTER : frc.robot.field.RebuiltField.BLUE_HUB_CENTER;
+          double distance = pose.getTranslation().getDistance(hub);
+          double want = Math.atan2(hub.getY() - pose.getY(), hub.getX() - pose.getX())
+              + frc.robot.aiming.ShotAim.SHOOTER_FACING_RAD;
+          double error = Math.IEEEremainder(want - pose.getRotation().getRadians(), 2 * Math.PI);
+          drive.driveFieldAbsolute(0.0, 0.0, Math.clamp(5.0 * error, -4.0, 4.0));
+          robotManager.setAutoWarmupDistanceMeters(distance);
+          robotManager.setForceScoreDistanceMeters(distance);
+          boolean onHub = Math.abs(Math.toDegrees(error)) <= PRESET_AIM_TOLERANCE_DEG
+              && Math.abs(drive.getYawRateRadPerSec()) <= PRESET_AIM_SETTLED_RADPS;
+          if (onHub && !asked[0]) {
+            asked[0] = true;
+            robotManager.holdForceShoot(true);
+          }
+          CatalystLog.log("Numbers/Auto/PresetShotDistanceM", distance);
+          CatalystLog.log("Numbers/Auto/PresetShotAimErrorDeg", Math.toDegrees(error));
+          CatalystLog.log("Numbers/Auto/PresetShotFiring", asked[0]);
+        })
+        .beforeStarting(() -> {
+          start[0] = Timer.getTimestamp();
+          asked[0] = false;
+          completion.reset();
+          // Spin up for this distance while turning; outside the trench zone the hood may rise.
+          robotManager.setAutoWarmupClearForHood(true);
+          robotManager.warmupScoreRequest();
+        })
+        .untilTrue(() -> {
+          boolean feeding = switch (hopperManager.getState()) {
+            case SCORE, SCORE_AND_INTAKE, FEED, FEED_AND_INTAKE -> true;
+            default -> false;
+          };
+          var occupancy = RobotBase.isSimulation()
+              ? new HopperFuelSensor.Occupancy(true, hopperManager.isShotUnfinished())
+              : hopperOccupancy();
+          return completion.finished(Timer.getTimestamp(), start[0], minSeconds, maxSeconds,
+              feeding, occupancy.valid(), occupancy.present());
+        })
+        .finallyDo(interrupted -> {
+          robotManager.holdForceShoot(false);
+          robotManager.setForceScoreDistanceMeters(Double.NaN);
+          robotManager.setAutoWarmupClearForHood(false);
+          drive.driveFieldAbsolute(0.0, 0.0, 0.0);
+        })
+        .withName("Preset preload shot");
   }
 
   /** Cached native attitude must be valid and recent before a normal shot leaves a bump. */

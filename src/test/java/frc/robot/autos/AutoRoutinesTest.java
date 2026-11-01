@@ -271,10 +271,10 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
-    void elevenRoutineFactoriesRemainWithoutShallowChoices() {
-        // Five retained historical factories, four deep one/two-pass choices, and two trench disruptors.
-        // The chooser separately omits historical normal/special factories.
-        assertEquals(11, AutoRoutines.Routine.values().length);
+    void thirteenRoutineFactoriesRemainWithoutShallowChoices() {
+        // Five retained historical factories, four deep one/two-pass choices, two trench preload
+        // one-pass choices and two trench disruptors. The chooser omits the historical factories.
+        assertEquals(13, AutoRoutines.Routine.values().length);
         assertTrue(java.util.Arrays.stream(AutoRoutines.Routine.values())
                 .noneMatch(routine -> routine.label.toLowerCase().contains("shallow")));
     }

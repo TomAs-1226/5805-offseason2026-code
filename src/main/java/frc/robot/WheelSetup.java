@@ -443,6 +443,27 @@ final class WheelSetup {
   }
 
   /**
+   * An auto asks to glide: coast from now until teleop, so a robot still driving when auto ends rolls
+   * on to its end point instead of braking. Coast only in auto and the few seconds after it; never
+   * once teleop is enabled, and a new auto or teleop clears it.
+   */
+  void glideAfterAuto(boolean glide) {
+    glideRequested = glide;
+  }
+
+  private volatile boolean glideRequested;
+  private double lastAutonomousEnabledAt = Double.NEGATIVE_INFINITY;
+  /** Longer than the auto-to-teleop gap, short enough that a robot left disabled brakes again. */
+  static final double GLIDE_AFTER_AUTO_S = 5.0;
+
+  /** Whether the drivetrain should coast for an auto's glide right now. */
+  static boolean gliding(boolean requested, boolean autonomousEnabled, boolean teleopEnabled,
+      double now, double lastAutonomousEnabledAt) {
+    return requested && !teleopEnabled
+        && (autonomousEnabled || now - lastAutonomousEnabledAt <= GLIDE_AFTER_AUTO_S);
+  }
+
+  /**
    * Hold the modules still even when the robot is enabled: {@code Setup/CalibrationHold} true keeps
    * the drivetrain in coast and uncommanded, so the steer loop cannot act while wheels are lined up
    * by hand. It turns itself off on a disable, so it can never be left on and quietly stop the robot
@@ -484,8 +505,15 @@ final class WheelSetup {
       });
 
   private void neutralModes() {
-    // Match disable must brake. Coast is reserved for an explicitly selected calibration hold.
-    NeutralModeValue want = holding ? NeutralModeValue.Coast : NeutralModeValue.Brake;
+    // Match disable must brake. Coast is reserved for an explicitly selected calibration hold, and
+    // for an auto's glide through the auto-to-teleop gap.
+    double now = Timer.getTimestamp();
+    if (RobotState.isAutonomousEnabled()) lastAutonomousEnabledAt = now;
+    if (RobotState.isTeleopEnabled()) glideRequested = false;
+    boolean glide = gliding(glideRequested, RobotState.isAutonomousEnabled(), RobotState.isTeleopEnabled(),
+        now, lastAutonomousEnabledAt);
+    CatalystLog.log(SETUP + "AutoGlide", glide);
+    NeutralModeValue want = holding || glide ? NeutralModeValue.Coast : NeutralModeValue.Brake;
     if (want != neutral) {
       neutralWriter.execute(() -> {
         StatusCode result = StatusCode.OK;
