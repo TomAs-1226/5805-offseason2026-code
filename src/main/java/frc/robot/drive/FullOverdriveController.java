@@ -82,7 +82,7 @@ public final class FullOverdriveController {
             for (int k = 0; k < DS_PORTS; k++) {
                 int port = (preferredPort + k) % DS_PORTS;
                 GenericHID hid = slots[port];
-                if (!hid.isConnected() || !hid.getName().toLowerCase(Locale.ROOT).contains(PAD_NAME)) {
+                if (!hid.isConnected() || !isDualKey(hid.getName(), hid.getButtonsAvailable(), hid.getPOVsAvailable())) {
                     continue;
                 }
                 long available = hid.getButtonsAvailable();
@@ -100,6 +100,21 @@ public final class FullOverdriveController {
             CatalystLog.log(OUT + "PadPort", -1);
             return false;
         };
+    }
+
+    /** The DualKey firmware's report: 16 buttons and no POV, where an Xbox-style pad has 10 and a POV. */
+    static final long PAD_BUTTONS = 0xffffL;
+
+    /**
+     * Whether a slot holds the DualKey. By name where the Driver Station passes one; Systemcore passes no
+     * names from the NI Driver Station (2026-11-01: every slot's name empty), so a nameless slot with the
+     * DualKey's 16 buttons and no POV counts too.
+     */
+    static boolean isDualKey(String name, long buttonsAvailable, int povsAvailable) {
+        if (name != null && !name.isEmpty()) {
+            return name.toLowerCase(Locale.ROOT).contains(PAD_NAME);
+        }
+        return buttonsAvailable == PAD_BUTTONS && povsAvailable == 0;
     }
 
     /**

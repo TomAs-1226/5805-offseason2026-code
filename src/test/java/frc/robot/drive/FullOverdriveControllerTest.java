@@ -78,6 +78,15 @@ class FullOverdriveControllerTest {
     }
 
     @Test
+    void theDualKeyIsKnownByNameOrByItsSixteenButtonsWhenSystemcorePassesNoName() {
+        assertTrue(FullOverdriveController.isDualKey("DualKey FRC Pad", 0, 0));
+        assertFalse(FullOverdriveController.isDualKey("Controller (Flydigi Vader)", 0xffffL, 0));
+        // What the robot saw on 2026-11-01: slot 0 an Xbox-style pad, slot 1 the DualKey, both nameless.
+        assertFalse(FullOverdriveController.isDualKey("", 0x3ffL, 1));
+        assertTrue(FullOverdriveController.isDualKey("", 0xffffL, 0));
+    }
+
+    @Test
     void aContactBounceTurnsNothingOn() {
         pad = true;
         run(FullOverdrive.HOLD_TO_ARM_S / 2);
