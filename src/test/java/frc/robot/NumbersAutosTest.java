@@ -20,7 +20,9 @@ class NumbersAutosTest {
             double laneY = bump ? 5.46 : preload ? 7.42 : 7.45;
             blueStarts.put(routine.label, new org.wpilib.math.geometry.Pose2d(preload ? 3.527 : 4.43,
                     right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - laneY : laneY,
-                    org.wpilib.math.geometry.Rotation2d.fromDegrees((right ? 90 : -90) * (preload ? -1 : 1))));
+                    // The trench dip is set down at the preload's mark the other way round, shooter to the guardrail.
+                    org.wpilib.math.geometry.Rotation2d.fromDegrees((right ? 90 : -90)
+                            * (preload && !routine.label.contains("trench dip") ? -1 : 1))));
         }
         blueStarts.put(NumbersAutos.CENTER_AUTO_NAME, new org.wpilib.math.geometry.Pose2d(3.55,
                 frc.robot.field.RebuiltField.BLUE_HUB_CENTER.getY(),
