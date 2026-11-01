@@ -50,6 +50,7 @@ class TrenchPreloadAutoSimTest {
       var trace = new StringBuilder("t,x,y,headingDeg,state,path\n");
       double startedAt = org.wpilib.system.Timer.getTimestamp();
       double firstFeed = -1, leftStart = -1, inStrip = -1, atShot = -1, secondFeed = -1, finished = -1;
+      double offBump = -1, leftShot = -1;
       double furthestX = 0, preloadFeedSeconds = 0, secondFeedSeconds = 0, lastT = 0;
       String lastPath = "";
       String aimSource = "";
@@ -82,7 +83,10 @@ class TrenchPreloadAutoSimTest {
         if (inStrip < 0 && blue.getX() > 7.9) inStrip = t;
         furthestX = Math.max(furthestX, blue.getX());
         boolean nearShot = Math.hypot(blue.getX() - AutoRoutines.CENTRAL_SHOT_X, y - AutoRoutines.CENTRAL_SHOT_Y) < .25;
+        if (inStrip > 0 && offBump < 0 && blue.getX() < 3.60) offBump = t;
         if (inStrip > 0 && atShot < 0 && nearShot) atShot = t;
+        boolean awayFromShot = Math.hypot(blue.getX() - AutoRoutines.CENTRAL_SHOT_X, y - AutoRoutines.CENTRAL_SHOT_Y) > .40;
+        if (atShot > 0 && leftShot < 0 && awayFromShot) leftShot = t;
         if (inStrip > 0 && feeding) {
           if (secondFeed < 0) secondFeed = t;
           secondFeedSeconds += t - lastT;
@@ -102,6 +106,11 @@ class TrenchPreloadAutoSimTest {
               + "finished at %.2f s, %.2f m from the centre (%.2f, %.2f)%n",
           routine.label, red ? "red" : "blue", firstFeed, preloadFeedSeconds, leftStart, inStrip, furthestX, atShot,
           secondFeed, secondFeedSeconds, finished, toCentre, blueEnd.getX(), blueEnd.getY());
+      System.out.printf("[preload sim] %s %s: off the bump at %.2f s, left the central shot at %.2f s%n",
+          routine.label, red ? "red" : "blue", offBump, leftShot);
+      // The partner leaves the central shot for our trench at 9 s and is back over our bump at 14 s.
+      assertTrue(offBump >= 10.0, "off the bump only after the partner has gone up to the trench: " + offBump);
+      assertTrue(leftShot > 0 && leftShot <= 14.5, "off the central shot before the partner is back: " + leftShot);
       assertTrue(firstFeed > 0 && firstFeed < 2.5, "the preload fires from the start promptly: " + firstFeed);
       assertTrue(preloadFeedSeconds > .5, "the preload feeds: " + preloadFeedSeconds);
       // In simulation the pose is the truth and counts as a camera fix: the preload aims on it.

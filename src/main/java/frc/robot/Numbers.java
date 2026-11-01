@@ -296,7 +296,7 @@ public final class Numbers {
   // ------------------------------------------------------------------ watchers
   public final LoopMonitor loop = new LoopMonitor();
   public final BrownoutMonitor brownout;
-  /** The DualKey's 15 s defend-mode surge; see FullOverdrive. */
+  /** The DualKey's held defend-mode surge, at most 15 s, then a slower recovery; see FullOverdrive. */
   private final FullOverdriveController fullOverdriveControl;
   /** What Catalyst Console reads that nothing else publishes - see ConsoleFeeds. */
   private final ConsoleFeeds feeds;
@@ -634,7 +634,8 @@ public final class Numbers {
         .build();
     fullOverdriveControl = new FullOverdriveController(
         FullOverdriveController.dualKeyPad(FullOverdriveController.PAD_PORT),
-        FullOverdriveController.dashboardRequest(), () -> defend, this::setDefend,
+        // Defend mode without pulling the intake in: the driver keeps it wherever it was.
+        FullOverdriveController.dashboardRequest(), () -> defend, on -> setDefend(on, false),
         RobotController::getBatteryVoltage, brownout::atRisk,
         () -> RobotState.isTeleop() && RobotState.isEnabled(), Timer::getTimestamp);
     // Two concurrent errors for half a second is a robot that should stop on its own: the drive
@@ -765,7 +766,8 @@ public final class Numbers {
     double scale = constraints.speedScale();
     double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
     double driverScale = driverSpeedScale();
-    drive.setSpeedMultiplier(capScale * driverScale);
+    // After a full overdrive the driver is held to 80% for a while (FullOverdrive.speedScale).
+    drive.setSpeedMultiplier(capScale * driverScale * fullOverdriveControl.speedScale());
     aiming.shotAim().setDriverSpeedScale(driverScale);
     syncIntakeBoost();
 
@@ -1938,6 +1940,11 @@ public final class Numbers {
    * drivetrain wants everything.
    */
   void setDefend(boolean on) {
+    setDefend(on, true);
+  }
+
+  /** Defend mode, with the intake pulled in ({@code retract}) or left where it is. */
+  void setDefend(boolean on, boolean retract) {
     defend = on;
     robotManager.setDefending(on);
     if (on) {
@@ -1953,7 +1960,9 @@ public final class Numbers {
       robotManager.holdManualShuttle(false);
       robotManager.endUnjam();
       robotManager.idleRequest();
-      retractIntake();
+      if (retract) {
+        retractIntake();
+      }
     }
     updateBoost();
   }

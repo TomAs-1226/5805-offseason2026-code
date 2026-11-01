@@ -16,7 +16,7 @@ import org.wpilib.networktables.NetworkTableInstance;
  *
  * <p>Published (all under {@code /Catalyst/Drive/FullOverdrive/}): {@code State} (OFF, ACTIVE, COOLDOWN,
  * LOCKED_OUT), {@code Active}, {@code RemainingSeconds}, {@code DurationSeconds}, {@code CooldownRemainingSeconds},
- * {@code EndReason}, {@code Denied} and {@code Available}. The one thing a dashboard may write is
+ * {@code SpeedScale}, {@code EndReason}, {@code Denied} and {@code Available}. The one thing a dashboard may write is
  * {@code /Catalyst/Numbers/FullOverdrive/Request}: set it true and the robot clears it, then honours it only in
  * enabled teleop and only past the same battery guards.
  *
@@ -45,6 +45,7 @@ public final class FullOverdriveController {
     private final BooleanSupplier teleopEnabled;
     private final DoubleSupplier clock;
     private boolean ownsDefend;
+    private double lastNow = Double.NaN;
 
     public FullOverdriveController(BooleanSupplier padDown, BooleanSupplier takeDashboardRequest,
             BooleanSupplier defendOn, Consumer<Boolean> setDefend, DoubleSupplier batteryVolts,
@@ -85,6 +86,7 @@ public final class FullOverdriveController {
     /** Once a loop. */
     public void periodic() {
         double now = clock.getAsDouble();
+        lastNow = now;
         boolean teleop = teleopEnabled.getAsBoolean();
         boolean defend = defendOn.getAsBoolean();
         double volts = batteryVolts.getAsDouble();
@@ -113,10 +115,16 @@ public final class FullOverdriveController {
         CatalystLog.log(OUT + "RemainingSeconds", core.remainingSeconds(now));
         CatalystLog.log(OUT + "DurationSeconds", FullOverdrive.DURATION_S);
         CatalystLog.log(OUT + "CooldownRemainingSeconds", core.cooldownRemainingSeconds(now));
+        CatalystLog.log(OUT + "SpeedScale", core.speedScale(now));
         CatalystLog.log(OUT + "EndReason", core.endReason() == FullOverdrive.EndReason.NONE ? ""
                 : core.endReason().name());
         CatalystLog.log(OUT + "Denied", core.denied() == FullOverdrive.Denied.NONE ? "" : core.denied().name());
         CatalystLog.log(OUT + "Available", core.available(teleop, defend && !ownsDefend, volts, risk));
+    }
+
+    /** What to multiply the driver's speed by this loop: below 1 only while recovering from a run. */
+    public double speedScale() {
+        return Double.isNaN(lastNow) ? 1.0 : core.speedScale(lastNow);
     }
 
     public FullOverdrive core() {

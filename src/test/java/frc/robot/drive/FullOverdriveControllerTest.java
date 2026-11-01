@@ -46,29 +46,46 @@ class FullOverdriveControllerTest {
     }
 
     @Test
-    void aHeldKeyTurnsDefendOnForFifteenSecondsThenOff() {
+    void defendIsOnOnlyWhileTheKeyIsHeldThenTheSpeedRecovers() {
+        assertEquals(1.0, c.speedScale(), 0.0);
         pad = true;
         run(FullOverdrive.HOLD_TO_ARM_S + 0.1);
         assertTrue(defend);
         assertTrue(c.ownsDefend());
+        run(4.0);
+        assertTrue(defend, "still held");
+        assertEquals(1.0, c.speedScale(), 0.0, "full speed while on");
         pad = false;
-        run(FullOverdrive.DURATION_S - 1.0);
-        assertTrue(defend);
-        run(2.0);
-        assertFalse(defend);
-        assertEquals(EndReason.TIMEOUT, c.core().endReason());
+        run(DT * 2);
+        assertFalse(defend, "let go");
+        assertEquals(EndReason.RELEASED, c.core().endReason());
+        run(FullOverdrive.RECOVERY_EASE_S + 0.1);
+        assertEquals(FullOverdrive.RECOVERY_SPEED_SCALE, c.speedScale(), 1e-9, "held to 80% while it recovers");
+        run(4.0);
+        assertEquals(1.0, c.speedScale(), 0.0, "recovered after as long as it ran");
         assertEquals(1, defendOnCalls);
         assertEquals(1, defendOffCalls);
     }
 
     @Test
-    void aTapTurnsNothingOn() {
+    void aHeldKeyStillStopsAtFifteenSeconds() {
         pad = true;
-        run(0.1);
+        run(FullOverdrive.HOLD_TO_ARM_S + FullOverdrive.DURATION_S - 1.0);
+        assertTrue(defend);
+        run(2.0);
+        assertFalse(defend);
+        assertEquals(EndReason.TIMEOUT, c.core().endReason());
+    }
+
+    @Test
+    void aContactBounceTurnsNothingOn() {
+        pad = true;
+        run(FullOverdrive.HOLD_TO_ARM_S / 2);
         pad = false;
         run(1.0);
         assertFalse(defend);
         assertEquals(0, defendOnCalls);
+        assertEquals(1.0, c.speedScale(), 0.0);
     }
 
     @Test

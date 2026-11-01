@@ -1209,6 +1209,13 @@ class SweepPathsTest {
                     phase.put("maxSeconds", preset.maxSeconds());
                 }
                 case RoutineStep.Glide glide -> phase.put("type", "glide");
+                case RoutineStep.WaitUntil wait -> {
+                    phase.put("type", "wait_until"); phase.put("routineSeconds", wait.routineSeconds());
+                }
+                case RoutineStep.ShotBy shot -> {
+                    phase.put("type", "aimed_shot_by"); phase.put("minSeconds", shot.minSeconds());
+                    phase.put("finishBySeconds", shot.finishBySeconds());
+                }
                 case RoutineStep.DriveTo target -> {
                     phase.put("type", "drive_to_pose"); phase.put("label", target.label());
                     phase.put("targetBlue", catalogPose(target.blueTarget()));

@@ -891,6 +891,16 @@ public final class AutoRoutines {
     public static final double CENTRAL_SHOT_X = 2.30;
     public static final double CENTRAL_SHOT_Y = 4.35;
 
+    /**
+     * The partner's clock (2026-11-01, run with us on our side): shooting from about our central shot
+     * from 5 s, out through our trench from 9 s, back over our bump at 14 s and on to that same shot.
+     * Our return holds on the far side of the bump until {@value #PRELOAD_RETURN_AT_S} s, so it comes
+     * off the bump after the partner has gone up to the trench, and the volley is over by
+     * {@value #PRELOAD_LEAVE_SHOT_BY_S} s, so the shot spot is clear before the partner is back over the bump.
+     */
+    static final double PRELOAD_RETURN_AT_S = 8.0;
+    static final double PRELOAD_LEAVE_SHOT_BY_S = 13.0;
+
     /** The end: the field's centre, level with the hub. */
     public static final double PRELOAD_END_X = RebuiltField.FIELD_LENGTH_X / 2;
     public static final double PRELOAD_END_Y = RebuiltField.FIELD_WIDTH_Y / 2;
@@ -995,14 +1005,16 @@ public final class AutoRoutines {
         steps.add(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT));
         steps.add(new RoutineStep.DrivePath("Preload pass out through trench", p.get(0), PATH_TIMEOUT_S,
                 PRELOAD_INTAKE_OUT_AT, RobotRequest.START_INTAKE));
+        // The partner is at the central shot until 9 s and then crosses our way to the trench.
+        steps.add(new RoutineStep.WaitUntil(PRELOAD_RETURN_AT_S));
         steps.add(new RoutineStep.Request(RobotRequest.STOP_INTAKE));
         steps.add(new RoutineStep.Request(RobotRequest.WARMUP_SCORE));
         steps.add(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT));
         steps.add(new RoutineStep.DrivePath("Preload pass return to central shot", p.get(1), PATH_TIMEOUT_S)
                 .withDeployedBump());
         steps.add(new RoutineStep.Request(RobotRequest.PREPARE_SCORE));
-        RoutineStep.AimedShot volley = new RoutineStep.AimedShot(1.0, SHOT_MAX_S);
-        steps.add(new RoutineStep.AimedShotEither(volley, volley));
+        // The partner is back over the bump at 14 s and makes for this same spot.
+        steps.add(new RoutineStep.ShotBy(1.0, PRELOAD_LEAVE_SHOT_BY_S));
         steps.add(new RoutineStep.Request(RobotRequest.IDLE));
         steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
         // Should auto end on the way, the robot rolls on to the centre rather than braking.
@@ -1391,6 +1403,16 @@ public final class AutoRoutines {
                                 ? ctx.aimedShot().presetShot(s.minSeconds(), s.maxSeconds())
                                 : Commands.waitSeconds(s.maxSeconds());
                         case RoutineStep.Glide g -> Commands.runOnce(() -> GLIDE.set(true)).withName("Glide");
+                        case RoutineStep.WaitUntil w -> Commands.waitUntil(
+                                        () -> org.wpilib.system.Timer.getTimestamp() - startedAt[0] >= w.routineSeconds())
+                                .withName("Wait until " + w.routineSeconds() + " s");
+                        case RoutineStep.ShotBy s -> Commands.defer(() -> {
+                            double left = s.finishBySeconds() - (org.wpilib.system.Timer.getTimestamp() - startedAt[0]);
+                            CatalystLog.log("Numbers/Auto/ShotBySeconds", left);
+                            if (left <= 0) return Commands.none();
+                            return aimedShotCommand(new RoutineStep.AimedShot(Math.min(s.minSeconds(), left), left),
+                                    ctx, startedAt);
+                        }, ctx.drive()).withName("Aimed shot, over by " + s.finishBySeconds() + " s");
                         case RoutineStep.AimedShot a -> aimedShotCommand(a, ctx, startedAt);
                         case RoutineStep.AimedShotEither e -> Commands.either(
                                         adaptFirst ? firstVolleyCommand(e.whenPoseIsFresh(), ctx, startedAt)

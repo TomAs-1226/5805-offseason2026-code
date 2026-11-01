@@ -112,4 +112,16 @@ public sealed interface RoutineStep {
      * driving, it glides on instead of braking. Teleop always starts braked.
      */
     record Glide() implements RoutineStep {}
+
+    /**
+     * Hold until the routine has been running {@code routineSeconds}; go on at once if it already has. Keeps a
+     * partner's lane clear on the partner's clock rather than ours.
+     */
+    record WaitUntil(double routineSeconds) implements RoutineStep {}
+
+    /**
+     * An aimed volley that is over by {@code finishBySeconds} of the routine, however late it starts: at least
+     * {@code minSeconds} if there is that long, none if that time has already gone.
+     */
+    record ShotBy(double minSeconds, double finishBySeconds) implements RoutineStep {}
 }
