@@ -19,6 +19,30 @@ class FreshVisionShotTest {
     return gate;
   }
 
+  /** A parked robot {@code hubDistance} from the hub, one camera frame every 50 ms with alternating scatter. */
+  private FreshVisionShot parkedAt(double hubDistance,double sigma,double scatter) {
+    var gate=new FreshVisionShot();
+    gate.setHub(11.9,4.0);
+    for(int i=0;i<=50;i++) {
+      double now=1+i*.01;
+      gate.recordMotion(now,0,0);
+      if(i>=10 && i%5==0) gate.recordCamera(now-.08,11.9-hubDistance+(i%10==0?scatter:-scatter),4.0,.02,sigma);
+    }
+    return gate;
+  }
+
+  @Test void farShotsAreHeldToTheSameAimErrorAsCloseOnesNotToAFixedTenCentimetres() {
+    // CAMIS Q63: one hub tag past 2.6 m is modelled worse than 10 cm, and every shot past 3.2 m was refused.
+    assertTrue(parkedAt(4.0,.15,.06).canScore(1.5,0,0,0,.9), "a 4 m single-tag shot qualifies");
+    assertTrue(parkedAt(4.8,.19,.08).canScore(1.5,0,0,0,.9), "and a 4.8 m one");
+    // Close in, nothing loosens: 10 cm is already 2 degrees at 2.9 m.
+    assertFalse(parkedAt(2.0,.15,.0).canScore(1.5,0,0,0,.9), "a weak frame at 2 m still cannot qualify");
+    assertFalse(parkedAt(2.0,.06,.06).canScore(1.5,0,0,0,.9), "12 cm of scatter at 2 m is still a mismatch");
+    assertFalse(parkedAt(4.0,.06,.09).canScore(1.5,0,0,0,.9), "18 cm of scatter at 4 m is still a mismatch");
+    assertEquals(.10,FreshVisionShot.agreeMeters(Double.NaN),0,"without a hub every limit stays at its floor");
+    assertEquals(.20,FreshVisionShot.agreeMeters(9),0,"and never past 20 cm");
+  }
+
   @Test void movingAndParkedShotsContinueThroughBriefCameraLossWithoutRefreshingTheCaptureClock() {
     for(double speed:new double[]{0,.6}) {
       var gate=cameraQualified(speed);

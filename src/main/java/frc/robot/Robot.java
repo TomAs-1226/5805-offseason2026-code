@@ -168,6 +168,24 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Left Dolphin buddy 2-sweep", group = "Numbers",
+              description = "Deep 2-sweep, first spot left 0.6 s sooner (Robodolphins)")
+  public static class LeftDolphin extends CommandOpMode {
+    public LeftDolphin() {
+      super(() -> ROBOT.autonomous("Left Dolphin buddy 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DOLPHIN)));
+    }
+  }
+
+  @Autonomous(name = "Right Dolphin buddy 2-sweep", group = "Numbers",
+              description = "Deep 2-sweep, first spot left 0.6 s sooner (Robodolphins)")
+  public static class RightDolphin extends CommandOpMode {
+    public RightDolphin() {
+      super(() -> ROBOT.autonomous("Right Dolphin buddy 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DOLPHIN)));
+    }
+  }
+
   @Autonomous(name = "Left trench disruptor", group = "Numbers",
               description = "Depot trench start: tucked bumper curve toward midfield")
   public static class LeftTrenchDisruptor extends CommandOpMode {

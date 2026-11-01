@@ -781,6 +781,18 @@ public final class AutoRoutines {
     // Ending the volley command and admitting the next cycle took ~.2 s in the full-auto sims;
     // at .1 the Red Right sim missed its 8.8 s second-pass admission by .1 s.
     private static final double FIRST_VOLLEY_HANDOFF_S = .3;
+    /**
+     * The Dolphin buddy 2-sweep leaves its first shooting spot this much sooner, for the Robodolphins
+     * (2026-11-01). Carried by its first volley's maxSeconds, FIRST_VOLLEY_MAX_S less this.
+     */
+    static final double DOLPHIN_EARLY_LEAVE_S = .6;
+
+    /** A sweep's first volley, plain or Dolphin: the shorter maximum is how much sooner it leaves. */
+    private static boolean isFirstVolley(RoutineStep.AimedShot shot) {
+        return Math.abs(shot.minSeconds() - FIRST_VOLLEY_MIN_S) < 1e-9 && !shot.useRemainingAutoTime()
+                && (Math.abs(shot.maxSeconds() - FIRST_VOLLEY_MAX_S) < 1e-9
+                        || Math.abs(shot.maxSeconds() - (FIRST_VOLLEY_MAX_S - DOLPHIN_EARLY_LEAVE_S)) < 1e-9);
+    }
 
     /** Maximum stationary finish reserve, shared with the routine's offline timing check. */
     static double trenchBumpShotFinishSeconds() {
@@ -841,6 +853,21 @@ public final class AutoRoutines {
                 p.get(4), p.get(5), PowerState.AUTO_FIRST_SEGMENT, BLIND_SHOT_LONGEST_S, true));
         steps.add(new RoutineStep.OnlyIfBefore(SWEEP_2_LATEST_START_S, List.copyOf(second)));
         return List.copyOf(steps);
+    }
+
+    /** The deep 2-sweep, leaving its first shooting spot {@value #DOLPHIN_EARLY_LEAVE_S} s sooner. */
+    static List<RoutineStep> dolphinSteps(boolean right) {
+        List<RoutineStep> steps = new ArrayList<>(trenchBumpSteps(right, true));
+        int first = adaptiveFirstVolleyIndex(steps);
+        RoutineStep.AimedShot sooner = new RoutineStep.AimedShot(FIRST_VOLLEY_MIN_S,
+                FIRST_VOLLEY_MAX_S - DOLPHIN_EARLY_LEAVE_S);
+        steps.set(first, new RoutineStep.AimedShotEither(sooner, sooner));
+        return List.copyOf(steps);
+    }
+
+    public static CatalystCommand dolphin(AutoContext ctx, boolean right, String label) {
+        configureField();
+        return toCommand(dolphinSteps(right), ctx).withName(label);
     }
 
     /** Current first collection and moving return, without a second cycle or its admission wait. */
@@ -1520,8 +1547,7 @@ public final class AutoRoutines {
         // legacy volleys and the nested second cycle from this first-volley policy.
         for (int i = 0; i < steps.size(); i++) {
             if (!(steps.get(i) instanceof RoutineStep.AimedShotEither shot)) continue;
-            var expected = new RoutineStep.AimedShot(FIRST_VOLLEY_MIN_S, FIRST_VOLLEY_MAX_S);
-            if (!shot.whenPoseIsFresh().equals(expected) || !shot.otherwise().equals(expected)) continue;
+            if (!isFirstVolley(shot.whenPoseIsFresh()) || !isFirstVolley(shot.otherwise())) continue;
             for (int j = i + 1; j < steps.size(); j++) {
                 if (steps.get(j) instanceof RoutineStep.Request r && r.request() == RobotRequest.IDLE) continue;
                 if (steps.get(j) instanceof RoutineStep.OnlyIfBefore admission
@@ -1535,7 +1561,9 @@ public final class AutoRoutines {
     private static Command firstVolleyCommand(RoutineStep.AimedShot shot, AutoContext ctx, double[] startedAt) {
         return Commands.defer(() -> {
             double elapsed = org.wpilib.system.Timer.getTimestamp() - startedAt[0];
-            double maximum = firstVolleyFinishSeconds(elapsed);
+            // A Dolphin first volley carries a shorter maximum: it leaves that much sooner.
+            double early = Math.max(0, FIRST_VOLLEY_MAX_S - shot.maxSeconds());
+            double maximum = firstVolleyFinishSeconds(elapsed) - early;
             CatalystLog.log("Numbers/Auto/FirstVolleyMaxSeconds", maximum);
             if (maximum <= 0) return Commands.none();
             return aimedShotCommand(new RoutineStep.AimedShot(Math.min(shot.minSeconds(), maximum), maximum), ctx, startedAt);
@@ -2219,6 +2247,10 @@ public final class AutoRoutines {
                 ctx -> trenchPreload(ctx, false, "Left trench preload 1-pass")),
         RIGHT_TRENCH_PRELOAD("Right trench preload 1-pass", PRELOAD_RIGHT_START,
                 ctx -> trenchPreload(ctx, true, "Right trench preload 1-pass")),
+        LEFT_DOLPHIN("Left Dolphin buddy 2-sweep", SWEEP_LEFT_START,
+                ctx -> dolphin(ctx, false, "Left Dolphin buddy 2-sweep")),
+        RIGHT_DOLPHIN("Right Dolphin buddy 2-sweep", SWEEP_RIGHT_START,
+                ctx -> dolphin(ctx, true, "Right Dolphin buddy 2-sweep")),
         // Right only: the side it runs on with this partner. The Left mirror is drawn and route-tested
         // (SweepPathsTest) but its full-robot sim has not passed, so it is not offered.
         RIGHT_BUMP_START("Right bump start 1-pass", BUMP_RIGHT_START,

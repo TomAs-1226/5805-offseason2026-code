@@ -30,6 +30,39 @@ public final class FreshVisionShot {
   public static final double CARRY_SECONDS=1.5;
   public static final double CARRY_METERS=1.0;
 
+  /*
+   * The limits below hold a shot to an aim error, not a fixed length. 10 cm is 2 degrees of bearing
+   * at 2.9 m; at 4-5 m the same 2 degrees is 14-18 cm, and the hood and rpm tables barely move over
+   * that (0.5 degree, 35 rpm per 15 cm). Fixed at 10 cm, CAMIS Q63 refused every shot past 3.2 m: one
+   * hub tag past 2.6 m is modelled worse than 10 cm, so its frames were ignored, and a 10 cm wobble
+   * against the wheels voided the rest. Without a hub (setHub not called) every limit stays at its floor.
+   */
+  /** Aim error the agreement limits allow, rad: 2 degrees. */
+  static final double AIM_BUDGET_RAD=.035;
+  private double hubX=Double.NaN,hubY=Double.NaN;
+
+  /** The hub being scored on, field metres; the limits scale with the distance to it. */
+  public void setHub(double x,double y) {hubX=x;hubY=y;}
+
+  private double hubDistance(double x,double y) {
+    return finite(hubX,hubY,x,y)?Math.hypot(x-hubX,y-hubY):Double.NaN;
+  }
+
+  /** Camera fixes and wheel motion must agree this well, m: 2 degrees of aim, 10 to 20 cm. */
+  static double agreeMeters(double hubDistance) {
+    return Double.isFinite(hubDistance)?Math.clamp(AIM_BUDGET_RAD*hubDistance,.10,.20):.10;
+  }
+
+  /** A frame modelled worse than this cannot refresh the certificate, m: 10 to 20 cm. */
+  static double weakSigmaMeters(double hubDistance) {
+    return Double.isFinite(hubDistance)?Math.clamp(.05*hubDistance,.10,.20):.10;
+  }
+
+  /** A fix this far from the drivetrain's pose is rejected outright, m: 15 to 25 cm. */
+  static double disagreementMeters(double hubDistance) {
+    return Double.isFinite(hubDistance)?Math.clamp(.05*hubDistance,.15,.25):.15;
+  }
+
   /** Invalidate pre-disturbance evidence, including when the independent observer was already faulted. */
   public void invalidateBefore(double epoch) {
     if(!Double.isFinite(epoch) || epoch<=invalidBefore) return;
@@ -64,7 +97,7 @@ public final class FreshVisionShot {
   /** Queue a qualified capture until measured motion brackets its actual capture time. */
   public void recordCamera(double capture,double x,double y,double disagreement,double sigma) {
     if(!finite(capture,x,y,disagreement,sigma) || capture<0 || disagreement<0
-        || disagreement>.15 || sigma<=0
+        || disagreement>disagreementMeters(hubDistance(x,y)) || sigma<=0
         || x<0 || x>16.541 || y<0 || y>8.069) {
       clearEvidence();captureStatus="camera quality/agreement rejected";return;
     }
@@ -114,9 +147,10 @@ public final class FreshVisionShot {
   /** Equal-time cameras are one temporal sample, but a contradictory peer must revoke it. */
   private boolean simultaneousConflict(double capture,double x,double y) {
     boolean conflict=false;
-    for(Fix f:fixes) if(capture==f.time() && Math.hypot(x-f.x(),y-f.y())>.10) conflict=true;
-    for(Capture c:pending) if(capture==c.time() && Math.hypot(x-c.x(),y-c.y())>.10) conflict=true;
-    for(Peer p:peers) if(capture==p.time() && Math.hypot(x-p.x(),y-p.y())>.10) conflict=true;
+    double agree=agreeMeters(hubDistance(x,y));
+    for(Fix f:fixes) if(capture==f.time() && Math.hypot(x-f.x(),y-f.y())>agree) conflict=true;
+    for(Capture c:pending) if(capture==c.time() && Math.hypot(x-c.x(),y-c.y())>agree) conflict=true;
+    for(Peer p:peers) if(capture==p.time() && Math.hypot(x-p.x(),y-p.y())>agree) conflict=true;
     if(conflict) {
       invalidateBefore(capture);
       carryAnchor=null;
@@ -135,7 +169,8 @@ public final class FreshVisionShot {
 
   /** Less precise remaining tags cannot refresh a certificate, but are not by themselves a fault. */
   private boolean ignoreWeakerFrame(double capture,double x,double y,double sigma,double vx,double vy) {
-    if(sigma<=.10) return false;
+    double distance=hubDistance(x,y);
+    if(sigma<=weakSigmaMeters(distance)) return false;
     if(!fixes.isEmpty()) {
       Fix last=fixes.getLast();
       double dt=capture-last.time();
@@ -146,7 +181,7 @@ public final class FreshVisionShot {
         expectedX=last.x()+(last.vx()+vx)*.5*dt;
         expectedY=last.y()+(last.vy()+vy)*.5*dt;
       }
-      if(Double.isFinite(expectedX) && Math.hypot(x-expectedX,y-expectedY)>.10) {
+      if(Double.isFinite(expectedX) && Math.hypot(x-expectedX,y-expectedY)>agreeMeters(distance)) {
         clearEvidence();invalidateBefore(capture);
         captureStatus="weaker camera contradicts measured motion";
         return true;
@@ -197,7 +232,7 @@ public final class FreshVisionShot {
   /** Only already-filtered real-camera poses, with measured field-relative wheel velocity. */
   public void record(double capture,double x,double y,double disagreement,double sigma,double vx,double vy) {
     if(!finite(capture,x,y,disagreement,sigma,vx,vy) || capture<0 || disagreement<0
-        || disagreement>.15 || sigma<=0
+        || disagreement>disagreementMeters(hubDistance(x,y)) || sigma<=0
         || x<0 || x>16.541 || y<0 || y>8.069) { clearEvidence(); return; }
     if(capture<=invalidBefore) return;
     if(simultaneousConflict(capture,x,y)) return;
@@ -205,7 +240,7 @@ public final class FreshVisionShot {
     if(carryAnchor!=null && capture>carryAnchor.time()) {
       Delta d=integrate(carryAnchor.time(),capture);
       if(d==null) carryAnchor=null;
-      else if(Math.hypot(x-carryAnchor.x()-d.x(),y-carryAnchor.y()-d.y())>.10) {
+      else if(Math.hypot(x-carryAnchor.x()-d.x(),y-carryAnchor.y()-d.y())>agreeMeters(hubDistance(x,y))) {
         carryAnchor=null;fixes.clear();
       }
     }
@@ -272,7 +307,8 @@ public final class FreshVisionShot {
         double dt=fix.time()-previous.time();
         expectedX+=(previous.vx()+fix.vx())*.5*dt;
         expectedY+=(previous.vy()+fix.vy())*.5*dt;
-        if(Math.hypot(fix.x()-expectedX,fix.y()-expectedY)>.10) return "camera/wheel motion mismatch";
+        if(Math.hypot(fix.x()-expectedX,fix.y()-expectedY)>agreeMeters(hubDistance(fix.x(),fix.y())))
+          return "camera/wheel motion mismatch";
       }
       previous=fix;count++;
     }

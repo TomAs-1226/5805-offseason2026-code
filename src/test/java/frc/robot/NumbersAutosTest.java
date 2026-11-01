@@ -24,7 +24,7 @@ class NumbersAutosTest {
         blueStarts.put(NumbersAutos.CENTER_AUTO_NAME, new org.wpilib.math.geometry.Pose2d(3.55,
                 frc.robot.field.RebuiltField.BLUE_HUB_CENTER.getY(),
                 org.wpilib.math.geometry.Rotation2d.fromDegrees(180)));
-        assertEquals(10, blueStarts.size());
+        assertEquals(12, blueStarts.size());
         org.wpilib.tunable.TunableRegistry.reset();
         try (var nt = org.wpilib.networktables.NetworkTableInstance.create()) {
             nt.startLocal();
@@ -123,6 +123,7 @@ class NumbersAutosTest {
                         "Left deep 1-pass", "Right deep 1-pass",
                         "Left trench preload 1-pass", "Right trench preload 1-pass",
                         "Right bump start 1-pass",
+                        "Left Dolphin buddy 2-sweep", "Right Dolphin buddy 2-sweep",
                         "Left trench disruptor", "Right trench disruptor");
                 assertEquals(expected, java.util.Set.of(nt.getTable("Auto Selector").getEntry("options")
                         .getStringArray(new String[0])), "Console must advertise only current selectable routes");

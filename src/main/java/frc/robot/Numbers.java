@@ -721,6 +721,9 @@ public final class Numbers {
       lastNativeMotionTimestamp = physicsFrame.Timestamp;
       Translation2d wheelFieldVelocity = new Translation2d(physicsFrame.Velocity.vx,physicsFrame.Velocity.vy)
           .rotateBy(physicsFrame.Pose.getRotation());
+      // The shot gate's limits scale with the distance to the hub we score on (FreshVisionShot).
+      var scoringHub = red() ? frc.robot.field.RebuiltField.RED_HUB_CENTER : frc.robot.field.RebuiltField.BLUE_HUB_CENTER;
+      freshVisionShot.setHub(scoringHub.getX(), scoringHub.getY());
       freshVisionShot.recordMotion(sampleTime,wheelFieldVelocity.getX(),wheelFieldVelocity.getY());
       physics.update(new frc.lib.catalyst.physics.PhysicsSample(sampleTime, physicsFrame.Pose,
           physicsFrame.Velocity, physicsFrame.ModuleVelocities,

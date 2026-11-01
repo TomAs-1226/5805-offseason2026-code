@@ -271,11 +271,28 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
-    void fourteenRoutineFactoriesRemainWithoutShallowChoices() {
+    void sixteenRoutineFactoriesRemainWithoutShallowChoices() {
         // Five retained historical factories, four deep one/two-pass choices, two trench preload
-        // one-pass choices, the Right bump start and two trench disruptors. The chooser omits the
-        // historical factories.
-        assertEquals(14, AutoRoutines.Routine.values().length);
+        // one-pass choices, the Right bump start, two Dolphin buddy 2-sweeps and two trench
+        // disruptors. The chooser omits the historical factories.
+        assertEquals(16, AutoRoutines.Routine.values().length);
+    }
+
+    @Test
+    void theDolphinBuddyIsTheDeepTwoSweepLeavingItsFirstSpotSixTenthsSooner() {
+        for (boolean right : new boolean[] {false, true}) {
+            var deep = AutoRoutines.trenchBumpSteps(right, true);
+            var dolphin = AutoRoutines.dolphinSteps(right);
+            assertEquals(deep.size(), dolphin.size());
+            int first = AutoRoutines.adaptiveFirstVolleyIndex(dolphin);
+            assertEquals(AutoRoutines.adaptiveFirstVolleyIndex(deep), first, "the same first volley, still adaptive");
+            for (int i = 0; i < deep.size(); i++) {
+                if (i != first) assertEquals(deep.get(i), dolphin.get(i), "nothing else changes at step " + i);
+            }
+            var shot = ((RoutineStep.AimedShotEither) dolphin.get(first)).whenPoseIsFresh();
+            var plain = ((RoutineStep.AimedShotEither) deep.get(first)).whenPoseIsFresh();
+            assertEquals(AutoRoutines.DOLPHIN_EARLY_LEAVE_S, plain.maxSeconds() - shot.maxSeconds(), 1e-9);
+        }
         assertTrue(java.util.Arrays.stream(AutoRoutines.Routine.values())
                 .noneMatch(routine -> routine.label.toLowerCase().contains("shallow")));
     }
