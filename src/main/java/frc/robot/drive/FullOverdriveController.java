@@ -71,6 +71,14 @@ public final class FullOverdriveController {
             slots[i] = new Gamepad(i).getHID();
         }
         return () -> {
+            // What Systemcore delivers for every slot, for the pit: name|connected|buttons|axes|povs.
+            String[] seen = new String[DS_PORTS];
+            for (int i = 0; i < DS_PORTS; i++) {
+                GenericHID hid = slots[i];
+                seen[i] = hid.getName() + "|" + hid.isConnected() + "|" + Long.toHexString(hid.getButtonsAvailable())
+                        + "|" + Integer.toHexString(hid.getAxesAvailable()) + "|" + Integer.toHexString(hid.getPOVsAvailable());
+            }
+            CatalystLog.log(OUT + "Slots", seen);
             for (int k = 0; k < DS_PORTS; k++) {
                 int port = (preferredPort + k) % DS_PORTS;
                 GenericHID hid = slots[port];
