@@ -635,7 +635,7 @@ public final class Numbers {
     fullOverdriveControl = new FullOverdriveController(
         FullOverdriveController.dualKeyPad(FullOverdriveController.PAD_PORT),
         // Defend mode without pulling the intake in: the driver keeps it wherever it was.
-        FullOverdriveController.dashboardRequest(), () -> defend, on -> setDefend(on, false),
+        FullOverdriveController.ignoredDashboardRequest(), () -> defend, on -> setDefend(on, false),
         RobotController::getBatteryVoltage, brownout::atRisk,
         () -> RobotState.isTeleop() && RobotState.isEnabled(), Timer::getTimestamp);
     // Two concurrent errors for half a second is a robot that should stop on its own: the drive

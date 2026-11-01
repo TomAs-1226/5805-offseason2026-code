@@ -11,26 +11,26 @@ import org.wpilib.networktables.BooleanEntry;
 import org.wpilib.networktables.NetworkTableInstance;
 
 /**
- * Wires {@link FullOverdrive} to the robot: reads the DualKey and the dashboard's request, turns defend mode on and
+ * Wires {@link FullOverdrive} to the robot: reads the DualKey, turns defend mode on and
  * off for it, and publishes its state for Catalyst Console.
  *
  * <p>Published (all under {@code /Catalyst/Drive/FullOverdrive/}): {@code State} (OFF, ACTIVE, COOLDOWN,
  * LOCKED_OUT), {@code Active}, {@code RemainingSeconds}, {@code DurationSeconds}, {@code CooldownRemainingSeconds},
- * {@code SpeedScale}, {@code EndReason}, {@code Denied} and {@code Available}. The one thing a dashboard may write is
- * {@code /Catalyst/Numbers/FullOverdrive/Request}: set it true and the robot clears it, then honours it only in
- * enabled teleop and only past the same battery guards.
+ * {@code SpeedScale}, {@code EndReason}, {@code Denied}, {@code Available}, and the DualKey's {@code PadPort}, {@code PadName} and
+ * {@code PadButtonsDown}. A dashboard's {@code /Catalyst/Numbers/FullOverdrive/Request} is cleared and ignored:
+ * only a held key runs it.
  *
  * <p>It owns defend mode only while it is on: it never turns off a defend the driver set, and a driver who turns
  * defend off (the A button) cancels it.
  */
 public final class FullOverdriveController {
 
-    /** The DS slot the DualKey is locked to: slot 0 is the driver's pad. */
+    /** The DS slot the DualKey is meant to sit in: slot 0 is the driver's pad. Any slot is found by name. */
     public static final int PAD_PORT = 1;
-    /** The DualKey's key 1, as the firmware reports it (buttons start at 1). */
-    public static final int PAD_BUTTON = 1;
-    /** Only a device with this in its name counts, so a spare pad in slot 1 cannot arm it. */
+    /** Only a device with this in its name counts, so a spare pad cannot arm it. */
     static final String PAD_NAME = "dualkey";
+    /** The Driver Station's six joystick slots. */
+    private static final int DS_PORTS = 6;
 
     static final String REQUEST_KEY = "/Catalyst/Numbers/FullOverdrive/Request";
     private static final String OUT = "Drive/FullOverdrive/";
@@ -60,26 +60,53 @@ public final class FullOverdriveController {
         this.clock = clock;
     }
 
-    /** The DualKey's key 1: connected, named like the DualKey, and down. A button no device answers is up. */
-    public static BooleanSupplier dualKeyPad(int port) {
-        GenericHID hid = new Gamepad(port).getHID();
-        return () -> hid.isConnected() && hid.getName().toLowerCase(Locale.ROOT).contains(PAD_NAME)
-                && hid.getRawButton(PAD_BUTTON);
+    /**
+     * Any key of the DualKey down: the first connected device named like the DualKey, in whichever slot,
+     * {@code preferredPort} first. Every key counts: the 2027 Driver Station numbers buttons from 0, and the
+     * firmware's key 1 arrives as button 0. Its slot, name and keys are published for the pit.
+     */
+    public static BooleanSupplier dualKeyPad(int preferredPort) {
+        GenericHID[] slots = new GenericHID[DS_PORTS];
+        for (int i = 0; i < DS_PORTS; i++) {
+            slots[i] = new Gamepad(i).getHID();
+        }
+        return () -> {
+            for (int k = 0; k < DS_PORTS; k++) {
+                int port = (preferredPort + k) % DS_PORTS;
+                GenericHID hid = slots[port];
+                if (!hid.isConnected() || !hid.getName().toLowerCase(Locale.ROOT).contains(PAD_NAME)) {
+                    continue;
+                }
+                long available = hid.getButtonsAvailable();
+                long down = 0;
+                for (int b = 0; b < Long.SIZE; b++) {
+                    if ((available & (1L << b)) != 0 && hid.getRawButton(b)) {
+                        down |= 1L << b;
+                    }
+                }
+                CatalystLog.log(OUT + "PadPort", port);
+                CatalystLog.log(OUT + "PadName", hid.getName());
+                CatalystLog.log(OUT + "PadButtonsDown", down);
+                return down != 0;
+            }
+            CatalystLog.log(OUT + "PadPort", -1);
+            return false;
+        };
     }
 
     /**
-     * The dashboard's request: true once per write, and cleared so it cannot wait around for an enable. A stale true
-     * left on the server is cleared at construction.
+     * The dashboard's request, cleared and ignored: full overdrive runs only while a DualKey key is held, never
+     * from a one-off request that would keep it on with nothing held (Thomas, 2026-11-01). Clearing it keeps a
+     * dashboard from showing a request as pending.
      */
-    public static BooleanSupplier dashboardRequest() {
+    public static BooleanSupplier ignoredDashboardRequest() {
         BooleanEntry entry = NetworkTableInstance.getDefault().getBooleanTopic(REQUEST_KEY).getEntry(false);
         entry.set(false);
         return () -> {
-            boolean asked = entry.get();
-            if (asked) {
+            if (entry.get()) {
                 entry.set(false);
             }
-            return asked;
+            return false;
         };
     }
 
