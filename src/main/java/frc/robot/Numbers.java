@@ -1440,13 +1440,20 @@ public final class Numbers {
   /** Within this of the hub bearing and turning slower than this, the preset preload may fire. */
   static final double PRESET_AIM_TOLERANCE_DEG = 2.5;
   static final double PRESET_AIM_SETTLED_RADPS = .6;
+  /**
+   * How long the preload waits for a camera fix before aiming on the start mark alone. The flywheel
+   * takes about as long to come up from rest, so the wait costs nothing when a hub tag is in view.
+   */
+  static final double PRESET_CAMERA_WAIT_S = 1.2;
 
   /**
    * The preload from the start ({@link frc.robot.autos.RoutineStep.PresetShot}): the robot turns its
-   * shooter onto the hub from the pose (the mark, or a camera's fix where a tag is in view) and fires
-   * as a force shot at the shot table's setting for the pose's own distance. It waits for nothing a
-   * camera has to qualify, only for the flywheel and hood (RobotManager's force-shot readiness) and,
-   * before it asks, for the heading. At least {@code minSeconds} of feeding, then until the hopper is
+   * shooter onto the hub and fires as a force shot at the shot table's setting for the pose's own
+   * distance. It aims on the camera: from the start the shooter faces the hub, and every accepted fix
+   * moves the pose, so the heading and distance follow the hub as seen, before and during the volley.
+   * Without a fix within {@link #PRESET_CAMERA_WAIT_S} it aims on the start mark. It never waits for
+   * the camera-qualified score gates, only for the flywheel and hood (RobotManager's force-shot
+   * readiness) and the heading. At least {@code minSeconds} of feeding, then until the hopper is
    * clear, {@code maxSeconds} at most.
    */
   CatalystCommand presetShot(double minSeconds, double maxSeconds) {
@@ -1463,9 +1470,14 @@ public final class Numbers {
           drive.driveFieldAbsolute(0.0, 0.0, Math.clamp(5.0 * error, -4.0, 4.0));
           robotManager.setAutoWarmupDistanceMeters(distance);
           robotManager.setForceScoreDistanceMeters(distance);
+          double now = Timer.getTimestamp();
+          // A fix accepted since this shot began: the camera has placed the robot against the hub.
+          boolean cameraAimed = localization.secondsSinceFix(now) < now - start[0];
+          boolean aimSettled = cameraAimed || now - start[0] >= PRESET_CAMERA_WAIT_S;
           boolean onHub = Math.abs(Math.toDegrees(error)) <= PRESET_AIM_TOLERANCE_DEG
               && Math.abs(drive.getYawRateRadPerSec()) <= PRESET_AIM_SETTLED_RADPS;
-          if (onHub && !asked[0]) {
+          CatalystLog.log("Numbers/Auto/PresetShotAimSource", cameraAimed ? "CAMERA" : "START MARK");
+          if (onHub && aimSettled && !asked[0]) {
             asked[0] = true;
             robotManager.holdForceShoot(true);
           }

@@ -52,6 +52,7 @@ class TrenchPreloadAutoSimTest {
       double firstFeed = -1, leftStart = -1, inStrip = -1, atShot = -1, secondFeed = -1, finished = -1;
       double furthestX = 0, preloadFeedSeconds = 0, secondFeedSeconds = 0, lastT = 0;
       String lastPath = "";
+      String aimSource = "";
       Pose2d pose = robot.drive.getPose();
       for (int loops = 0; loops < 900 && Scheduler.getDefault().isScheduledOrRunning(auto); loops++) {
         robot.periodic();
@@ -71,7 +72,10 @@ class TrenchPreloadAutoSimTest {
         boolean feeding = state.equals("SCORE") || state.equals("FORCE_SCORE");
         boolean beforePass = inStrip < 0;
         if (feeding && beforePass) {
-          if (firstFeed < 0) firstFeed = t;
+          if (firstFeed < 0) {
+            firstFeed = t;
+            aimSource = autoTopics.getEntry("PresetShotAimSource").getString("");
+          }
           preloadFeedSeconds += t - lastT;
         }
         if (leftStart < 0 && blue.getX() > AutoRoutines.PRELOAD_START_X + .10) leftStart = t;
@@ -92,6 +96,7 @@ class TrenchPreloadAutoSimTest {
       var file = java.nio.file.Path.of("build", "auto-sim", routine.label.replace(' ', '_') + (red ? "-red" : "-blue") + ".csv");
       java.nio.file.Files.createDirectories(file.getParent());
       java.nio.file.Files.writeString(file, trace);
+      System.out.printf("[preload sim] %s %s: preload aimed on %s%n", routine.label, red ? "red" : "blue", aimSource);
       System.out.printf("[preload sim] %s %s: preload feeding from %.2f s for %.2f s, left the start at %.2f s, "
               + "in the strip at %.2f s (furthest x %.2f), at the central shot at %.2f s, second volley from %.2f s for %.2f s, "
               + "finished at %.2f s, %.2f m from the centre (%.2f, %.2f)%n",
@@ -99,6 +104,8 @@ class TrenchPreloadAutoSimTest {
           secondFeed, secondFeedSeconds, finished, toCentre, blueEnd.getX(), blueEnd.getY());
       assertTrue(firstFeed > 0 && firstFeed < 2.5, "the preload fires from the start promptly: " + firstFeed);
       assertTrue(preloadFeedSeconds > .5, "the preload feeds: " + preloadFeedSeconds);
+      // In simulation the pose is the truth and counts as a camera fix: the preload aims on it.
+      assertTrue(aimSource.equals("CAMERA"), "the preload aims on the camera when a fix comes: " + aimSource);
       assertTrue(inStrip > 0 && furthestX < 8.30, "the one pass reaches its 8.00 strip: " + furthestX);
       assertTrue(atShot > 0, "it reaches the central shot");
       assertTrue(secondFeedSeconds > .5, "the central volley feeds: " + secondFeedSeconds);
