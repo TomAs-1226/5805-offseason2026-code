@@ -47,6 +47,8 @@ public final class NumbersAutos {
       AutoRoutines.Routine.RIGHT_BUMP_START,
       AutoRoutines.Routine.LEFT_DOLPHIN,
       AutoRoutines.Routine.RIGHT_DOLPHIN,
+      AutoRoutines.Routine.LEFT_WIDE_DASH,
+      AutoRoutines.Routine.RIGHT_WIDE_DASH,
       AutoRoutines.Routine.LEFT_DISRUPTOR,
       AutoRoutines.Routine.RIGHT_DISRUPTOR);
 
@@ -61,6 +63,8 @@ public final class NumbersAutos {
       AutoRoutines.Routine.RIGHT_BUMP_START.label,
       AutoRoutines.Routine.LEFT_DOLPHIN.label,
       AutoRoutines.Routine.RIGHT_DOLPHIN.label,
+      AutoRoutines.Routine.LEFT_WIDE_DASH.label,
+      AutoRoutines.Routine.RIGHT_WIDE_DASH.label,
       AutoRoutines.Routine.LEFT_DISRUPTOR.label,
       AutoRoutines.Routine.RIGHT_DISRUPTOR.label);
 

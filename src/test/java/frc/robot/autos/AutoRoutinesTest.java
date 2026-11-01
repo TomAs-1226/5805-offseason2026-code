@@ -271,11 +271,11 @@ class AutoRoutinesTest {
     // ============================================================================================
 
     @Test
-    void sixteenRoutineFactoriesRemainWithoutShallowChoices() {
+    void eighteenRoutineFactoriesRemainWithoutShallowChoices() {
         // Five retained historical factories, four deep one/two-pass choices, two trench preload
-        // one-pass choices, the Right bump start, two Dolphin buddy 2-sweeps and two trench
-        // disruptors. The chooser omits the historical factories.
-        assertEquals(16, AutoRoutines.Routine.values().length);
+        // one-pass choices, the Right bump start, two Dolphin buddy 2-sweeps, two trench dips and two
+        // trench disruptors. The chooser omits the historical factories.
+        assertEquals(18, AutoRoutines.Routine.values().length);
     }
 
     @Test

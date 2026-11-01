@@ -1113,6 +1113,133 @@ public final class AutoRoutines {
         return toCommand(bumpStartSteps(right), ctx).withName(label);
     }
 
+    // ============================================================================================
+    // Trench dip, one pass (playoffs with Aluminum Narwhals and Jetstream, 2026-11-01)
+    // ============================================================================================
+
+    /**
+     * It waits this long at the trench preload's start before it moves: the partners go first. The route
+     * sim has it back through the trench at 11.5 s; a pass over the centre line takes 9.1 s round trip.
+     */
+    public static final double WIDE_DASH_LEAVE_AT_S = 4.25;
+
+    /** The strip: the Fuel's near edge, the whole robot on our side of the centre line (edge 8.0). */
+    public static final double WIDE_DASH_STRIP_X = 7.55;
+    /** A short strip across the top of the Fuel, staying up by the trench. */
+    static final double WIDE_DASH_STRIP_END_Y = 5.75;
+    /** A tight U, its return arm at x 6.65. */
+    static final double WIDE_DASH_U_RADIUS_M = .45;
+    static final double WIDE_DASH_RETURN_X = WIDE_DASH_STRIP_X - 2 * WIDE_DASH_U_RADIUS_M;
+
+    /**
+     * The shot: just out of the trench zone (x 3.69) toward the hub, 1 m off the guardrail, 3.26 m from
+     * the hub. Its footprint stays above y 6.4, clear of the bump lane (y 5.0-5.9) partners use, and the
+     * line to the hub passes the trench's barrier on our side of it.
+     */
+    public static final double WIDE_DASH_SHOT_X = 3.40;
+    public static final double WIDE_DASH_SHOT_Y = 7.05;
+
+    /**
+     * Out through the trench as the trench preload goes, the half turn on the drift, then down a short
+     * strip at the Fuel's near edge and round a tight U, at the strip's heading. Ends at the U's foot.
+     */
+    static List<PathPoint> wideDashLeftOut() {
+        double r = PRELOAD_TOP_TURN_RADIUS_M;
+        double farX = WIDE_DASH_STRIP_X;
+        double heading = PRELOAD_PASS.intakeDeg();
+        double centerX = farX - r, centerY = PRELOAD_SWING_Y - r;
+        List<PathPoint> out = new ArrayList<>(List.of(
+                new PathPoint(PRELOAD_START_X, PRELOAD_LANE_Y, PRELOAD_START_DEG, 1.6),
+                new PathPoint(3.70, PRELOAD_LANE_Y, PRELOAD_START_DEG, TRENCH_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(TRENCH_EXIT_X, PRELOAD_LANE_Y, PRELOAD_START_DEG, TRENCH_SPEED),
+                new PathPoint(TRENCH_EXIT_X + .55, PRELOAD_SWING_Y, PRELOAD_START_DEG - 120, 1.8),
+                new PathPoint(centerX, PRELOAD_SWING_Y, heading, 1.8)));
+        for (int i = 1; i <= 6; i++) {
+            double phi = Math.PI / 2 * (1 - i / 6.0);
+            out.add(new PathPoint(centerX + r * Math.cos(phi), centerY + r * Math.sin(phi), heading, 2.2));
+        }
+        out.add(new PathPoint(farX, SWEEP_2_START_Y, heading, 3.0).gated(BUMP_GATE_M));
+        // Collect the strip at speed, then slow for the U.
+        out.add(new PathPoint(farX, WIDE_DASH_STRIP_END_Y + .50, heading, SWEEP_SPEED));
+        out.add(new PathPoint(farX, WIDE_DASH_STRIP_END_Y, heading, SECOND_U_SPEED));
+        double ur = WIDE_DASH_U_RADIUS_M, ucx = farX - ur;
+        for (int i = 1; i <= 12; i++) {
+            double phi = -Math.PI * i / 12.0;
+            out.add(i == 12
+                    ? new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_STRIP_END_Y, heading, SECOND_U_SPEED)
+                    : new PathPoint(ucx + ur * Math.cos(phi), WIDE_DASH_STRIP_END_Y + ur * Math.sin(phi),
+                            heading, SECOND_U_SPEED));
+        }
+        return List.copyOf(out);
+    }
+
+    /** The intake comes out where the trench preload's does: past the trench and turned off the guardrail. */
+    static final int WIDE_DASH_INTAKE_OUT_AT = PRELOAD_INTAKE_OUT_AT;
+
+    /**
+     * Up the U's arm with the intake going in, the half turn back (clockwise, through the way it is
+     * going) once well behind the centre line, square into the trench, and out to the shot.
+     */
+    static List<PathPoint> wideDashLeftReturn() {
+        double shot = shotHeadingDeg(WIDE_DASH_SHOT_X, WIDE_DASH_SHOT_Y);
+        double strip = PRELOAD_PASS.intakeDeg();
+        return List.of(
+                new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_STRIP_END_Y, strip, SECOND_U_SPEED),
+                new PathPoint(WIDE_DASH_RETURN_X, 6.05, strip, 2.4),
+                // The robot's turning circle (0.63 m) stays off the guardrail; 1.9 m for the half turn.
+                new PathPoint(6.55, 6.75, 180, 2.2),
+                new PathPoint(6.35, 7.30, PRELOAD_START_DEG, 2.0),
+                new PathPoint(6.15, PRELOAD_LANE_Y, PRELOAD_START_DEG, 2.0),
+                // Square, on the lane and tucked before the trench's field-side end (x 5.22).
+                new PathPoint(TRENCH_EXIT_X, PRELOAD_LANE_Y, PRELOAD_START_DEG, TRENCH_SPEED).gated(TRENCH_GATE_M),
+                new PathPoint(3.75, PRELOAD_LANE_Y, PRELOAD_START_DEG, 3.0),
+                new PathPoint(WIDE_DASH_SHOT_X, WIDE_DASH_SHOT_Y, shot, 2.0));
+    }
+
+    static List<List<PathPoint>> wideDashPaths(boolean right) {
+        List<List<PathPoint>> left = List.of(wideDashLeftOut(), wideDashLeftReturn());
+        return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
+    }
+
+    /**
+     * The volley: at least this, then until the hopper is clear, at most what is left of auto.
+     */
+    static final double WIDE_DASH_SHOT_MIN_S = 1.0;
+    static final double WIDE_DASH_SHOT_MAX_S = 6.0;
+
+    /**
+     * Wait at the trench preload's start, one short dip into the Fuel, back through the same
+     * trench and a preset volley by the guardrail. The preset aims on a hub tag when the shooter's camera
+     * sees one and otherwise on the pose the path arrived at, with the shot table's setting for that
+     * distance: it never waits for a camera-qualified pose.
+     */
+    static List<RoutineStep> wideDashSteps(boolean right) {
+        var p = wideDashPaths(right);
+        return List.of(
+                new RoutineStep.Request(RobotRequest.HOME_DEPLOY),
+                new RoutineStep.Request(RobotRequest.HOME_HOOD),
+                new RoutineStep.Request(RobotRequest.STOW_INTAKE),
+                new RoutineStep.WaitUntil(WIDE_DASH_LEAVE_AT_S),
+                new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
+                new RoutineStep.DrivePath("Trench dip out", p.get(0), PATH_TIMEOUT_S,
+                        WIDE_DASH_INTAKE_OUT_AT, RobotRequest.START_INTAKE),
+                // The trench gate on the way back waits for a confirmed tuck; the arm gives it 2.3 m.
+                // The rollers stop first: an intake still asked to run is not pulled in.
+                new RoutineStep.Request(RobotRequest.STOP_INTAKE),
+                new RoutineStep.Request(RobotRequest.STOW_INTAKE),
+                new RoutineStep.Request(RobotRequest.WARMUP_SCORE),
+                new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
+                new RoutineStep.DrivePath("Trench dip back through trench", p.get(1), PATH_TIMEOUT_S),
+                new RoutineStep.PresetShot(WIDE_DASH_SHOT_MIN_S, WIDE_DASH_SHOT_MAX_S),
+                new RoutineStep.Request(RobotRequest.IDLE),
+                new RoutineStep.Request(RobotRequest.STOW_INTAKE));
+    }
+
+    public static CatalystCommand wideDash(AutoContext ctx, boolean right, String label) {
+        configureField();
+        return toCommand(wideDashSteps(right), ctx).withName(label);
+    }
+
     /** Bumper-only arc from the same placed trench start as the sweep; intake remains tucked. */
     static List<PathPoint> disruptorPath() {
         return List.of(
@@ -2255,6 +2382,10 @@ public final class AutoRoutines {
         // (SweepPathsTest) but its full-robot sim has not passed, so it is not offered.
         RIGHT_BUMP_START("Right bump start 1-pass", BUMP_RIGHT_START,
                 ctx -> bumpStart(ctx, true, "Right bump start 1-pass")),
+        LEFT_WIDE_DASH("Left trench dip 1-pass", PRELOAD_LEFT_START,
+                ctx -> wideDash(ctx, false, "Left trench dip 1-pass")),
+        RIGHT_WIDE_DASH("Right trench dip 1-pass", PRELOAD_RIGHT_START,
+                ctx -> wideDash(ctx, true, "Right trench dip 1-pass")),
         LEFT_DISRUPTOR("Left trench disruptor", SWEEP_LEFT_START, ctx -> disruptor(ctx, false)),
         RIGHT_DISRUPTOR("Right trench disruptor", SWEEP_RIGHT_START, ctx -> disruptor(ctx, true));
 

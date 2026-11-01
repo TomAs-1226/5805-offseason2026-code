@@ -186,6 +186,24 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Left trench dip 1-pass", group = "Numbers",
+              description = "Trench start, wait 4.25 s, short dip, trench back, preset volley")
+  public static class LeftTrenchDip extends CommandOpMode {
+    public LeftTrenchDip() {
+      super(() -> ROBOT.autonomous("Left trench dip 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_WIDE_DASH)));
+    }
+  }
+
+  @Autonomous(name = "Right trench dip 1-pass", group = "Numbers",
+              description = "Trench start, wait 4.25 s, short dip, trench back, preset volley")
+  public static class RightTrenchDip extends CommandOpMode {
+    public RightTrenchDip() {
+      super(() -> ROBOT.autonomous("Right trench dip 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_WIDE_DASH)));
+    }
+  }
+
   @Autonomous(name = "Left trench disruptor", group = "Numbers",
               description = "Depot trench start: tucked bumper curve toward midfield")
   public static class LeftTrenchDisruptor extends CommandOpMode {
