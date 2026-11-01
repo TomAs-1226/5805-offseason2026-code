@@ -61,6 +61,7 @@ import frc.robot.drive.DriveOwner;
 import frc.robot.drive.DriverPreset;
 import frc.robot.drive.FieldAbsoluteDrive;
 import frc.robot.drive.FieldAssist;
+import frc.robot.drive.FullOverdriveController;
 import frc.robot.drive.Overdrive;
 import frc.robot.drive.PivotTurn;
 import frc.robot.feeder.Feeder;
@@ -295,6 +296,8 @@ public final class Numbers {
   // ------------------------------------------------------------------ watchers
   public final LoopMonitor loop = new LoopMonitor();
   public final BrownoutMonitor brownout;
+  /** The DualKey's 15 s defend-mode surge; see FullOverdrive. */
+  private final FullOverdriveController fullOverdriveControl;
   /** What Catalyst Console reads that nothing else publishes - see ConsoleFeeds. */
   private final ConsoleFeeds feeds;
   /** A heading standard deviation no filter listens to: vision never moves the heading. */
@@ -629,6 +632,11 @@ public final class Numbers {
     brownout = BrownoutMonitor.builder()
         .totalCurrent(pdh != null ? pdh::getTotalCurrent : () -> 0.0)
         .build();
+    fullOverdriveControl = new FullOverdriveController(
+        FullOverdriveController.dualKeyPad(FullOverdriveController.PAD_PORT),
+        FullOverdriveController.dashboardRequest(), () -> defend, this::setDefend,
+        RobotController::getBatteryVoltage, brownout::atRisk,
+        () -> RobotState.isTeleop() && RobotState.isEnabled(), Timer::getTimestamp);
     // Two concurrent errors for half a second is a robot that should stop on its own: the drive
     // stops and the robot manager idles, which stops the shooter and the hopper.
     RobotSafety.configure(RobotSafety.Config.builder()
@@ -749,6 +757,8 @@ public final class Numbers {
     });
     CatalystLog.log("Numbers/Localization/NativeFrameAgeSeconds", nativeAge);
     brownout.update();
+    // Before the overdrive below: full overdrive is defend mode, which the overdrive reads.
+    fullOverdriveControl.periodic();
     // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
     boolean overdriving = overdrive.update(overdriveHeld, RobotState.isTeleop() && RobotState.isEnabled(),
         aiming.shotAim().active(), brownout.atRisk());
