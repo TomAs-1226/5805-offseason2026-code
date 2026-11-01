@@ -72,7 +72,7 @@ class HubTagModeAndSteadinessTest {
   }
 
   @Test
-  void briefHubDropoutHoldsPriorityAndOnlyASustainedLossRestoresAllTags() throws Exception {
+  void lostLeaderIsHeldThenSearchesOnHubTagsBeforeAllTagsReturn() throws Exception {
     assertTrue(org.wpilib.hardware.hal.HAL.initialize());
     org.wpilib.simulation.SimHooks.resumeTiming();
     var nt = org.wpilib.networktables.NetworkTableInstance.getDefault();
@@ -95,14 +95,19 @@ class HubTagModeAndSteadinessTest {
       assertArrayEquals(HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS),
           table.getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
       long retainedTimestamp = subscriber.getAtomic().timestamp;
-      // A brief dropout (a robot crossing, a turn) keeps hub priority, so the source never flickers.
-      Thread.sleep(275);
+      // A single dropped frame keeps the leader.
+      Thread.sleep(150);
       mode.update(true, true, false);
-      Thread.sleep(120);
+      assertEquals(HubTagMode.Mode.HUB_TAGS, mode.mode(), "0.15 s without a hub tag is held");
+      // Past the hold (the last frame stays fresh for 0.25 s), every camera searches on hub tags:
+      // no other field tag can mix in yet.
+      Thread.sleep(400);
       mode.update(true, true, false);
-      assertEquals(HubTagMode.Mode.HUB_TAGS, mode.mode(), "0.4 s without a hub tag is held");
+      assertEquals(HubTagMode.Mode.HUB_SEARCH, mode.mode(), "0.55 s after the last frame searches");
+      assertArrayEquals(HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS),
+          table.getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
       // A dropped camera leaves its last nonempty array in NT; it must not keep selecting hub tags.
-      Thread.sleep(450);
+      Thread.sleep(1000);
       mode.update(true, true, false);
       assertEquals(retainedTimestamp, subscriber.getAtomic().timestamp);
       assertEquals(20, subscriber.getAtomic().value[0]);
@@ -112,6 +117,42 @@ class HubTagModeAndSteadinessTest {
       assertFalse(nt.getEntry("/Catalyst/Numbers/Vision/SeeingHubTag").getBoolean(true));
       assertEquals(0, nt.getEntry("/Catalyst/Numbers/Vision/VisibleRawHubTagCount").getDouble(-1));
     }
+  }
+
+  @Test void aLostLeaderHandsOverThroughHubSearchWithoutReturningToAllTags() throws Exception {
+    assertTrue(org.wpilib.hardware.hal.HAL.initialize());
+    org.wpilib.simulation.SimHooks.resumeTiming();
+    var nt=org.wpilib.networktables.NetworkTableInstance.getDefault();
+    var names=java.util.List.of("limelight-test-rear-handover","limelight-test-left-handover","limelight-test-right-handover");
+    var tables=names.stream().map(nt::getTable).toList();
+    var mode=new HubTagMode(names);
+    for(int i=0;i<2;i++) {
+      tables.get(0).getEntry("rawfiducials").setDoubleArray(new double[]{25,i*.01,0,1,3,3,0});
+      nt.flush();Thread.sleep(5);
+      mode.update(true,true,false);
+      if(i==0) Thread.sleep(120);
+    }
+    assertEquals(0,mode.leader(),"the shooter camera leads");
+    // The robot turns: the shooter camera loses the hub; the paused cameras report nothing.
+    Thread.sleep(350);
+    mode.update(true,true,false);
+    assertEquals(HubTagMode.Mode.HUB_SEARCH,mode.mode());
+    for(var table:tables)
+      assertArrayEquals(HubTagMode.toArray(HubTagMode.BLUE_HUB_TAGS),
+          table.getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]),
+          "every camera searches on hub tags, never all field tags, during a handover");
+    // The right camera, now searching on hub tags, finds one and takes the lead.
+    for(int i=0;i<2;i++) {
+      tables.get(2).getEntry("rawfiducials").setDoubleArray(new double[]{20,i*.01,0,1,3,3,0});
+      nt.flush();Thread.sleep(5);
+      mode.update(true,true,false);
+      if(i==0) Thread.sleep(120);
+    }
+    assertEquals(HubTagMode.Mode.HUB_TAGS,mode.mode());
+    assertEquals(2,mode.leader());
+    for(int other:new int[]{0,1})
+      assertArrayEquals(HubTagMode.NO_TAGS,
+          tables.get(other).getEntry("fiducial_id_filters_set").getDoubleArray(new double[0]));
   }
 
   @Test

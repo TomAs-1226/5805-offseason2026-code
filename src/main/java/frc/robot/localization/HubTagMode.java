@@ -17,8 +17,11 @@ import org.wpilib.networktables.NetworkTableInstance;
  * solves from those eight tags alone, and the other cameras pause, so the pose has a single source
  * next to the target, as on the practice field where only hub tags were installed. The CAMIS logs
  * showed each camera steady on its own (1.5-3.5 cm fix to fix) but 30 cm jumps once cameras on
- * different tags were mixed. The leader is held through brief dropouts; when no hub tag has been
- * seen for {@link #HOLD_SECONDS}, every camera returns to all 32 tags.
+ * different tags were mixed. A leader that loses the hub is held for {@link #HOLD_SECONDS}; then
+ * every camera searches on hub tags alone and the first to see one leads, so a handover never mixes
+ * in other field tags. Only when no camera has seen the hub for {@link #SEARCH_SECONDS} more does
+ * every camera return to all 32 tags. In CAMIS Q17 and Q22, none of 39 leader losses recovered
+ * within a 0.75 s hold, and the all-tag release windows that followed stepped the pose up to 108 cm.
  *
  * <p>As 581 does, the switch waits for a hub tag to be in view (debounced) - asking cameras that
  * see no hub tag to use only hub tags would leave them blind. Until then they keep all tags.
@@ -46,14 +49,19 @@ public final class HubTagMode {
   public enum Mode {
     ALL_TAGS,
     WAITING_FOR_HUB_TAGS,
-    HUB_TAGS
+    HUB_TAGS,
+    /** The leader lost the hub: every camera on hub tags only, the first to see one leads. */
+    HUB_SEARCH
   }
 
   private final List<DoubleArrayPublisher> filters = new ArrayList<>();
   private final List<DoubleArraySubscriber> raw = new ArrayList<>();
   private final List<Boolean> hubFiltered = new ArrayList<>();
-  /** Hub priority outlasts a brief dropout (a robot crossing, a turn) so the source never flickers. */
-  static final double HOLD_SECONDS = .75;
+  /** A leader keeps its hold through a single dropped frame; a turned-away leader hands over soon. */
+  static final double HOLD_SECONDS = .3;
+
+  /** After the hold, how long every camera searches on hub tags before all field tags return. */
+  static final double SEARCH_SECONDS = 1.0;
 
   private final Debouncer seeingHubTag = new Debouncer(0.1, DebounceType.RISING);
   private long lastSeenNanos = Long.MIN_VALUE;
@@ -110,21 +118,36 @@ public final class HubTagMode {
     boolean seeing = leading ? leaderSees : firstSeeing >= 0;
     boolean rising = seeingHubTag.calculate(seeing);
     if (seeing) lastSeenNanos = nowNanos;
-    boolean held = leading && lastSeenNanos != Long.MIN_VALUE
-        && nowNanos - lastSeenNanos <= HOLD_SECONDS * 1e9;
-    boolean seen = rising || held;
+    double sinceSeen = lastSeenNanos == Long.MIN_VALUE ? Double.POSITIVE_INFINITY
+        : (nowNanos - lastSeenNanos) / 1e9;
+    boolean held = leading && sinceSeen <= HOLD_SECONDS;
+    boolean searching = (leading || mode == Mode.HUB_SEARCH) && sinceSeen <= HOLD_SECONDS + SEARCH_SECONDS;
 
-    mode = next(wanted && enabled, seen);
+    Mode previous = mode;
+    if (!(wanted && enabled)) {
+      mode = Mode.ALL_TAGS;
+    } else if (held) {
+      mode = Mode.HUB_TAGS;
+    } else if (rising && firstSeeing >= 0) {
+      mode = Mode.HUB_TAGS;
+      if (!leading) leader = firstSeeing; // A new leader only when none holds.
+    } else if (searching) {
+      mode = Mode.HUB_SEARCH;
+    } else {
+      mode = Mode.WAITING_FOR_HUB_TAGS;
+    }
     if (mode != Mode.HUB_TAGS) {
       leader = -1;
-    } else if (leader < 0) {
-      leader = firstSeeing;
+    } else if (leader < 0 || previous != Mode.HUB_TAGS && firstSeeing >= 0) {
+      leader = firstSeeing >= 0 ? firstSeeing : leader;
     }
+    boolean seen = held || mode == Mode.HUB_TAGS;
     write(hub);
     CatalystLog.log("Numbers/Vision/TagMode", mode.name());
     CatalystLog.log("Numbers/Vision/HubLeader", leader >= 0 ? (double) leader : -1.0);
     CatalystLog.log("Numbers/Vision/SeeingHubTag", seen);
-    CatalystLog.log("Numbers/Vision/AllowedTagIds", mode == Mode.HUB_TAGS ? toArray(hub) : ALL_TAGS);
+    CatalystLog.log("Numbers/Vision/AllowedTagIds",
+        mode == Mode.HUB_TAGS || mode == Mode.HUB_SEARCH ? toArray(hub) : ALL_TAGS);
     // Raw detector visibility is distinct from the fused pose's Vision/<camera>/TagCount.
     CatalystLog.log("Numbers/Vision/VisibleRawHubTagIds", toArray(visible));
     CatalystLog.log("Numbers/Vision/VisibleRawHubTagCount", (double) visible.size());
@@ -171,19 +194,26 @@ public final class HubTagMode {
     return toArray(visible);
   }
 
-  /** Leader on hub tags, other eligible cameras paused; or every camera on all tags. */
+  /** Leader on hub tags with the others paused; every camera on hub tags; or all on all tags. */
   private void write(Set<Integer> hub) {
     double[] hubIds = toArray(hub);
-    double[] signature = new double[filters.size() + 1];
-    signature[0] = mode == Mode.HUB_TAGS ? hub.iterator().next() : -1;
+    double[] signature = new double[filters.size() + 2];
+    signature[0] = mode.ordinal();
+    signature[filters.size() + 1] = hub == RED_HUB_TAGS ? 1 : 0;
     for (int camera = 0; camera < filters.size(); camera++) signature[camera + 1] = camera == leader ? 1 : 0;
     if (java.util.Arrays.equals(signature, written)) {
       return;
     }
     written = signature;
     for (int camera = 0; camera < filters.size(); camera++) {
-      double[] ids = mode != Mode.HUB_TAGS || !hubFiltered.get(camera) ? ALL_TAGS
-          : camera == leader ? hubIds : NO_TAGS;
+      double[] ids;
+      if (!hubFiltered.get(camera) || mode == Mode.ALL_TAGS || mode == Mode.WAITING_FOR_HUB_TAGS) {
+        ids = ALL_TAGS;
+      } else if (mode == Mode.HUB_SEARCH) {
+        ids = hubIds;
+      } else {
+        ids = camera == leader ? hubIds : NO_TAGS;
+      }
       filters.get(camera).set(ids);
     }
   }
