@@ -13,8 +13,10 @@ class NumbersAutosTest {
         for (var routine : NumbersAutos.PLACED_ROUTINES) {
             boolean right = routine.label.startsWith("Right");
             // The trench preload starts alliance side of the trench, square, shooter toward the field.
-            boolean preload = routine.label.contains("preload");
-            double laneY = preload ? 7.42 : 7.45;
+            // The bump start is the same, against the bump in its lane.
+            boolean bump = routine.label.contains("bump start");
+            boolean preload = routine.label.contains("preload") || bump;
+            double laneY = bump ? 5.46 : preload ? 7.42 : 7.45;
             blueStarts.put(routine.label, new org.wpilib.math.geometry.Pose2d(preload ? 3.527 : 4.43,
                     right ? frc.robot.field.RebuiltField.FIELD_WIDTH_Y - laneY : laneY,
                     org.wpilib.math.geometry.Rotation2d.fromDegrees((right ? 90 : -90) * (preload ? -1 : 1))));
@@ -22,7 +24,7 @@ class NumbersAutosTest {
         blueStarts.put(NumbersAutos.CENTER_AUTO_NAME, new org.wpilib.math.geometry.Pose2d(3.55,
                 frc.robot.field.RebuiltField.BLUE_HUB_CENTER.getY(),
                 org.wpilib.math.geometry.Rotation2d.fromDegrees(180)));
-        assertEquals(9, blueStarts.size());
+        assertEquals(10, blueStarts.size());
         org.wpilib.tunable.TunableRegistry.reset();
         try (var nt = org.wpilib.networktables.NetworkTableInstance.create()) {
             nt.startLocal();
@@ -120,6 +122,7 @@ class NumbersAutosTest {
                         "Center back-and-shoot", "Left deep 2-sweep", "Right deep 2-sweep",
                         "Left deep 1-pass", "Right deep 1-pass",
                         "Left trench preload 1-pass", "Right trench preload 1-pass",
+                        "Right bump start 1-pass",
                         "Left trench disruptor", "Right trench disruptor");
                 assertEquals(expected, java.util.Set.of(nt.getTable("Auto Selector").getEntry("options")
                         .getStringArray(new String[0])), "Console must advertise only current selectable routes");

@@ -988,23 +988,76 @@ public final class AutoRoutines {
         return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
     }
 
+    // ============================================================================================
+    // Bump start, one pass (with the same partner, 2026-11-01)
+    // ============================================================================================
+
+    /**
+     * Set down against the alliance side of the bump: the outer bumper on the starting line, level with
+     * the bump lane, square as in the trench. No preload shot: the Fuel rides to the central volley.
+     */
+    static final double BUMP_START_Y = 5.46;
+    private static final Pose2d BUMP_RIGHT_START = new Pose2d(PRELOAD_START_X,
+            RebuiltField.FIELD_WIDTH_Y - BUMP_START_Y, Rotation2d.fromDegrees(-PRELOAD_START_DEG));
+    /** It waits this long for the partner before it moves: its trench exit then matches the trench preload's. */
+    public static final double BUMP_START_LEAVE_AT_S = 2.5;
+
+    /**
+     * Up from the bump, round the trench's alliance-side corner (x 3.69) and into the lane square, then
+     * the trench preload's own pass. The robot stays at 90 degrees the whole way: no turn near the wall.
+     */
+    static List<PathPoint> bumpStartLeftOut() {
+        List<PathPoint> out = new ArrayList<>(List.of(
+                new PathPoint(PRELOAD_START_X, BUMP_START_Y, PRELOAD_START_DEG, 1.6),
+                new PathPoint(3.30, 5.85, PRELOAD_START_DEG, 2.0),
+                new PathPoint(3.20, 6.20, PRELOAD_START_DEG, 2.0),
+                new PathPoint(3.15, 6.75, PRELOAD_START_DEG, 1.8),
+                new PathPoint(3.25, 7.20, PRELOAD_START_DEG, 1.6),
+                new PathPoint(3.45, 7.40, PRELOAD_START_DEG, 1.6)));
+        List<PathPoint> trench = preloadLeftOut();
+        out.addAll(trench.subList(1, trench.size()));
+        return List.copyOf(out);
+    }
+
+    /** The intake comes out where it does on the trench preload's pass, five lead-in points later. */
+    static final int BUMP_START_INTAKE_OUT_AT = PRELOAD_INTAKE_OUT_AT + 5;
+
+    static List<List<PathPoint>> bumpStartPaths(boolean right) {
+        List<List<PathPoint>> left = List.of(bumpStartLeftOut(), preloadLeftReturn(), preloadLeftToCentre());
+        return right ? left.stream().map(AutoRoutines::mirrored).toList() : left;
+    }
+
     /**
      * Preload from the trench, one pass, a second volley nearer the middle of our zone, then through
      * the trench again to the field's centre for teleop. It shoots from the start straight away and
      * keeps to its own lane while partners run theirs.
      */
     static List<RoutineStep> preloadSteps(boolean right) {
-        var p = preloadPaths(right);
+        return oneTrenchPassSteps(right, false);
+    }
+
+    /** The bump start: the trench preload's routine without the preload shot, after a wait for the partner. */
+    static List<RoutineStep> bumpStartSteps(boolean right) {
+        return oneTrenchPassSteps(right, true);
+    }
+
+    private static List<RoutineStep> oneTrenchPassSteps(boolean right, boolean bumpStart) {
+        var p = bumpStart ? bumpStartPaths(right) : preloadPaths(right);
         List<RoutineStep> steps = new ArrayList<>();
         steps.add(new RoutineStep.Request(RobotRequest.HOME_DEPLOY));
         steps.add(new RoutineStep.Request(RobotRequest.HOME_HOOD));
         steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
-        steps.add(new RoutineStep.PresetShot(PRELOAD_MIN_S, PRELOAD_MAX_S));
+        if (bumpStart) {
+            steps.add(new RoutineStep.WaitUntil(BUMP_START_LEAVE_AT_S));
+        } else {
+            steps.add(new RoutineStep.PresetShot(PRELOAD_MIN_S, PRELOAD_MAX_S));
+        }
         steps.add(new RoutineStep.Request(RobotRequest.IDLE));
         steps.add(new RoutineStep.Request(RobotRequest.STOW_INTAKE));
         steps.add(new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT));
-        steps.add(new RoutineStep.DrivePath("Preload pass out through trench", p.get(0), PATH_TIMEOUT_S,
-                PRELOAD_INTAKE_OUT_AT, RobotRequest.START_INTAKE));
+        steps.add(new RoutineStep.DrivePath(bumpStart ? "Bump start out through trench" : "Preload pass out through trench",
+                p.get(0), PATH_TIMEOUT_S, bumpStart ? BUMP_START_INTAKE_OUT_AT : PRELOAD_INTAKE_OUT_AT,
+                RobotRequest.START_INTAKE));
         // The partner is at the central shot until 9 s and then crosses our way to the trench.
         steps.add(new RoutineStep.WaitUntil(PRELOAD_RETURN_AT_S));
         steps.add(new RoutineStep.Request(RobotRequest.STOP_INTAKE));
@@ -1026,6 +1079,11 @@ public final class AutoRoutines {
     public static CatalystCommand trenchPreload(AutoContext ctx, boolean right, String label) {
         configureField();
         return toCommand(preloadSteps(right), ctx).withName(label);
+    }
+
+    public static CatalystCommand bumpStart(AutoContext ctx, boolean right, String label) {
+        configureField();
+        return toCommand(bumpStartSteps(right), ctx).withName(label);
     }
 
     /** Bumper-only arc from the same placed trench start as the sweep; intake remains tucked. */
@@ -2161,6 +2219,10 @@ public final class AutoRoutines {
                 ctx -> trenchPreload(ctx, false, "Left trench preload 1-pass")),
         RIGHT_TRENCH_PRELOAD("Right trench preload 1-pass", PRELOAD_RIGHT_START,
                 ctx -> trenchPreload(ctx, true, "Right trench preload 1-pass")),
+        // Right only: the side it runs on with this partner. The Left mirror is drawn and route-tested
+        // (SweepPathsTest) but its full-robot sim has not passed, so it is not offered.
+        RIGHT_BUMP_START("Right bump start 1-pass", BUMP_RIGHT_START,
+                ctx -> bumpStart(ctx, true, "Right bump start 1-pass")),
         LEFT_DISRUPTOR("Left trench disruptor", SWEEP_LEFT_START, ctx -> disruptor(ctx, false)),
         RIGHT_DISRUPTOR("Right trench disruptor", SWEEP_RIGHT_START, ctx -> disruptor(ctx, true));
 

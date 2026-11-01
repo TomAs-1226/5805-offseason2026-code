@@ -24,6 +24,11 @@ class TrenchPreloadAutoSimTest {
   }
 
   static void run(boolean right, boolean red) throws Exception {
+    run(right ? AutoRoutines.Routine.RIGHT_TRENCH_PRELOAD : AutoRoutines.Routine.LEFT_TRENCH_PRELOAD, right, red, true);
+  }
+
+  /** The routine through the whole robot; {@code preload} says whether it fires the preload from its start. */
+  static void run(AutoRoutines.Routine routine, boolean right, boolean red, boolean preload) throws Exception {
     assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setAllianceStationId(red ? org.wpilib.hardware.hal.AllianceStationID.RED_1
@@ -34,7 +39,6 @@ class TrenchPreloadAutoSimTest {
     Thread.sleep(100);
     try {
       Numbers robot = new Numbers();
-      var routine = right ? AutoRoutines.Routine.RIGHT_TRENCH_PRELOAD : AutoRoutines.Routine.LEFT_TRENCH_PRELOAD;
       for (int i = 0; i < 10; i++) {
         robot.periodic();
         Thread.sleep(20);
@@ -79,7 +83,7 @@ class TrenchPreloadAutoSimTest {
           }
           preloadFeedSeconds += t - lastT;
         }
-        if (leftStart < 0 && blue.getX() > AutoRoutines.PRELOAD_START_X + .10) leftStart = t;
+        if (leftStart < 0 && blue.getTranslation().getDistance(routine.startBlue.getTranslation()) > .10) leftStart = t;
         if (inStrip < 0 && blue.getX() > 7.9) inStrip = t;
         furthestX = Math.max(furthestX, blue.getX());
         boolean nearShot = Math.hypot(blue.getX() - AutoRoutines.CENTRAL_SHOT_X, y - AutoRoutines.CENTRAL_SHOT_Y) < .25;
@@ -111,10 +115,15 @@ class TrenchPreloadAutoSimTest {
       // The partner leaves the central shot for our trench at 9 s and is back over our bump at 14 s.
       assertTrue(offBump >= 10.0, "off the bump only after the partner has gone up to the trench: " + offBump);
       assertTrue(leftShot > 0 && leftShot <= 14.5, "off the central shot before the partner is back: " + leftShot);
-      assertTrue(firstFeed > 0 && firstFeed < 2.5, "the preload fires from the start promptly: " + firstFeed);
-      assertTrue(preloadFeedSeconds > .5, "the preload feeds: " + preloadFeedSeconds);
-      // In simulation the pose is the truth and counts as a camera fix: the preload aims on it.
-      assertTrue(aimSource.equals("CAMERA"), "the preload aims on the camera when a fix comes: " + aimSource);
+      if (preload) {
+        assertTrue(firstFeed > 0 && firstFeed < 2.5, "the preload fires from the start promptly: " + firstFeed);
+        assertTrue(preloadFeedSeconds > .5, "the preload feeds: " + preloadFeedSeconds);
+        // In simulation the pose is the truth and counts as a camera fix: the preload aims on it.
+        assertTrue(aimSource.equals("CAMERA"), "the preload aims on the camera when a fix comes: " + aimSource);
+      } else {
+        assertTrue(firstFeed < 0, "no preload shot from the start: " + firstFeed);
+        assertTrue(leftStart >= AutoRoutines.BUMP_START_LEAVE_AT_S, "it waits for the partner: " + leftStart);
+      }
       assertTrue(inStrip > 0 && furthestX < 8.30, "the one pass reaches its 8.00 strip: " + furthestX);
       assertTrue(atShot > 0, "it reaches the central shot");
       assertTrue(secondFeedSeconds > .5, "the central volley feeds: " + secondFeedSeconds);

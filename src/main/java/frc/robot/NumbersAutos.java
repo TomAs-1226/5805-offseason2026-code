@@ -44,6 +44,7 @@ public final class NumbersAutos {
       AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS,
       AutoRoutines.Routine.LEFT_TRENCH_PRELOAD,
       AutoRoutines.Routine.RIGHT_TRENCH_PRELOAD,
+      AutoRoutines.Routine.RIGHT_BUMP_START,
       AutoRoutines.Routine.LEFT_DISRUPTOR,
       AutoRoutines.Routine.RIGHT_DISRUPTOR);
 
@@ -55,6 +56,7 @@ public final class NumbersAutos {
       AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS.label,
       AutoRoutines.Routine.LEFT_TRENCH_PRELOAD.label,
       AutoRoutines.Routine.RIGHT_TRENCH_PRELOAD.label,
+      AutoRoutines.Routine.RIGHT_BUMP_START.label,
       AutoRoutines.Routine.LEFT_DISRUPTOR.label,
       AutoRoutines.Routine.RIGHT_DISRUPTOR.label);
 

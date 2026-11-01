@@ -900,6 +900,37 @@ class SweepPathsTest {
     }
 
     @Test
+    void bumpStartRoundsIntoTheTrenchAndDrivesTheSamePassClearOnBothSidesAndAlliances() {
+        AutoRoutines.centerStart(false);
+        for (boolean right : new boolean[] {false, true}) {
+            double startY = right ? W - AutoRoutines.BUMP_START_Y : AutoRoutines.BUMP_START_Y;
+            assertEquals(3.978, AutoRoutines.PRELOAD_START_X + WIDTH / 2, .002, "outer bumper on the starting line");
+            for (boolean red : new boolean[] {false, true}) {
+                var blue = AutoRoutines.bumpStartPaths(right);
+                assertEquals(startY, blue.get(0).getFirst().y(), 1e-9);
+                var paths = red ? blue.stream().map(p -> p.stream().map(AutoRoutines::flipped).toList()).toList() : blue;
+                List<Run> runs = List.of(
+                        drive("bump start out", paths.get(0), AutoRoutines.BUMP_START_INTAKE_OUT_AT),
+                        drive("bump start return", paths.get(1), 0),
+                        drive("bump start to centre", paths.get(2), -1));
+                double clock = AutoRoutines.BUMP_START_LEAVE_AT_S;
+                for (int leg = 0; leg < runs.size(); leg++) {
+                    Run run = runs.get(leg);
+                    Run canonical = red ? new Run(run.label(), blue.get(leg), run.samples().stream()
+                            .map(a -> new Sample(a.t(), L - a.x(), W - a.y(),
+                                    Math.IEEEremainder(a.headingDeg() + 180, 360), a.speed())).toList(), run.intakeFrom()) : run;
+                    assertArrivesAndTouchesNothing(canonical, 7, true);
+                    clock += run.seconds();
+                    System.out.printf("[bump start right=%s red=%s] %-20s %.2f s, done at %.2f s%n",
+                            right, red, run.label(), run.seconds(), clock);
+                }
+                double planned = clock + 3.25;
+                assertTrue(planned < AutoRoutines.AUTO_DEADLINE_S, "the whole routine fits: " + planned);
+            }
+        }
+    }
+
+    @Test
     void theWholeRoutineFitsInAutoAndIsDrawn() throws IOException {
         Path dir = Path.of("build", "autos");
         Files.createDirectories(dir.resolve("pathplanner").resolve("paths"));

@@ -159,6 +159,15 @@ public class Robot extends OpModeRobot {
     }
   }
 
+  @Autonomous(name = "Right bump start 1-pass", group = "Numbers",
+              description = "Outpost bump start: trench, deep pass, volley, end centre")
+  public static class RightBumpStart extends CommandOpMode {
+    public RightBumpStart() {
+      super(() -> ROBOT.autonomous("Right bump start 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_BUMP_START)));
+    }
+  }
+
   @Autonomous(name = "Left trench disruptor", group = "Numbers",
               description = "Depot trench start: tucked bumper curve toward midfield")
   public static class LeftTrenchDisruptor extends CommandOpMode {
