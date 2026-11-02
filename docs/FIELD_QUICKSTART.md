@@ -1,0 +1,14 @@
+# Numbers vision quick check
+
+Use the **Numbers Field Kit** on the robot network. Press **H** to open this checklist. Internet is not needed. Keep the robot disabled for captures and while typing on the Driver Station. Capture only reads data; it does not move or enable the robot. Distance prompts accept `24in`, `6ft`, `50cm` or `2m`; bare numbers mean meters. Angles are degrees.
+
+1. Choose **1 Local kit check**, then **2 Advisory preflight**. Fix connection or camera-publishing problems before measuring.
+2. Choose **4 Open camera web UI**. Confirm `limelight-shooter`, pipeline 0, Classic36h11, 165.1 mm tag size, Full 3D, and a visible correctly identified tag. Then choose **3 Open Console** to see live vision status.
+3. Pick three stationary spots where the rear camera can see mapped tags. Measure **robot-center** Blue-origin X/Y and its **physical front heading**, not camera direction: +X is 0°, counter-clockwise is positive. Match tag ID, size, center, height, and facing to the map. If the field matches the cached welded map, menu **5** converts measured tag stand-off to X/Y; otherwise measure coordinates independently. Use **6 Capture known pose** at each spot while disabled and still. Use one session for an unchanged field/map/mount/setup, and a new session after changes.
+4. Choose **7 Analyze captures** (Enter selects today's current session). Compare the tape-measured pose with the reported MT1 and MT2 pose. Repeat a capture if data is missing or the robot moved. As practical troubleshooting targets, look for position error under **10 cm**, heading error under **3°**, position jitter under **5 cm**, and heading jitter under **3°**. These are operational targets, not field certification.
+
+If **MT1 and MT2 are both wrong**, first recheck the robot-center measurement, physical heading, tag identity, tag dimensions/placement, and lighting/visibility. If **MT1 is close but MT2 is wrong**, check gyro yaw and its connection to vision; MT2 uses robot gyro yaw. A failed comparison does not identify the camera mount by itself. Improve tag visibility, remeasure, and repeat at another known spot. Do not guess a mount correction or offset.
+
+Only change the mount after measuring the lens position and orientation from robot center. Menu **8 Enter measured camera mount** previews the source change; type `APPLY` only for measured values. Then inspect the local source diff, choose **9 Offline build**, and deploy with **10 Guarded offline deploy** only after a successful build and disabled confirmation. A source edit does not take effect until rebuilt and deployed. No camera fit or analysis result automatically changes code.
+
+Captures and analysis are saved under `recordings/field-calibration/<date>/<session>/`. Keep the session name and tape measurements with the results. For coordinate conventions, tag-map details, mount units, and limitations, use **menu 11** to open the full field guide.

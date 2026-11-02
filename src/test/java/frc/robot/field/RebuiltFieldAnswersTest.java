@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Translation2d;
 
 /**
  * RebuiltFieldAnswers wires NumbersAiming.Field to RebuiltField for whichever alliance its BooleanSupplier
@@ -14,6 +15,20 @@ import org.junit.jupiter.api.Test;
  * some cached alliance - decides), not the field arithmetic again.
  */
 class RebuiltFieldAnswersTest {
+
+    @Test
+    void anObstructedPrimaryDoesNotRejectTheSafeSelectedBackupOnEitherAlliance() {
+        for (boolean red : new boolean[] {true, false}) {
+            Translation2d robot = red ? new Translation2d(10.0, 3.0)
+                    : new Translation2d(6.541, 5.069);
+            RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red);
+            assertTrue(RebuiltField.feedPathObstructed(robot, RebuiltField.primaryFeedLocation(robot, red)));
+            assertArrayEquals(red ? new double[] {15.15, 1.0} : new double[] {1.391, 7.069},
+                    answers.feedTarget(robot.getX(), robot.getY()), 1e-9);
+            assertTrue(answers.feedPathClear(robot.getX(), robot.getY()),
+                    "check the backup actually aimed at, rather than vetoing its obstructed primary");
+        }
+    }
 
     @Test
     void redAnswersMatchRebuiltFieldWithRedTrue() {
@@ -62,5 +77,34 @@ class RebuiltFieldAnswersTest {
         assertEquals(15.15, answers.feedTarget(10.0, 4.0345)[0], 1e-9, "red backup target's x");
         currentlyRed[0] = false;
         assertEquals(0.791, answers.feedTarget(2.0, 5.5)[0], 1e-9, "blue target's x, same instance");
+    }
+    @Test
+    void midfieldNoiseDoesNotSwitchShuttleSidesButDeliberateCrossingDoesForBothAlliances() {
+        for (boolean red : new boolean[] {false, true}) {
+            RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red);
+            double x = red ? 15.0 : 1.5; // Clear of the hubs, isolate side selection.
+            double middle = RebuiltField.FIELD_WIDTH_Y / 2.0;
+            double[] first = answers.feedTarget(x, middle - .1);
+            for (int i = 0; i < 100; i++) {
+                double[] target = answers.feedTarget(x, middle + (i % 2 == 0 ? .1 : -.1));
+                assertArrayEquals(first, target, 1e-9, "centimeter pose changes must not reverse aim");
+                assertTrue(answers.feedPathClear(x, middle));
+            }
+            double[] crossed = answers.feedTarget(x, middle + .30);
+            assertTrue(Math.abs(crossed[1] - first[1]) > 1.0, "crossing the full band selects the other side");
+            assertArrayEquals(crossed, answers.feedTarget(x, middle - .1), 1e-9);
+        }
+    }
+
+    @Test
+    void allianceChangeReselectsAndPathGateChecksTheActualBackup() {
+        boolean[] red = {true};
+        RebuiltFieldAnswers answers = new RebuiltFieldAnswers(() -> red[0]);
+        double[] target = answers.feedTarget(10, 4.0345);
+        assertArrayEquals(new double[] {15.15, 1.0}, target, 1e-9);
+        assertEquals(!RebuiltField.feedPathObstructed(new Translation2d(10, 4.0345),
+                new Translation2d(target[0], target[1])), answers.feedPathClear(10, 4.0345));
+        red[0] = false;
+        assertTrue(answers.feedTarget(10, 4.0345)[0] < 2.0, "no stale Red destination after DS alliance changes");
     }
 }

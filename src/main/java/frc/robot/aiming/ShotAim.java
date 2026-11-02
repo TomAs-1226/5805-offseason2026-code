@@ -22,8 +22,9 @@ import java.util.function.DoubleUnaryOperator;
  * leaves is {@link #EXIT_BEHIND_M} behind the centre by the CAD (the hood pivot); 581 models it at the centre, which
  * {@link #setExitBehindM} can reproduce. Turning at 3 rad/s, 0.286 m gives the exit 0.86 m/s of its own.
  *
- * <p>Plain doubles: field metres, m/s, radians counter-clockwise. One {@link #update} a loop between {@link #start}
- * and {@link #stop}.
+ * <p>Plain doubles: field metres, m/s, radians counter-clockwise. Production calls
+ * {@link #updateMeasuredMotion} each loop between {@link #start} and {@link #stop}; the command-driven
+ * {@link #update} remains available to the existing comparison harnesses.
  */
 public final class ShotAim {
 
@@ -35,8 +36,8 @@ public final class ShotAim {
     /** 581's goal-centric tolerances, m (AimParameterUtil: 10 in scoring, 20 in feeding). */
     public static final double SCORING_TOLERANCE_M = 0.254;
     public static final double FEEDING_TOLERANCE_M = 0.508;
-    /** 581's speed caps while shooting, m/s (Swerve.MAX_LINEAR_RATE_SCORING / _FEEDING). */
-    public static final double SCORE_SPEED_CAP_MPS = 1.5;
+    /** Scoring is half of 581's original 1.5 m/s; feeding retains its original speed. */
+    public static final double SCORE_SPEED_CAP_MPS = 0.75;
     public static final double FEED_SPEED_CAP_MPS = 4.0;
     /** How fast 581 lowers the cap, m/s² (Swerve's SlewRateLimiter falls at 10); it rises at once. */
     public static final double CAP_FALL_MPS2 = 10.0;
@@ -57,11 +58,17 @@ public final class ShotAim {
     private double modeSince = Double.NaN;
     private double lastT = Double.NaN;
     private double modeCap = Double.POSITIVE_INFINITY;
+    private double driverSpeedScale = 1.0;
+    private java.util.function.DoubleSupplier translationCap = () -> Double.POSITIVE_INFINITY;
     private double exitBehindM = EXIT_BEHIND_M;
     private boolean deciding;
     private double[] sendVelocity = {0.0, 0.0};
     private double distanceM = Double.NaN;
     private double toleranceRad = Double.NaN;
+    private boolean speedGateBlocked;
+    // Command caps are exact; physical velocity feedback needs a bounded tracking band.
+    static final double SPEED_TRIP_MARGIN_MPS = .05;
+    static final double SPEED_CLEAR_MARGIN_MPS = .02;
 
     /**
      * @param shaper the drive shaper, built with Numbers' wheel positions and top speed
@@ -77,6 +84,19 @@ public final class ShotAim {
 
     public AimDriveShaper shaper() {
         return shaper;
+    }
+
+    /** Independent operator drive ceiling; it remains effective if pose loss stops aiming. */
+    public void setTranslationCap(java.util.function.DoubleSupplier cap) {
+        translationCap = java.util.Objects.requireNonNull(cap);
+    }
+
+    /** Scale the shot's translation ceiling; Numbers already scales the driver's request itself. */
+    public void setDriverSpeedScale(double scale) {
+        driverSpeedScale = Double.isFinite(scale) ? Math.max(.2, Math.min(1.0, scale)) : 1.0;
+        // The native request can be read before the next aim update. A lower driver ceiling must
+        // apply to that retained output as well as to new requests and manual yaw overrides.
+        sendVelocity = limitTranslation(sendVelocity[0], sendVelocity[1]);
     }
 
     /** Where the ball leaves, behind the centre, m: {@link #EXIT_BEHIND_M} by the CAD, 0 for 581's model. */
@@ -115,6 +135,7 @@ public final class ShotAim {
             modeSince = now;
         }
         if (!active) {
+            speedGateBlocked = false;
             // The cap eases down from the robot's normal top speed, as 581's limiter does from its MAX_LINEAR_RATE -
             // never from infinity, which minus any fall is still infinity.
             modeCap = shaper.config().maxModuleSpeed;
@@ -129,6 +150,7 @@ public final class ShotAim {
     /** Stop aiming; the speed cap lifts at once, as 581's does when it rises. */
     public void stop() {
         active = false;
+        speedGateBlocked = false;
         deciding = false;
         modeCap = Double.POSITIVE_INFINITY;
         distanceM = Double.NaN;
@@ -157,6 +179,31 @@ public final class ShotAim {
      */
     public void update(double now, double x, double y, double headingRad, double gyroRateRadps, double driverVx,
             double driverVy, double tx, double ty) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, tx, ty, null, now);
+    }
+
+    /**
+     * Production shot update: requested velocity shapes driving; measured Blue-field velocity and
+     * gyro rate determine ballistic compensation, including motion of the offset shooter exit.
+     */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double driverVx, double driverVy, double measuredVx, double measuredVy,
+            double tx, double ty) {
+        updateMeasuredMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                measuredVx, measuredVy, tx, ty, now);
+    }
+
+    /** Preserve sensor-frame identity through the command/ballistics split. */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double driverVx, double driverVy, double measuredVx, double measuredVy,
+            double tx, double ty, double sampleTimestamp) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, tx, ty,
+                new double[] {measuredVx, measuredVy}, sampleTimestamp);
+    }
+
+    private void updateMotion(double now, double x, double y, double headingRad, double gyroRateRadps,
+            double driverVx, double driverVy, double tx, double ty, double[] measuredVelocity,
+            double sampleTimestamp) {
         if (!active) {
             return;
         }
@@ -168,20 +215,30 @@ public final class ShotAim {
         // 581's per-mode cap, lowered at a bounded rate and raised at once.
         double target = mode == Mode.SCORE ? SCORE_SPEED_CAP_MPS : FEED_SPEED_CAP_MPS;
         modeCap = target >= modeCap ? target : Math.max(target, modeCap - CAP_FALL_MPS2 * dt);
+        double driverCap = modeCap * driverSpeedScale;
         double vx = driverVx;
         double vy = driverVy;
-        if (asked > modeCap && Double.isFinite(modeCap)) {
-            double s = modeCap / asked;
+        if (asked > driverCap && Double.isFinite(driverCap)) {
+            double s = driverCap / asked;
             vx *= s;
             vy *= s;
         }
 
-        // As on the X1: the governor first, so the aim leads the velocity that will actually be sent; then V8 on the
-        // shooter's heading; then the allocation, in the robot's own frame (the wheel positions are), with the whole
-        // turn the facing request will ask for - feedforward plus its heading loop's correction.
+        // The governor/allocation still shape the driver's command. Ballistic compensation on
+        // the robot uses independently measured motion; the legacy command-driven harness remains.
+        // The governor must reserve yaw against the same live limit Phoenix will actually apply,
+        // including the reduced driver intake/RB ceiling, rather than its constructor default.
+        shaper.config().maxTurnRadps(tracker.config().maxRateRadps());
         double[] g = shaper.govern(dt, vx, vy, x, y, tx, ty);
+        // A configured acceleration shaper can retain a velocity above a newly lowered ceiling.
+        g = limitTranslation(g[0], g[1]);
         double shooterHeading = HeadingTracker.wrap(headingRad + SHOOTER_FACING_RAD);
-        tracker.update(now, x, y, shooterHeading, gyroRateRadps, g[0], g[1], tx, ty);
+        if (measuredVelocity == null) {
+            tracker.update(now, x, y, shooterHeading, gyroRateRadps, g[0], g[1], tx, ty);
+        } else {
+            tracker.updateMeasuredMotion(now, x, y, shooterHeading, gyroRateRadps,
+                    measuredVelocity[0], measuredVelocity[1], tx, ty, sampleTimestamp);
+        }
         HeadingTracker.Aim aim = tracker.aim();
         if (aim == null || !Double.isFinite(tracker.directionRad()) || !Double.isFinite(tracker.feedforwardRadps())) {
             // No usable aim this loop (a pose or velocity that is not a number): nothing it could not use reaches the
@@ -201,16 +258,18 @@ public final class ShotAim {
         double requested = Math.max(-c.maxRateRadps, Math.min(c.maxRateRadps,
                 tracker.feedforwardRadps() + c.kP * HeadingTracker.wrap(tracker.directionRad() - shooterHeading)));
         sendVelocity = shaper.allocate(g[0], g[1], headingRad, requested, tracker.referenceRateRadps());
+        sendVelocity = limitTranslation(sendVelocity[0], sendVelocity[1]);
     }
 
     /** The field velocity to send the drivetrain this loop, m/s: the driver's, capped and shaped for the aim. */
     public double[] velocity() {
-        return sendVelocity.clone();
+        return limitTranslation(sendVelocity[0], sendVelocity[1]);
     }
 
     /** The heading to hand Phoenix's facing request, rad - the robot's front, so the shooter faces the aim. */
     public double robotDirectionRad() {
-        return HeadingTracker.wrap(tracker.directionRad() - SHOOTER_FACING_RAD);
+        return tracker.aim() == null ? Double.NaN
+                : HeadingTracker.wrap(tracker.directionRad() - SHOOTER_FACING_RAD);
     }
 
     /** The turn rate fed forward to the facing request, rad/s. */
@@ -238,8 +297,16 @@ public final class ShotAim {
 
     /** RobotManager's swerve.isMovingBeyondSafeSpeed(): moving faster than the cap for this shot, m/s. */
     public boolean movingBeyondSafeSpeed(double measuredSpeedMps) {
-        double cap = Math.min(modeCap, shaper.capMps());
-        return active && Double.isFinite(cap) && measuredSpeedMps > cap;
+        if (!active) { speedGateBlocked = false; return false; }
+        double cap = capMps();
+        if (!Double.isFinite(measuredSpeedMps) || measuredSpeedMps < 0 || Double.isNaN(cap)) {
+            speedGateBlocked = true;
+        } else if (Double.isFinite(cap)) {
+            speedGateBlocked = speedGateBlocked
+                ? measuredSpeedMps > cap + SPEED_CLEAR_MARGIN_MPS
+                : measuredSpeedMps > cap + SPEED_TRIP_MARGIN_MPS;
+        } else speedGateBlocked = false;
+        return speedGateBlocked;
     }
 
     /** RobotManager's swerve.driverStillDecidingSotm(): the first 0.3 s of this stretch with the sticks moving. */
@@ -264,6 +331,22 @@ public final class ShotAim {
 
     /** The speed cap on the driver right now, m/s: 581's for the mode and the governor's, whichever is lower. */
     public double capMps() {
-        return active ? Math.min(modeCap, shaper.capMps()) : Double.POSITIVE_INFINITY;
+        double external;
+        try { external = translationCap.getAsDouble(); }
+        catch (RuntimeException failure) { external = 0; }
+        if (external != Double.POSITIVE_INFINITY && (!Double.isFinite(external) || external < 0)) external = 0;
+        return Math.min(active ? Math.min(modeCap * driverSpeedScale, shaper.capMps())
+            : Double.POSITIVE_INFINITY, external);
+    }
+
+    /** Keep the shot's translation limit when the driver or path owns heading instead of the aim. */
+    public double[] limitTranslation(double vxMps, double vyMps) {
+        double cap = capMps();
+        double speed = Math.hypot(vxMps, vyMps);
+        if (Double.isFinite(cap) && speed > cap) {
+            double scale = cap / speed;
+            return new double[] {vxMps * scale, vyMps * scale};
+        }
+        return new double[] {vxMps, vyMps};
     }
 }

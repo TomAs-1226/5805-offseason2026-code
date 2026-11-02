@@ -12,6 +12,7 @@ import frc.robot.deploy.Deploy;
 import frc.robot.feeder.Feeder;
 import frc.robot.intake.Intake;
 import java.util.function.BooleanSupplier;
+import java.util.function.DoubleSupplier;
 
 /**
  * The fuel-path coordinator: deploy + intake + conveyor + feeder, ported from team581's {@code
@@ -26,14 +27,14 @@ import java.util.function.BooleanSupplier;
  *
  * <p><b>Reduced hardware surface.</b> 581's HopperManager owned a CANrange (hopper fuel level) and a
  * DigitalInput (tower sensor) and did all the CANrange configuration, moving-average filtering, and
- * capacity thresholding inline. Here that hardware wiring lives in {@code RobotContainer}: the
+ * capacity thresholding inline. Here that hardware wiring lives in {@code Numbers}: the
  * constructor takes two {@link BooleanSupplier}s instead —
  * <ul>
  *   <li>{@code hopperFull}: 581's {@code isFull()} (hopper CANrange at HIGH capacity), and
- *   <li>{@code towerSensor}: the raw "fuel is at the shooter" boolean (already de-polarised for the
- *       comp/practice bot and gated by {@code USE_TOWER_SENSOR} in the wiring).
+ *   <li>{@code towerSensor}: the retained 581 input name; Numbers supplies guarded CANrange bulk
+ *       Fuel occupancy here, replacing the absent SmartIO sensor. It cannot locate individual balls.
  * </ul>
- * The 0.25 s falling-edge debounce on the tower sensor is behaviour, not wiring, so it is kept here
+ * The 0.25 s falling-edge debounce is retained to ride through briefly lost Fuel detection
  * (581 {@code towerSensorDebouncer}).
  *
  * <p><b>Reduced Deploy surface.</b> 581's Deploy was itself a state machine with named poses
@@ -46,30 +47,23 @@ import java.util.function.BooleanSupplier;
  */
 public class HopperManager {
 
-  // 581 HopperManagerConfig.HOPPER_COMPACTION_DELAY: how long after entering SCORE/FEED before the
-  // deploy sweeps in to compact the remaining fuel. 0.25 s on 581's comp bot of 2026-09-18 (0.7 s
-  // when this robot was ported in July).
+  // Retain 581's 0.25 s wait for FEED only. Scoring compaction starts immediately at readiness.
   private final TunableNumber compactionDelaySeconds =
       new TunableNumber("HopperManager/CompactionDelay", 0.25);
 
-  // 581 HopperManagerConfig.HOPPER_COMPACTION_SHUFFLE_INTERVAL: while scoring, the deploy moves
-  // between the compaction length and full extension every this many seconds, shaking the last fuel
-  // down (581, 2026-09-18). 0 holds the compaction length instead, as the July port did. 581 shuffle
-  // every 0.25 s; on this robot that threw the intake in and out four times a second (2026-10-07),
-  // so it moves once a second here.
-  //
-  // These three are plain NetworkTables entries under /Catalyst/Numbers/Hopper/, live on the robot
-  // and back at these values when the code restarts. Not TunableNumbers: Numbers switches those off
-  // at boot, and one made of them answers its default whatever the dashboard says.
-  private final LiveNumber compactionShuffleSeconds = new LiveNumber("ShuffleSecondsPerStroke", 1.0, 0.0, 3.0);
+  // One continuous inward stroke, then hold. The saved duration remains the full-stroke
+  // reference pace; the carriage runs at 85% throughout, with no midpoint wait or reset.
+  // These plain NT values are captured once so a live edit cannot reshape an active shot.
+  public static final double DEFAULT_SCORE_SWEEP_SECONDS = 0.65;
+  /** Ready-active settling time before the carriage or its inward roller assist begins. */
+  public static final double SCORE_SWEEP_START_DELAY_SECONDS = 0.20;
+  private final LiveNumber compactionSweepSeconds =
+      new LiveNumber("ShuffleSecondsPerStroke", DEFAULT_SCORE_SWEEP_SECONDS, 0.0, 3.0);
 
-  // The shuffle on this robot (drive team, 2026-10-07). It comes in to the same length every time,
-  // and never all the way: fully in with Fuel aboard, the intake crushes the hopper. It goes out
-  // furthest the first time, when the hopper is fullest, and less far each time after, as the Fuel
-  // goes; when the stroke is under half an inch it stays in.
+  // Never all the way: fully in with Fuel aboard, the intake crushes the hopper.
   private final LiveNumber shuffleInInches =
-      new LiveNumber("ShuffleInInches", 7.5, Deploy.MIN_LENGTH_INCHES, Deploy.MAX_LENGTH_INCHES);
-  private final LiveNumber shuffleShrink = new LiveNumber("ShuffleShrinkPerStroke", 0.75, 0.0, 1.0);
+      new LiveNumber("ShuffleInInches", Deploy.STOW_LENGTH_INCHES, Deploy.STOW_LENGTH_INCHES,
+          Deploy.DEPLOYED_LENGTH_INCHES);
 
   /** A number read from {@code /Catalyst/Numbers/Hopper/<key>} every time it is asked for, held to a range. */
   private static final class LiveNumber {
@@ -92,21 +86,34 @@ public class HopperManager {
       return Double.isFinite(v) ? Math.clamp(v, least, most) : fallback;
     }
   }
-  private static final double SHUFFLE_LEAST_STROKE_INCHES = 0.5;
+  private final DoubleSupplier timestamp;
+  private boolean scoreSweepStarted = false;
+  private boolean scoreSweepFeedingStarted = false;
+  private boolean prepareCompactionAllowed = false;
+  private double scoreSweepStartInches;
+  private double scoreSweepEndInches;
+  private double scoreSweepDuration;
+  private double scoreSweepElapsed;
+  private double scoreSweepLastRanAt = Double.NaN;
+  private double scoreSweepGoalInches;
+  private double scoreSweepWaitingInches;
+  private ScoreAgitation scoreAgitation;
 
-  /** When this shot's shuffle began, and when SCORE last ran: a gate that blinks does not start it again. */
-  private double shuffleStartedAt = Double.NEGATIVE_INFINITY;
-  private double scoreLastRanAt = Double.NEGATIVE_INFINITY;
-  private static final double SAME_SHOT_S = 0.5;
+  private BooleanSupplier collectionPrespin = () -> false;
+
+  /** Collection may run beside autonomous prespin, while its feeder must hold Fuel below the drum. */
+  public void setCollectionPrespin(BooleanSupplier prespin) {
+    collectionPrespin = java.util.Objects.requireNonNull(prespin);
+  }
 
   /**
    * Whether there is Fuel in the hopper (Numbers: the CANrange sees something nearer than the empty
    * floor). With Fuel aboard a stow the driver asks for stops at the shuffle's in-length instead of
-   * fully in, where the intake crushes the hopper on it, and goes the rest of the way by itself once
-   * the Fuel is gone. An auto's stow is always all the way: it is for the trench.
+   * fully in, where the intake crushes the hopper on it. Every operational stow, including auto,
+   * now preserves the bumper-flush minimum regardless of Fuel detection.
    */
   private BooleanSupplier fuelAboard = () -> false;
-  private final Debouncer fuelAboardDebouncer = new Debouncer(0.5, DebounceType.kBoth);
+  private final Debouncer fuelAboardDebouncer = new Debouncer(0.5, DebounceType.BOTH);
   private boolean stowHeldOffFuel = false;
 
   public void setFuelAboard(BooleanSupplier fuelAboard) {
@@ -122,6 +129,9 @@ public class HopperManager {
   }
 
   private void commandStow() {
+    if (holdPausedScoreSweep()) {
+      return;
+    }
     boolean fuel = fuelAboardDebouncer.calculate(fuelAboard.getAsBoolean());
     double target = stowTargetInches(fuel, RobotState.isAutonomous());
     stowHeldOffFuel = target > DeployPose.STOW.lengthInches;
@@ -145,17 +155,16 @@ public class HopperManager {
 
   /**
    * The deploy poses this manager commands, with their 581 lengths (inches). Ported verbatim from
-   * 581 {@code DeployState}; {@link Deploy#setLengthInches} clamps to {@code [5.0, 11.8]}, so {@code
-   * SCORE_COMPACTION}'s placeholder 1.0 lands at the 5.0 floor exactly as it did on 581.
+   * 581 {@code DeployState}, with Numbers' 7-inch operational retraction floor.
    */
   private enum DeployPose {
-    INTAKE(Deploy.MAX_LENGTH_INCHES), // 581 DeployState.INTAKE (MAX_LENGTH = 11.8)
-    STOW(5.0), // 581 DeployState.STOW (raised 1.0 -> 5.0 in commit 84074ccc)
+    INTAKE(Deploy.DEPLOYED_LENGTH_INCHES), // Small operational offset; calibration reference stays 11.8.
+    STOW(Deploy.STOW_LENGTH_INCHES),
     SAFE_KICKER_STOW(7.915), // 581 DeployState.SAFE_KICKER_STOW
     SCORE_COMPACTION_WAITING(Deploy.MAX_LENGTH_INCHES - 2.5), // 581 SCORE_COMPACTION_WAITING, 2026-09-18 (MAX-2.5 = 9.3; MAX-3.5 in July)
-    SCORE_COMPACTION(1.0), // 581 SCORE_COMPACTION (placeholder 1.0, clamps to the 5.0 floor)
-    FEED_COMPACTION(6.915), // 581 FEED_COMPACTION
-    BEAST_MODE_COMPACTION(5.0); // 581 BEAST_MODE_COMPACTION
+    SCORE_COMPACTION(Deploy.STOW_LENGTH_INCHES),
+    FEED_COMPACTION(Deploy.STOW_LENGTH_INCHES),
+    BEAST_MODE_COMPACTION(Deploy.STOW_LENGTH_INCHES);
 
     private final double lengthInches;
 
@@ -177,11 +186,11 @@ public class HopperManager {
   private final BooleanSupplier towerSensor;
 
   private final Debouncer towerSensorDebouncer =
-      new Debouncer(TOWER_SENSOR_DEBOUNCE_SECONDS, DebounceType.kFalling);
+      new Debouncer(TOWER_SENSOR_DEBOUNCE_SECONDS, DebounceType.FALLING);
   private final Timer intakingTimer = new Timer();
 
   private HopperManagerState state = HopperManagerState.IDLE_DEPLOYED;
-  private double lastTransitionTimestamp = Timer.getTimestamp();
+  private double lastTransitionTimestamp;
 
   // Last deploy pose commanded — stands in for 581's deploy.getState() (see class javadoc).
   private DeployPose deployPose = DeployPose.INTAKE;
@@ -191,7 +200,46 @@ public class HopperManager {
   private boolean driverWantsIntake = false;
   private boolean driverWantsEject = false;
   private boolean operatorWantsStow = false;
+  private boolean autoIntakeRollerPrespin;
+
+  /** Rollers only: this never changes the carriage's stow/deploy intent. */
+  public void setAutoIntakeRollerPrespin(boolean enabled) {
+    autoIntakeRollerPrespin = enabled;
+  }
   private boolean wantsSafeStow = false;
+  private boolean autonomousCollectionRequested;
+  private final frc.robot.intake.IntakeReach intakeReach = new frc.robot.intake.IntakeReach();
+
+  /** Select extra reach only for this deployment. Button release leaves the selected reach intact. */
+  public void requestIntakeReach(boolean intaking, boolean leftStick, boolean rightStick) {
+    double previous = intakeReach.extraInches();
+    intakeReach.request(intaking, leftStick, rightStick);
+    if (previous != intakeReach.extraInches()) refreshCollectionReach();
+  }
+
+  public void resetIntakeReach() {
+    double previous = intakeReach.extraInches();
+    intakeReach.reset();
+    if (previous != 0) refreshCollectionReach();
+  }
+
+  /** A reach change does not transition the state, so refresh only its existing collection goal. */
+  private void refreshCollectionReach() {
+    if (operatorWantsStow || wantsSafeStow || deployPose != DeployPose.INTAKE) return;
+    switch (state) {
+      case INTAKING, IDLE_DEPLOYED, SCORE_AND_INTAKE, FEED_AND_INTAKE -> {
+        if (!scoreSweepStarted) commandDeploy(DeployPose.INTAKE);
+      }
+      default -> { /* Homing, unjam, safe stow and active shot compaction keep their own target. */ }
+    }
+  }
+  public double intakeReachExtraInches() { return intakeReach.extraInches(); }
+
+  /** OUT arms collection only for the active autonomous action; end/abort must disarm it. */
+  public void setAutonomousCollectionRequested(boolean requested) {
+    autonomousCollectionRequested = requested;
+    if (requested) resetIntakeReach();
+  }
 
   // Latched by scoreRequest(shouldBeastMode); drives the SCORE beast-mode branch in whileInState.
   private boolean shouldBeastMode = false;
@@ -204,7 +252,7 @@ public class HopperManager {
    * @param conveyor the hopper-to-tower conveyor rollers
    * @param feeder the tower-to-shooter feeder rollers
    * @param hopperFull 581 {@code isFull()} — hopper CANrange at HIGH capacity, wired in RobotContainer
-   * @param towerSensor raw "fuel at the shooter" boolean, de-polarised and gated in RobotContainer
+   * @param towerSensor raw Fuel-present input; Numbers supplies its guarded CANrange occupancy
    */
   public HopperManager(
       Deploy deploy,
@@ -213,12 +261,21 @@ public class HopperManager {
       Feeder feeder,
       BooleanSupplier hopperFull,
       BooleanSupplier towerSensor) {
+    this(deploy, intake, conveyor, feeder, hopperFull, towerSensor, Timer::getTimestamp);
+  }
+
+  /** The same coordinator with a controllable clock for deterministic sequence tests. */
+  HopperManager(
+      Deploy deploy, Intake intake, Conveyor conveyor, Feeder feeder,
+      BooleanSupplier hopperFull, BooleanSupplier towerSensor, DoubleSupplier timestamp) {
     this.deploy = deploy;
     this.intake = intake;
     this.conveyor = conveyor;
     this.feeder = feeder;
     this.hopperFull = hopperFull;
     this.towerSensor = towerSensor;
+    this.timestamp = timestamp;
+    lastTransitionTimestamp = timestamp.getAsDouble();
     intakingTimer.start();
   }
 
@@ -246,9 +303,8 @@ public class HopperManager {
   }
 
   private void collectInputs() {
-    // 581 read a DigitalInput here (with comp/practice polarity inversion and a USE_TOWER_SENSOR
-    // gate); that wiring now lives in RobotContainer behind the towerSensor supplier. We keep only
-    // the load-bearing 0.25 s falling debounce.
+    // Numbers uses guarded bulk CANrange occupancy in place of 581's DigitalInput beam sensor.
+    // Keep the existing 0.25 s falling debounce, without claiming an individual ball is staged.
     towerSensorDebounced = towerSensorDebouncer.calculate(towerSensor.getAsBoolean());
 
     // Accumulate intaking time for hasBeenIntaking(); reset whenever we are not intaking.
@@ -266,8 +322,17 @@ public class HopperManager {
     if (state == newState) {
       return;
     }
+    // Intake, eject, feed, unjam and safe-stow are deliberate overrides. Only the two idle
+    // states used by a shooting readiness gate preserve this shot's interrupted sweep.
+    if (newState != HopperManagerState.SCORE
+        && newState != HopperManagerState.PREPARE_SCORE
+        && newState != HopperManagerState.IDLE_DEPLOYED
+        && newState != HopperManagerState.IDLE_STOWED) {
+      resetScoreCompaction();
+    }
     state = newState;
-    lastTransitionTimestamp = Timer.getTimestamp();
+    lastTransitionTimestamp = timestamp.getAsDouble();
+    scoreSweepLastRanAt = Double.NaN; // A gate pause freezes progress; it does not re-arm the sweep.
     afterTransition(newState);
   }
 
@@ -276,6 +341,11 @@ public class HopperManager {
    * the Fuel in front of it is carried in rather than pinched under it; once it is in, they stop.
    */
   private void runRollersWhileRetracting() {
+    if (autoIntakeRollerPrespin && RobotState.isAutonomousEnabled()) {
+      runCollectionRollers();
+      conveyor.idle();
+      return;
+    }
     // Not for ever: an intake that jams part-way, or has no zero, never reports itself in, and the
     // floor would run until the robot was disabled.
     if (deploy.isFullyStowed() || timeInState() > RETRACT_ASSIST_LONGEST_S) {
@@ -300,7 +370,9 @@ public class HopperManager {
     switch (newState) {
       case IDLE_DEPLOYED -> {
         intake.idle();
-        commandDeploy(DeployPose.INTAKE);
+        if (!holdPausedScoreSweep()) {
+          commandDeploy(DeployPose.INTAKE);
+        }
         smartBallFill();
       }
       case IDLE_STOWED -> {
@@ -315,7 +387,7 @@ public class HopperManager {
       }
       case INTAKING -> {
         commandDeploy(DeployPose.INTAKE);
-        intake.intake();
+        runCollectionRollers();
         smartIntakeBallFill();
       }
       case EJECTING -> {
@@ -330,20 +402,27 @@ public class HopperManager {
         conveyor.shoot();
         feeder.shoot();
       }
-      case SCORE -> {
-        // INTERLOCK (581): don't move the deploy back out to intake if it's already compacting from
-        // a previous shot cycle. 581 checks deploy.getState(); we check our tracked deployPose.
-        if (deployPose != DeployPose.SCORE_COMPACTION
-            && deployPose != DeployPose.SCORE_COMPACTION_WAITING) {
-          commandDeploy(DeployPose.INTAKE);
+      case PREPARE_SCORE, SCORE -> {
+        if (newState == HopperManagerState.SCORE) scoreSweepFeedingStarted = true;
+        if (!scoreSweepStarted) {
+          // Wait where the intake actually is. Extending to INTAKE or snapping to the old 9.3-inch
+          // wait pose would add another stroke before the continuous inward sweep.
+          scoreSweepWaitingInches = deploy.getLengthInches();
+          deployPose = DeployPose.SCORE_COMPACTION_WAITING;
+          holdScoreSweepWaitingPosition();
         }
-        intake.shoot();
-        conveyor.initialShot();
-        feeder.shoot();
+        intake.idle();
+        if (newState == HopperManagerState.SCORE) {
+          conveyor.initialShot();
+          feeder.shoot();
+        } else {
+          conveyor.idle();
+          feeder.idle();
+        }
       }
       case SCORE_AND_INTAKE -> {
         commandDeploy(DeployPose.INTAKE);
-        intake.intake();
+        intake.intakeWithoutJamRecovery();
         conveyor.shoot();
         feeder.shoot();
       }
@@ -358,11 +437,17 @@ public class HopperManager {
       }
       case FEED_AND_INTAKE -> {
         commandDeploy(DeployPose.INTAKE);
-        intake.intake();
+        intake.intakeWithoutJamRecovery();
         conveyor.shoot();
         feeder.shoot();
       }
     }
+  }
+
+  /** Automatic roller recovery is collection-only and never borrows a carriage homing phase. */
+  private void runCollectionRollers() {
+    if (deploy.hasHomed()) intake.intake();
+    else intake.intakeWithoutJamRecovery();
   }
 
   private void whileInState(HopperManagerState currentState) {
@@ -375,33 +460,33 @@ public class HopperManager {
     }
 
     switch (currentState) {
-      case SCORE -> {
-        if (shouldBeastMode) {
-          // Beast mode skips the compaction delay and squeezes at once. 581 squeeze to the stow
-          // length; on this robot that is the intake on a hopper of Fuel, so it stops where the
-          // shuffle does.
-          deployPose = DeployPose.BEAST_MODE_COMPACTION;
-          deploy.setLengthInches(stowTargetInches(true, false));
-          intake.shoot();
-          conveyor.shoot();
-        } else if (timeout(compactionDelaySeconds.get())
-            || Timer.getTimestamp() - scoreLastRanAt < SAME_SHOT_S) {
-          // After the delay: compact the remaining fuel, intake off - shuffling in and out, or
-          // held in with the shuffle at 0.
-          double now = Timer.getTimestamp();
-          if (now - scoreLastRanAt >= SAME_SHOT_S) {
-            shuffleStartedAt = now;
-          }
-          deployPose = DeployPose.SCORE_COMPACTION;
-          deploy.setLengthInches(shuffleLengthInches(now - shuffleStartedAt));
-          intake.idle();
-          conveyor.shoot();
+      case INTAKING -> runCollectionRollers();
+      case SCORE_AND_INTAKE, FEED_AND_INTAKE -> {
+        // Feeding retains its forward collection assist; automatic clearing must not reverse it.
+        intake.intakeWithoutJamRecovery();
+        conveyor.shoot();
+        feeder.shoot();
+      }
+      case PREPARE_SCORE -> {
+        if (prepareCompactionAllowed && !scoreSweepFeedingStarted) {
+          // Near-speed preparation may compact the hopper, but never feed the shooter.
+          runScoreSweep();
+          if (scoreSweepStarted && scoreSweepGoalInches > scoreSweepEndInches) conveyor.intakeAssist();
+          else conveyor.idle();
         } else {
-          commandDeploy(DeployPose.SCORE_COMPACTION_WAITING);
+          // Later readiness interruptions freeze progress, rather than starting another sweep.
+          if (!holdPausedScoreSweep()) holdScoreSweepWaitingPosition();
+          intake.idle();
+          conveyor.idle();
         }
-        if (!shouldBeastMode && timeout(compactionDelaySeconds.get())) {
-          scoreLastRanAt = Timer.getTimestamp();
-        }
+        feeder.idle();
+      }
+      case SCORE -> {
+        // Readiness permits floor/indexer feeding immediately; only intake agitation settles first.
+        deployPose = shouldBeastMode ? DeployPose.BEAST_MODE_COMPACTION : DeployPose.SCORE_COMPACTION;
+        runScoreSweep();
+        conveyor.shoot();
+        feeder.shoot();
       }
       case IDLE_STOWED -> {
         // 581 re-issues the full stow every loop as a latching guard.
@@ -410,6 +495,7 @@ public class HopperManager {
         feeder.idle();
       }
       case FEED -> {
+        feeder.shoot();
         if (timeout(compactionDelaySeconds.get())) {
           commandDeploy(DeployPose.FEED_COMPACTION);
           intake.idle();
@@ -435,6 +521,11 @@ public class HopperManager {
    * deploy is mid-travel, which 581 did not).
    */
   private boolean shouldFillBalls() {
+    if (RobotState.isAutonomous() && collectionPrespin.getAsBoolean()) {
+      // Staging into a spinning drum could launch without aim/RPM readiness. Every idle and
+      // collection caller keeps Fuel below the drum; SCORE owns forward feeding separately.
+      return false;
+    }
     if (towerSensorDebounced) {
       // The tower sensor shows we're already holding fuel at the shooter, so we can't fill more.
       return false;
@@ -461,20 +552,23 @@ public class HopperManager {
   }
 
   /**
-   * 581 smartIntakeBallFillRequest(): fill if allowed; else if the tower already holds fuel, idle;
-   * otherwise run the intake-assist churn (conveyor forward at low volts, feeder <b>backward</b> to
-   * hold fuel below the tower sensor).
+   * Intake transport: fill if allowed, otherwise use low-voltage floor assist with the feeder
+   * backward. Numbers' occupancy input sees bulk Fuel in the hopper, not a ball staged at the
+   * shooter, so it must not stop the floor as soon as the first Fuel arrives. A full hopper or
+   * stowed intake still stops both transport stages.
    */
   private void smartIntakeBallFill() {
+    if (deploy.isFullyStowed() || hopperFull.getAsBoolean()) {
+      conveyor.idle();
+      feeder.idle();
+      return;
+    }
     if (shouldFillBalls()) {
       conveyor.ballFilling();
       feeder.ballFilling();
-    } else if (towerSensorDebounced) {
-      conveyor.idle();
-      feeder.idle();
     } else {
       conveyor.intakeAssist(); // 581 conveyor.intakeRequest() (INTAKE state, ";TBD" 2 V)
-      feeder.intaking(); // 581 feeder.intakeRequest() (INTAKING state, -1 V backward)
+      feeder.intaking(); // Reverse holds Fuel below the idle shooter while the floor clears the intake.
     }
   }
 
@@ -483,6 +577,10 @@ public class HopperManager {
   // ==========================================================================================
 
   private HopperManagerState resolveIdleState() {
+    return resolveIdleState(true);
+  }
+
+  private HopperManagerState resolveIdleState(boolean allowAutonomousCollection) {
     if (driverWantsEject) {
       return HopperManagerState.EJECTING;
     }
@@ -494,6 +592,13 @@ public class HopperManager {
     }
     if (wantsSafeStow) {
       return HopperManagerState.IDLE_SAFE_KICKER_STOW;
+    }
+    // OUT is a collection intent in auto, even before a later INTAKE path marker fires. Fuel
+    // occupancy/full may stop transport, but must not leave the deployed collection rollers idle.
+    // Teleop remains held-only; explicit stow/eject and active shooting states retain precedence.
+    if (allowAutonomousCollection && autonomousCollectionRequested
+        && RobotState.isAutonomous() && RobotState.isEnabled()) {
+      return HopperManagerState.INTAKING;
     }
     return HopperManagerState.IDLE_DEPLOYED;
   }
@@ -526,7 +631,7 @@ public class HopperManager {
   /**
    * Requests a scoring feed. Eject/intake overrides are resolved into the concrete state.
    *
-   * @param shouldBeastMode true to skip the compaction delay and use the beast-mode deploy sweep
+   * @param shouldBeastMode true to skip the compaction delay; the inward sweep stays slow
    */
   public void scoreRequest(boolean shouldBeastMode) {
     this.shouldBeastMode = shouldBeastMode;
@@ -536,6 +641,21 @@ public class HopperManager {
   /** Requests a scoring feed with beast mode off. */
   public void scoreRequest() {
     scoreRequest(false);
+  }
+
+  /** Holds the rack during spin-up/readiness pauses, without feeding the shooter. */
+  public void prepareScoreRequest() {
+    prepareScoreRequest(false);
+  }
+
+  /** Before feeding starts, compaction may begin once the flywheel is close to its shot speed. */
+  public void prepareScoreRequest(boolean nearShotSpeed) {
+    prepareCompactionAllowed = nearShotSpeed;
+    // An explicit shot preparation/pause outranks implicit OUT collection. In particular, never
+    // re-enter INTAKING after a speed dip: it resets and re-extends the one-shot compaction sweep.
+    HopperManagerState intent = resolveIdleState(false);
+    setStateFromRequest(intent == HopperManagerState.IDLE_DEPLOYED
+        ? HopperManagerState.PREPARE_SCORE : intent);
   }
 
   /** Requests a lob/feed. */
@@ -548,6 +668,23 @@ public class HopperManager {
     setStateFromRequest(resolveIdleState());
   }
 
+  /** Ends this shot's sweep. A PREPARE gate uses idleRequest alone and must not call this. */
+  public void resetScoreCompaction() {
+    boolean wasStarted = scoreSweepStarted;
+    scoreSweepStarted = false;
+    scoreAgitation = null;
+    scoreSweepFeedingStarted = false;
+    prepareCompactionAllowed = false;
+    scoreSweepLastRanAt = Double.NaN;
+    // A release during PREPARE may leave the hopper already in its idle state. Its next self-
+    // request has no afterTransition, so restore the ordinary idle target here as well.
+    if (wasStarted && state == HopperManagerState.IDLE_DEPLOYED) {
+      commandDeploy(DeployPose.INTAKE);
+    } else if (wasStarted && state == HopperManagerState.IDLE_STOWED) {
+      commandStow();
+    }
+  }
+
   /** Requests the two-way jam clear. */
   public void unjamRequest() {
     setStateFromRequest(HopperManagerState.UNJAMMING);
@@ -555,6 +692,8 @@ public class HopperManager {
 
   /** Starts current-homing the deploy. One call kicks it off; {@link Deploy#periodic()} finishes it. */
   public void homeDeployRequest() {
+    resetIntakeReach();
+    resetScoreCompaction();
     deploy.home();
     deployPose = DeployPose.INTAKE; // 581 homing always ends at full extension.
   }
@@ -581,11 +720,13 @@ public class HopperManager {
 
   public void setOperatorWantsStow(boolean wantsStow) {
     operatorWantsStow = wantsStow;
+    if (wantsStow) resetIntakeReach();
   }
 
   /** Sets whether a kicker-clearing safe stow is wanted. */
   public void setWantsSafeStow(boolean wantsSafeStow) {
     this.wantsSafeStow = wantsSafeStow;
+    if (wantsSafeStow) resetIntakeReach();
   }
 
   // ==========================================================================================
@@ -674,32 +815,81 @@ public class HopperManager {
     return isIntakingState() && intakingTimer.hasElapsed(INTAKE_FILL_DELAY_SECONDS);
   }
 
-  /**
-   * Where the intake is asked to be, {@code seconds} into a shot's shuffle: in, out, in, out a
-   * little less, and so on, a stroke every shuffle interval.
-   */
-  double shuffleLengthInches(double seconds) {
-    double in = Math.max(DeployPose.STOW.lengthInches, Math.min(DeployPose.INTAKE.lengthInches, shuffleInInches.get()));
-    double interval = compactionShuffleSeconds.get();
-    if (!(interval > 0)) {
-      return in;
+  /** Advance only the rack and its inward roller assist; the caller owns floor/feeder outputs. */
+  private void runScoreSweep() {
+    double measured = deploy.getLengthInches();
+    if (!Double.isFinite(measured)) {
+      deploy.idle();
+      intake.idle();
+      scoreSweepLastRanAt = Double.NaN;
+      return;
     }
-    long stroke = (long) (Math.max(0.0, seconds) / interval);
-    if (stroke % 2 == 0) {
-      return in;
+    deployPose = DeployPose.SCORE_COMPACTION;
+    deploy.setLengthInches(scoreSweepLengthInches(timestamp.getAsDouble(), measured));
+    if (scoreSweepElapsed < SCORE_SWEEP_START_DELAY_SECONDS) intake.idle();
+    else if (scoreSweepGoalInches > scoreSweepEndInches) intake.retractAssist();
+    // Keep feeding Fuel inward after the continuous stroke finishes; readiness pauses still idle
+    // these rollers in PREPARE_SCORE, and the rack remains at its existing safe endpoint.
+    else if (state == HopperManagerState.SCORE) intake.shoot();
+    else intake.idle();
+  }
+
+  /** Active-time profile: settle, move continuously inward at reduced pace, then hold. */
+  private double scoreSweepLengthInches(double now, double measuredInches) {
+    double delta = 0;
+    if (!scoreSweepStarted) {
+      scoreSweepEndInches = Math.min(stowTargetInches(true, false),
+          Math.clamp(measuredInches, Deploy.STOW_LENGTH_INCHES, Deploy.DEPLOYED_LENGTH_INCHES));
+      scoreSweepStartInches = Math.clamp(measuredInches, scoreSweepEndInches, Deploy.DEPLOYED_LENGTH_INCHES);
+      scoreSweepDuration = compactionSweepSeconds.get();
+      scoreSweepElapsed = 0.0;
+      scoreAgitation = new ScoreAgitation(scoreSweepStartInches, scoreSweepEndInches, scoreSweepDuration);
+      scoreSweepStarted = true;
+    } else if (Double.isFinite(now) && Double.isFinite(scoreSweepLastRanAt)) {
+      delta = Math.max(0.0, now - scoreSweepLastRanAt);
+      scoreSweepElapsed += delta;
     }
-    double shrink = Math.max(0.0, Math.min(1.0, shuffleShrink.get()));
-    double out = (DeployPose.INTAKE.lengthInches - in) * Math.pow(shrink, stroke / 2);
-    return out < SHUFFLE_LEAST_STROKE_INCHES ? in : in + out;
+    scoreSweepLastRanAt = Double.isFinite(now) ? now : Double.NaN;
+    if (scoreSweepElapsed < SCORE_SWEEP_START_DELAY_SECONDS) {
+      scoreSweepGoalInches = scoreSweepStartInches;
+      return scoreSweepGoalInches;
+    }
+    // Only the ready-active portion after the delay advances the captured continuous inward profile.
+    delta = Math.max(0, scoreSweepElapsed - SCORE_SWEEP_START_DELAY_SECONDS)
+        - Math.max(0, scoreSweepElapsed - delta - SCORE_SWEEP_START_DELAY_SECONDS);
+    var feedback = deploy.getPositionFeedback();
+    scoreSweepGoalInches = scoreAgitation.update(delta,
+        feedback.leaderInches(), feedback.followerInches(), feedback.trusted());
+    return scoreSweepGoalInches;
+  }
+
+  /** During a shooting gate pause, hold position instead of stowing early or extending again. */
+  private boolean holdPausedScoreSweep() {
+    if (!scoreSweepStarted) {
+      return false;
+    }
+    scoreSweepLastRanAt = Double.NaN;
+    deploy.setLengthInches(scoreSweepGoalInches);
+    return true;
+  }
+
+  private void holdScoreSweepWaitingPosition() {
+    if (Double.isFinite(scoreSweepWaitingInches)) {
+      deploy.setLengthInches(Math.clamp(scoreSweepWaitingInches,
+          Deploy.STOW_LENGTH_INCHES, Deploy.DEPLOYED_LENGTH_INCHES));
+    } else {
+      deploy.idle();
+    }
   }
 
   private void commandDeploy(DeployPose pose) {
     deployPose = pose;
-    deploy.setLengthInches(pose.lengthInches);
+    deploy.setLengthInches(Math.min(Deploy.MAX_OPERATIONAL_LENGTH_INCHES,
+        pose.lengthInches + (pose == DeployPose.INTAKE ? intakeReach.extraInches() : 0)));
   }
 
   private double timeInState() {
-    return Timer.getTimestamp() - lastTransitionTimestamp;
+    return timestamp.getAsDouble() - lastTransitionTimestamp;
   }
 
   private boolean timeout(double seconds) {
@@ -708,9 +898,25 @@ public class HopperManager {
 
   private void logTelemetry() {
     CatalystLog.log("HopperManager/State", state.name());
+    CatalystLog.log("HopperManager/SweepStarted", scoreSweepStarted);
+    CatalystLog.log("HopperManager/SweepElapsedSeconds", scoreSweepElapsed);
+    CatalystLog.log("HopperManager/SweepDurationSeconds", scoreSweepDuration);
+    CatalystLog.log("HopperManager/SweepGoalInches", scoreSweepGoalInches);
+    CatalystLog.log("HopperManager/SweepTargetSpeedInchesPerSecond",
+        scoreAgitation == null || !Double.isFinite(scoreSweepLastRanAt)
+            || scoreSweepElapsed < SCORE_SWEEP_START_DELAY_SECONDS
+            ? 0.0 : scoreAgitation.targetSpeedInchesPerSecond());
+    CatalystLog.log("HopperManager/AgitationPhase", scoreAgitation == null ? "INACTIVE" : scoreAgitation.phase().name());
+    CatalystLog.log("HopperManager/AgitationReopenConfirmed", scoreAgitation != null && scoreAgitation.reopened());
+    CatalystLog.log("HopperManager/AgitationSkippedReason", scoreAgitation == null ? "" : scoreAgitation.skippedReason());
     CatalystLog.log("HopperManager/DeployPose", deployPose.name());
+    CatalystLog.log("Numbers/Intake/ReachLevel", intakeReach.level());
+    CatalystLog.log("Numbers/Intake/ReachExtraInches", intakeReach.extraInches());
+    CatalystLog.log("Numbers/Intake/CollectionGoalInches", Math.min(Deploy.MAX_OPERATIONAL_LENGTH_INCHES,
+        Deploy.DEPLOYED_LENGTH_INCHES + intakeReach.extraInches()));
     CatalystLog.log("HopperManager/TowerSensorDebounced", towerSensorDebounced);
     CatalystLog.log("HopperManager/DriverWantsIntake", driverWantsIntake);
+    CatalystLog.log("HopperManager/AutoRollerPrespin", autoIntakeRollerPrespin && RobotState.isAutonomousEnabled());
     CatalystLog.log("HopperManager/DriverWantsEject", driverWantsEject);
     CatalystLog.log("HopperManager/OperatorWantsStow", operatorWantsStow);
     CatalystLog.log("HopperManager/IsFull", isFull());

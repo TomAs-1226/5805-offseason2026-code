@@ -25,6 +25,8 @@ public enum HopperManagerState {
   EJECTING(false),
   /** Clearing a jam by running the intake backward while conveyor + feeder run forward. (581 UNJAMMING) */
   UNJAMMING(false),
+  /** Near-speed compaction before shot readiness; the feeder remains stopped. */
+  PREPARE_SCORE(false),
   /** Feeding fuel up to shoot into the hub. (581 SCORE) */
   SCORE(false),
   /** Shooting while still intaking more fuel. (581 SCORE_AND_INTAKE) */

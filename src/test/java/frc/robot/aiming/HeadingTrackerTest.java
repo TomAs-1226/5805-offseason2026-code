@@ -16,6 +16,23 @@ class HeadingTrackerTest {
     /** Numbers' measured scoring time of flight: longer at 2.42 m than at 3.54 m. */
     private static final DoubleUnaryOperator NUMBERS_TOF = frc.robot.shooter.ShooterConfig.DISTANCE_TO_SCORE_TOF::get;
 
+    @Test
+    void measuredAngularVelocityLeadsTheOffsetExitRatherThanTheReferencesRequestedTurn() {
+        HeadingTracker tracker = new HeadingTracker();
+        tracker.setShooterExit(-.29, 0);
+        tracker.setTimeOfFlight(d -> 1.0);
+        // First observation: the reference has not yet built a requested turn, but the chassis
+        // already rotates at 2 rad/s. The physical exit velocity must enter this very first solve.
+        tracker.updateMeasuredMotion(0, 5, 4, 0, 2, 0, 0, HUB[0], HUB[1]);
+        HeadingTracker.Aim solved = tracker.aim();
+        assertTrue(solved.converged());
+        double[] impact = land(5, 4, solved.headingRad(), 0, 0, 2, -.29, 0,
+                solved.timeOfFlightS(), solved.distanceM());
+        assertEquals(HUB[0], impact[0], 1e-3);
+        assertEquals(HUB[1], impact[1], 1e-3);
+        assertTrue(solved.aimY() > HUB[1] + .5, "measured exit motion needs substantial compensation");
+    }
+
     /**
      * Where a ball lands: it leaves the exit - robot frame (ex, ey), robot at (x, y) facing {@code heading},
      * moving at (vx, vy) and turning at {@code omega} - along the heading at whatever speed covers the
@@ -156,6 +173,148 @@ class HeadingTrackerTest {
     }
 
     @Test
+    void settledMeasuredWheelAndGyroNoiseCannotSteerTheReferenceOrItsFeedforward() {
+        HeadingTracker t = new HeadingTracker();
+        t.setShooterExit(-.286, 0);
+        t.setTimeOfFlight(d -> 1.0);
+        for (int i = 0; i < 50; i++) {
+            t.updateMeasuredMotion(i * .02, 7, 4, 0, 0, 0, 0, HUB[0], HUB[1]);
+        }
+        for (int i = 50; i < 150; i++) {
+            double sign = i % 2 == 0 ? 1 : -1;
+            double vx = sign * .025, vy = sign * .018, gyro = sign * .015;
+            t.updateMeasuredMotion(i * .02, 7, 4, 0, gyro, vx, vy, HUB[0], HUB[1]);
+            assertEquals(0, t.referenceRateRadps(), 1e-12);
+            assertEquals(0, t.referenceAccelRadps2(), 1e-12);
+            assertEquals(0, t.feedforwardRadps(), 1e-12,
+                    "differentiated measurement noise must not bypass the stationary bearing band");
+            assertTrue(Math.abs(t.aim().headingRad()) > .001, "the raw moving-exit solve remains live");
+            assertFalse(t.onTargetIn(.15, .0001), "quiet control must not manufacture raw shot readiness");
+            double[] impact = land(7, 4, t.aim().headingRad(), vx, vy, gyro, -.286, 0,
+                    t.aim().timeOfFlightS(), t.aim().distanceM());
+            assertEquals(HUB[0], impact[0], 1e-3);
+            assertEquals(HUB[1], impact[1], 1e-3);
+        }
+        t.updateMeasuredMotion(3, 7, 4, 0, 0, 0, .2, HUB[0], HUB[1]);
+        assertTrue(t.aim().aimY() < HUB[1] - .19, "a real start uses measured lead immediately");
+        assertTrue(Math.abs(t.feedforwardRadps()) > .001, "a real start exits quiet control immediately");
+        t.updateMeasuredMotion(3.02, 7, 4, 0, 0, 0, -.2, HUB[0], HUB[1]);
+        assertTrue(t.aim().aimY() > HUB[1] + .19, "a real reversal does not inherit a velocity filter");
+    }
+
+    @Test
+    void observerModelsPublishedHeldRequestsAtTheirActualTimesAcrossIrregularLoops() {
+        for (double lag : new double[] {0, .25}) {
+            HeadingTracker t = new HeadingTracker();
+            t.config().kP(0).leadS(0).plantDelayS(.06).plantLagS(lag).observerS(.1);
+            java.util.List<Double> times = new java.util.ArrayList<>();
+            java.util.List<Double> published = new java.util.ArrayList<>();
+            double now = 0;
+            for (int i = 0; i < 90; i++) {
+                if (i > 0) now += new double[] {.01, .08, .03}[i % 3];
+                // Closed-form step responses of the commands actually published previously.
+                // A constant extra gyro rate is the disturbance the observer should identify.
+                double expected = 0, previousCommand = 0;
+                for (int j = 0; j < times.size(); j++) {
+                    double age = now - times.get(j) - .06;
+                    if (age < -1e-9) break;
+                    double response = lag == 0 ? 1 : 1 - Math.exp(-Math.max(0, age) / lag);
+                    expected += (published.get(j) - previousCommand) * response;
+                    previousCommand = published.get(j);
+                }
+                double vy = .6 + .25 * Math.sin(4 * now);
+                double y = 4 + .6 * now + .25 / 4 * (1 - Math.cos(4 * now));
+                t.updateMeasuredMotion(now, 7, y, 0, expected + .15, 0, vy, HUB[0], HUB[1]);
+                assertEquals(expected, t.modeledRateRadps(), 1e-10,
+                        "elapsed-time delay/lag must follow the published commands, not current-dt loop counts");
+                times.add(now);
+                published.add(t.feedforwardRadps()); // kP=0 makes this the native turn request.
+            }
+            assertEquals(.15, t.disturbanceRadps(), 1e-5,
+                    "irregular loops alone must not create a fictitious steering disturbance");
+        }
+    }
+
+    @Test
+    void nominalTwentyMillisecondStepsDoNotChangeIntegratorOnFloatingPointClockRounding() {
+        HeadingTracker multiplied = new HeadingTracker(), accumulated = new HeadingTracker();
+        multiplied.config().observerS(0);
+        accumulated.config().observerS(0);
+        double now = 0;
+        for (int i = 0; i < 150; i++) {
+            double otherNow = i * .02;
+            multiplied.updateMeasuredMotion(otherNow, 7, 4 + .6 * otherNow, 0, 0, 0, .6, HUB[0], HUB[1]);
+            accumulated.updateMeasuredMotion(now, 7, 4 + .6 * now, 0, 0, 0, .6, HUB[0], HUB[1]);
+            assertEquals(multiplied.referenceRad(), accumulated.referenceRad(), 1e-10);
+            assertEquals(multiplied.feedforwardRadps(), accumulated.feedforwardRadps(), 1e-10);
+            now += .02;
+        }
+    }
+
+    @Test
+    void changingMeasurementBasisPreservesReferenceButDiscardsDerivativeAndObserverHistory() {
+        HeadingTracker t = new HeadingTracker();
+        t.config().bandStillRad(0).bandMovingRad(0);
+        for (int i = 0; i < 64; i++) {
+            double now = i / 64.0;
+            t.updateMeasuredMotion(now, 7, 4 + .6 * now, 0, 1.3, 0, .6, HUB[0], HUB[1]);
+        }
+        assertTrue(Math.abs(t.disturbanceRadps()) > .01);
+        double reference = t.referenceRad(), rate = t.referenceRateRadps();
+        t.measurementBasisChanged();
+        assertEquals(reference, t.referenceRad(), 0);
+        assertEquals(rate, t.referenceRateRadps(), 0);
+        assertEquals(0, t.disturbanceRadps(), 0);
+        assertEquals(0, t.modeledRateRadps(), 0);
+        t.updateMeasuredMotion(1, 7, 4.615, 0, 1.3, 0, .5, HUB[0], HUB[1]);
+        double goal = reference + HeadingTracker.wrap(t.aim().headingRad() - reference);
+        double expectedAcceleration = Math.max(-12, Math.min(12,
+                -49 * (reference - goal) - 14 * (rate - t.aim().rateRadps())));
+        assertEquals(expectedAcceleration, t.referenceAccelRadps2(), 1e-10,
+                "a source correction must not be differentiated as physical goal acceleration");
+        assertEquals(0, t.disturbanceRadps(), 0, "the observer needs new history on the new basis");
+    }
+
+    @Test
+    void alternatingStationaryBearingsDoNotRechaseButPersistentInnovationDoes() {
+        HeadingTracker t = standing(7, 4, 0, 50);
+        double yNoise = 3 * Math.tan(Math.toRadians(1.5));
+        for (int i = 50; i < 90; i++) {
+            t.updateMeasuredMotion(i * .02, 7, 4 + (i % 2 == 0 ? yNoise : -yNoise),
+                    0, 0, 0, 0, HUB[0], HUB[1]);
+            assertEquals(0, t.referenceRateRadps(), 1e-12);
+            assertFalse(t.onTargetIn(.15, Math.toRadians(1)),
+                    "holding the reference must not turn noisy raw aim into fake shot readiness");
+        }
+        t.updateMeasuredMotion(1.8, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+        t.updateMeasuredMotion(1.82, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertEquals(0, t.referenceRateRadps(), 1e-12, "not persistent for40 ms yet");
+        t.updateMeasuredMotion(1.84, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertTrue(Math.abs(t.referenceRateRadps()) > .001, "persistent bearing starts a normal correction");
+    }
+
+    @Test
+    void acquisitionMotionAndLargeCorrectionsBypassStationaryConfirmation() {
+        HeadingTracker initial = new HeadingTracker();
+        initial.updateMeasuredMotion(0, 7, 4.1, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertTrue(Math.abs(initial.referenceRateRadps()) > .001, "first acquisition is immediate");
+
+        double yNoise = 3 * Math.tan(Math.toRadians(1.5));
+        for (boolean translating : new boolean[] {true, false}) {
+            HeadingTracker t = standing(7, 4, 0, 50);
+            t.updateMeasuredMotion(1, 7, 4 + yNoise, 0, 0, 0, 0, HUB[0], HUB[1]);
+            assertEquals(0, t.referenceRateRadps(), 1e-12);
+            t.updateMeasuredMotion(1.02, 7, 4 + yNoise, 0, translating ? 0 : .2,
+                    translating ? .2 : 0, 0, HUB[0], HUB[1]);
+            assertTrue(Math.abs(t.referenceRateRadps()) > .001,
+                    "actual translation or gyro motion releases confirmation immediately");
+        }
+        HeadingTracker large = standing(7, 4, 0, 50);
+        large.updateMeasuredMotion(1, 7, 4.4, 0, 0, 0, 0, HUB[0], HUB[1]);
+        assertTrue(Math.abs(large.referenceRateRadps()) > .001, "larger than5 degrees never waits");
+    }
+
+    @Test
     void itIsOnTargetOnlyWhenTheReferenceWillBeOnTheAim() {
         HeadingTracker t = standing(7.0, 4.0, 0.0, 100);
         assertTrue(t.onTargetIn(0.25, Math.toRadians(2)));
@@ -208,4 +367,22 @@ class HeadingTrackerTest {
         assertTrue(worst <= 3.0 + 1e-9, "asked for " + worst + " rad/s");
         assertTrue(worst > 2.5, "the pass should have pushed the feedforward to the limit; it reached " + worst);
     }
+    @Test
+    void unsentAimRequestsDoNotLearnDriverOrPathYawAsDisturbance() {
+        HeadingTracker t = new HeadingTracker();
+        t.setControlApplied(false);
+        for (int i = 0; i < 50; i++) {
+            t.updateMeasuredMotion(i * .02, 7, 3, 0, 1.5, 1, 0, HUB[0], HUB[1]);
+            assertEquals(0, t.disturbanceRadps(), 0);
+        }
+        t.setControlApplied(true);
+        for (int i = 50; i < 80; i++) {
+            t.updateMeasuredMotion(i * .02, 7, 3, 0, 1.5, 1, 0, HUB[0], HUB[1]);
+        }
+        assertTrue(Math.abs(t.disturbanceRadps()) > .01, "applied feedback remains active");
+        t.setControlApplied(false);
+        t.updateMeasuredMotion(1.6, 7, 3, 0, 1.5, 1, 0, HUB[0], HUB[1]);
+        assertEquals(0, t.disturbanceRadps(), 0, "releasing yaw discards observer history");
+    }
+
 }

@@ -4,6 +4,7 @@ import com.ctre.phoenix6.swerve.SwerveDrivetrain;
 import com.ctre.phoenix6.swerve.SwerveModule;
 import com.ctre.phoenix6.swerve.SwerveRequest;
 import org.wpilib.math.geometry.Rotation2d;
+import java.util.function.BooleanSupplier;
 
 /**
  * Drives Numbers' swerve while it aims: {@link ShotAim}'s velocity, heading and feedforward handed to Phoenix's facing
@@ -17,6 +18,7 @@ import org.wpilib.math.geometry.Rotation2d;
 public final class AimedDrive {
 
     private final SwerveRequest.FieldCentricFacingAngle facing;
+    private final BooleanSupplier closedLoopVelocity;
     private double kP = Double.NaN;
 
     /**
@@ -24,8 +26,14 @@ public final class AimedDrive {
      *                         default do) until the drive gains are tuned, then closed-loop velocity
      */
     public AimedDrive(SwerveModule.DriveRequestType driveRequestType) {
+        this(() -> driveRequestType == SwerveModule.DriveRequestType.Velocity);
+    }
+
+    /** The same live teleop mode as ordinary driving; autonomous may keep open-loop requests. */
+    public AimedDrive(BooleanSupplier closedLoopVelocity) {
+        this.closedLoopVelocity = closedLoopVelocity;
         facing = new SwerveRequest.FieldCentricFacingAngle()
-                .withDriveRequestType(driveRequestType)
+                .withDriveRequestType(SwerveModule.DriveRequestType.OpenLoopVoltage)
                 .withForwardPerspective(SwerveRequest.ForwardPerspectiveValue.BlueAlliance)
                 .withTargetDirectionPerspective(SwerveRequest.TargetDirectionPerspectiveValue.BlueAlliance);
         // Headings wrap: 179 degrees and -179 are two apart, not 358.
@@ -41,23 +49,32 @@ public final class AimedDrive {
      * this loop - the caller then drives as it would without aiming, so the driver is never left without the robot.
      */
     public boolean apply(SwerveDrivetrain<?, ?, ?> drivetrain, ShotAim aim) {
+        SwerveRequest.FieldCentricFacingAngle request = request(aim);
+        if (request == null) return false;
+        drivetrain.setControl(request);
+        return true;
+    }
+
+    /** Package-visible to verify the native request and both absolute perspectives. */
+    SwerveRequest.FieldCentricFacingAngle request(ShotAim aim) {
         double[] v = aim.velocity();
         double direction = aim.robotDirectionRad();
         double feedforward = aim.feedforwardRadps();
         if (!aim.active() || !(Double.isFinite(v[0]) && Double.isFinite(v[1]) && Double.isFinite(direction)
                 && Double.isFinite(feedforward))) {
-            return false;
+            return null;
         }
         HeadingTracker.Config c = aim.tracker().config();
         if (c.kP() != kP) {
             kP = c.kP();
             facing.HeadingController.setP(kP);
         }
-        drivetrain.setControl(facing.withVelocityX(v[0]).withVelocityY(v[1])
+        return facing.withDriveRequestType(closedLoopVelocity.getAsBoolean()
+                ? SwerveModule.DriveRequestType.Velocity : SwerveModule.DriveRequestType.OpenLoopVoltage)
+                .withVelocityX(v[0]).withVelocityY(v[1])
                 .withTargetDirection(Rotation2d.fromRadians(direction))
                 .withTargetRateFeedforward(feedforward)
-                .withMaxAbsRotationalRate(c.maxRateRadps()));
-        return true;
+                .withMaxAbsRotationalRate(c.maxRateRadps());
     }
 
     /**

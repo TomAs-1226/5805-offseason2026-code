@@ -6,6 +6,7 @@ import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.swerve.SwerveDrivetrain;
 import frc.lib.catalyst.hardware.CANBusHealth;
 import frc.lib.catalyst.logging.CatalystLog;
+import frc.lib.catalyst.util.AutoSelector;
 import frc.lib.catalyst.subsystems.swerve.SwerveSubsystem;
 import org.wpilib.driverstation.MatchState;
 import org.wpilib.driverstation.RobotState;
@@ -14,9 +15,6 @@ import org.wpilib.networktables.IntegerPublisher;
 import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.networktables.StringPublisher;
-import org.wpilib.smartdashboard.SendableBuilderImpl;
-import org.wpilib.smartdashboard.SmartDashboard;
-import org.wpilib.util.sendable.Sendable;
 
 /**
  * The parts of Catalyst Console's contract with a robot that nothing else on Numbers publishes, each
@@ -29,8 +27,8 @@ import org.wpilib.util.sendable.Sendable;
  *
  * <ul>
  *   <li>{@code /FMSInfo/FMSControlData} and {@code /FMSInfo/GameSpecificMessage}. WPILib 2027 replaced
- *       both - the control word is now a struct on {@code /FMSInfo/ControlWord} and the game message is
- *       {@code /FMSInfo/GameData} - and the Console still reads the 2026 keys, so without these it never
+ *       both - the control word is now a struct on {@code /DriverStation/ControlWord} and the game message is
+ *       {@code /DriverStation/GameData} - and the Console still reads the 2026 keys, so without these it never
  *       learns the robot is enabled. Same bits as 2026: enabled 1, autonomous 2, test 4 (2027's
  *       Utility, which replaced Test), e-stop 8, FMS attached 16, DS attached 32. Remove these once the
  *       Console reads the 2027 keys.
@@ -49,11 +47,8 @@ import org.wpilib.util.sendable.Sendable;
  * through Catalyst's {@code CANBusHealth.publish()}, and {@code /Catalyst/Status/CanUtilization} - the
  * drivetrain bus, the CANivore ({@link Constants#DRIVETRAIN_BUS}), which carries the swerve.
  *
- * <p>And the auto chooser, mirrored at {@code /Auto Selector}. The alpha-6 line's AutoSelector (alpha.3, alpha.4) puts it
- * under {@code /SmartDashboard/Auto Selector}; the Console reads {@code /Auto Selector}, where the
- * alpha-7 library puts it. The mirror is the same {@code SendableChooser} bound to a second table: its
- * options, default and active choice are published there, and a selection written there is the
- * chooser's selection. Remove it with the move to alpha-7.
+ * <p>The alpha-7 chooser is under {@code /Tunables/Auto Selector}. A bridge preserves the
+ * Console and Tab paths at {@code /Auto Selector}, forwarding selection to its robust tune topic.
  */
 final class ConsoleFeeds {
 
@@ -72,18 +67,17 @@ final class ConsoleFeeds {
   private final SwerveDrivetrain<TalonFX, TalonFX, CANcoder> drivetrain;
   private final IntegerPublisher controlData;
   private final StringPublisher gameMessage;
-  /** The auto chooser bound to /Auto Selector, or null when there is no chooser to mirror. */
-  private final SendableBuilderImpl chooserMirror;
+  private final AutoChooserBridge chooserBridge;
   private final double[] moduleVelocities = new double[8];
   private int loops = 0;
 
-  ConsoleFeeds(SwerveSubsystem drive, SwerveDrivetrain<TalonFX, TalonFX, CANcoder> drivetrain, String chooserKey) {
+  ConsoleFeeds(SwerveSubsystem drive, SwerveDrivetrain<TalonFX, TalonFX, CANcoder> drivetrain, String chooserKey, AutoSelector selector) {
     this.drive = drive;
     this.drivetrain = drivetrain;
     NetworkTable fms = NetworkTableInstance.getDefault().getTable("FMSInfo");
     controlData = fms.getIntegerTopic("FMSControlData").publish();
     gameMessage = fms.getStringTopic("GameSpecificMessage").publish();
-    chooserMirror = mirror(chooserKey);
+    chooserBridge = new AutoChooserBridge(NetworkTableInstance.getDefault(), chooserKey, selector);
   }
 
   /** The 2026 control word from the state it packs. */
@@ -99,6 +93,7 @@ final class ConsoleFeeds {
   }
 
   void update() {
+    chooserBridge.update();
     controlData.set(controlWord(RobotState.isEnabled(), RobotState.isAutonomous(), RobotState.isUtility(),
         RobotState.isEStopped(), RobotState.isFMSAttached(), RobotState.isDSAttached()));
     gameMessage.set(MatchState.getGameData().orElse(""));
@@ -126,26 +121,5 @@ final class ConsoleFeeds {
           .orElse(Double.NaN));
     }
 
-    if (chooserMirror != null) {
-      chooserMirror.update();
-    }
-  }
-
-  /** The chooser SmartDashboard holds under {@code key}, bound to the root table of the same name. */
-  private static SendableBuilderImpl mirror(String key) {
-    Sendable chooser;
-    try {
-      chooser = SmartDashboard.getData(key);
-    } catch (IllegalArgumentException e) {
-      return null;
-    }
-    SendableBuilderImpl builder = new SendableBuilderImpl();
-    builder.setTable(NetworkTableInstance.getDefault().getTable(key));
-    // Not through SendableRegistry: it keeps one builder per object, and publishing this one there
-    // would take the chooser away from SmartDashboard's.
-    chooser.initSendable(builder);
-    builder.startListeners();
-    builder.update();
-    return builder;
   }
 }

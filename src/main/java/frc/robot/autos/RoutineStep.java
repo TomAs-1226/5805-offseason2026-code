@@ -16,6 +16,9 @@ public sealed interface RoutineStep {
     /** Drive to {@code blueTarget} (blue frame) with {@code SwerveSubsystem.driveToPose}. */
     record DriveTo(String label, Pose2d blueTarget, double timeoutSeconds) implements RoutineStep {}
 
+    /** Crossing policy is explicit; trench and other paths retain the original tuck/heading gates. */
+    enum BumpMode { SQUARE_TUCKED, DEPLOYED }
+
     /**
      * Drive through {@code bluePoints} (blue frame) without stopping at each one, with {@link PathFollower}:
      * the first point is where the leg starts, and the heading turns along it as the points say.
@@ -27,7 +30,18 @@ public sealed interface RoutineStep {
      * shoots: the path gives the way over the field and the aim, not the path, turns the robot.
      */
     record DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds,
-            int requestAtPoint, RobotRequest request, int shootFromPoint) implements RoutineStep {
+            int requestAtPoint, RobotRequest request, int shootFromPoint, BumpMode bumpMode) implements RoutineStep {
+
+        public DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds,
+                int requestAtPoint, RobotRequest request, int shootFromPoint) {
+            this(label, bluePoints, timeoutSeconds, requestAtPoint, request, shootFromPoint, BumpMode.SQUARE_TUCKED);
+        }
+
+        /** Open bump travel: retain authored yaw, without waiting to face the ramp or retract. */
+        public DrivePath withDeployedBump() {
+            return new DrivePath(label, bluePoints, timeoutSeconds, requestAtPoint, request,
+                    shootFromPoint, BumpMode.DEPLOYED);
+        }
 
         /** A path that asks for nothing on the way. */
         public DrivePath(String label, java.util.List<PathPoint> bluePoints, double timeoutSeconds) {
@@ -68,7 +82,11 @@ public sealed interface RoutineStep {
      * a leg arrives with is the path's, not the shot's (581's LEFT_SHOOT arrives about 40 degrees off the hub):
      * without the aim the heading gate never opens.
      */
-    record AimedShot(double minSeconds, double maxSeconds) implements RoutineStep {}
+    record AimedShot(double minSeconds, double maxSeconds, boolean useRemainingAutoTime) implements RoutineStep {
+        public AimedShot(double minSeconds, double maxSeconds) {
+            this(minSeconds, maxSeconds, false);
+        }
+    }
 
     /**
      * One of two aimed shots, chosen as the step starts: {@code whenPoseIsFresh} if a camera has placed
@@ -80,4 +98,30 @@ public sealed interface RoutineStep {
 
     /** Ask the power manager for {@code state}, as 581's autos do; RobotManager's next transition replaces it. */
     record Power(frc.robot.power.PowerState state) implements RoutineStep {}
+
+    /**
+     * The preload from the start: turn the shooter onto the hub from the pose (the mark, or a camera
+     * fix where one is in view) and fire at the shot table's setting for the pose's distance, with no
+     * camera-qualified aim to wait for. At least {@code minSeconds}, then until the hopper is clear,
+     * {@code maxSeconds} at most.
+     */
+    record PresetShot(double minSeconds, double maxSeconds) implements RoutineStep {}
+
+    /**
+     * From here to the end of auto the drivetrain may coast: if auto ends with the robot still
+     * driving, it glides on instead of braking. Teleop always starts braked.
+     */
+    record Glide() implements RoutineStep {}
+
+    /**
+     * Hold until the routine has been running {@code routineSeconds}; go on at once if it already has. Keeps a
+     * partner's lane clear on the partner's clock rather than ours.
+     */
+    record WaitUntil(double routineSeconds) implements RoutineStep {}
+
+    /**
+     * An aimed volley that is over by {@code finishBySeconds} of the routine, however late it starts: at least
+     * {@code minSeconds} if there is that long, none if that time has already gone.
+     */
+    record ShotBy(double minSeconds, double finishBySeconds) implements RoutineStep {}
 }

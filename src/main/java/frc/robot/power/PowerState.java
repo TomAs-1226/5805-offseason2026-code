@@ -9,18 +9,24 @@ package frc.robot.power;
  * {@code Swerve.applyCurrentLimits} writes {@code IS_COMP_BOT ? comp.CurrentLimits : practice.CurrentLimits
  * .withSupplyCurrentLimit(amps)}, and the conditional binds the new limit to the practice bot's side alone: the comp
  * bot keeps its initial {@value #DRIVE_SUPPLY_A} A in every state. Numbers does the same ({@link #driveSupplyA()}),
- * except in {@link #TURBO}, which is what its overdrive is for.
+ * except in {@link #TURBO} and auto collection travel. Thomas requested more auto drive torque after
+ * the October 9 practice; AUTO_FIRST_SEGMENT uses 70 A, returning to 40 A for shots. The 2026-10-30
+ * brownouts traced to a battery rated BAD and a loose breaker connection, not this budget; at 50 A
+ * the full-auto sims lost their second pass.
  */
 public enum PowerState {
     //                   shooter intake deploy hood feeder conveyor drive
     AUTO_FIRST_SEGMENT(50, 80, 15, 40, 10, 10, 70),
     PRIORITIZE_INTAKE(50, 85, 15, 40, 10, 10, 10),
     IDLE(50, 50, 25, 40, 10, 10, 35),
-    SCORING(50, 20, 15, 40, 20, 20, 30),
-    SCORING_FAR(50, 20, 15, 40, 15, 15, 20),
-    BEAST_MODE(50, 10, 15, 40, 30, 30, 20),
-    FEEDING(35, 20, 15, 40, 30, 30, 35),
-    FEEDING_FAR(35, 20, 15, 40, 15, 15, 30),
+    SCORING(50, 20, 15, 40, 22, 20, 30),
+    SCORING_FAR(50, 20, 15, 40, 16.5, 15, 20),
+    BEAST_MODE(50, 10, 15, 40, 33, 30, 20),
+    // Shooting transport gets 10% more supply allowance; its 12 V and stator limits remain.
+    // Match scoring's shooter allowance for the higher-RPM shuttle; retain conveyor cadence
+    // limits and existing 80 A peak torque / 150 A stator protections in ShooterConfig.
+    FEEDING(50, 20, 15, 40, 33, 30, 35),
+    FEEDING_FAR(50, 20, 15, 40, 16.5, 15, 30),
     TURBO(30, 5, 18, 10, 10, 10, 70);
 
     /**
@@ -49,9 +55,9 @@ public enum PowerState {
         this.tableDriveA = tableDriveA;
     }
 
-    /** The drive's supply limit in this state, A per motor: {@value #DRIVE_SUPPLY_A}, or the table's in turbo. */
+    /** The drive's supply limit in this state, A per motor: {@value #DRIVE_SUPPLY_A}, or the table's in turbo/auto travel. */
     public double driveSupplyA() {
-        return this == TURBO ? tableDriveA : DRIVE_SUPPLY_A;
+        return this == TURBO || this == AUTO_FIRST_SEGMENT ? tableDriveA : DRIVE_SUPPLY_A;
     }
 
     /** The seven limits in {@link PowerManager.Load} order, A. */

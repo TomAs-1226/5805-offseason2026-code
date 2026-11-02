@@ -82,10 +82,11 @@ public class TunerConstants {
   // this becomes RemoteCANcoder.)
   private static final SteerFeedbackType kSteerFeedbackType = SteerFeedbackType.FusedCANcoder;
 
-  // The stator current at which the wheels start to slip. 120 A is Tuner X's default, not a
-  // measurement: the Slip current mode measures it against a wall and prints the line to put here.
+  // The stator current at which the wheels start to slip. Still not a measurement: the Slip
+  // current mode measures it against a wall and prints the line to put here. Thomas chose 80 A
+  // over Tuner X's 120 A default on 2026-10-30, after the match log browned out under drive load.
   private static final Current kSlipCurrent =
-      Amps.of(Constants.placeholder("TunerConstants.SLIP_CURRENT_A", 120.0));
+      Amps.of(Constants.placeholder("TunerConstants.SLIP_CURRENT_A", 80.0));
 
   /**
    * What the robot currently believes the slip current is, in amps.
@@ -120,8 +121,8 @@ public class TunerConstants {
           // swerve). Normal driving uses Position SteerRequestType and is unaffected.
           .withMotionMagic(new MotionMagicConfigs().withMotionMagicCruiseVelocity(0.5));
   private static final CANcoderConfiguration encoderInitialConfigs = new CANcoderConfiguration();
-  // The Pigeon 2's mount. Only the yaw is set, and only 581's (Constants.Chassis); the heading is
-  // reset by the driver anyway, but pitch, roll and the acceleration axes depend on it.
+  // Numbers' confirmed forward-facing Pigeon X arrow defines yaw zero. Heading resets do not
+  // repair an incorrect mount frame: pitch, roll and acceleration axes also depend on it.
   private static final Pigeon2Configuration pigeonConfigs =
       new Pigeon2Configuration()
           .withMountPose(
@@ -164,11 +165,11 @@ public class TunerConstants {
   private static final double kSteerGearRatio = 12.1;
 
   /**
-   * A 4 in wheel - the CAD's tread measures 0.0508 m too - until the Wheel radius calibration mode
-   * says what the worn tread really rolls.
+   * Thomas confirmed the competition tread wheels are fitted, nominal radius 2 in (2026-10-09).
+   * This is the nominal size, not a measured loaded rolling radius; verify on carpet tomorrow.
    */
   public static final Distance kWheelRadius =
-      Inches.of(1.97); // nominal 2.0; 1.97 on Numbers, given by the team 2026-10-06
+      Inches.of(2.0); // competition tread wheels, nominal radius confirmed by Thomas 2026-10-09
 
   // Theoretical free speed (m/s) at 12 V applied output, from the X60's FOC free speed through the
   // drive ratio to the wheel - so it follows the two placeholders it is made from.
@@ -189,14 +190,28 @@ public class TunerConstants {
 
   // These are only used for simulation
   private static final MomentOfInertia kSteerInertia = KilogramSquareMeters.of(0.0005);
-  private static final MomentOfInertia kDriveInertia = KilogramSquareMeters.of(0.001);
+  // Simulation only: the wheel model must accelerate its share of the measured chassis mass.
+  // Phoenix's independent wheel plants otherwise represent just 1.55 kg across all four wheels;
+  // with our unchanged velocity gains that unloaded plant is unstable at the 5 ms sim cadence.
+  // J = wheel inertia + (robot mass / module count) * radius^2, at the wheel/output shaft.
+  // This approximates translational load; Phoenix still has no coupled chassis/slip/contact model.
+  private static final MomentOfInertia kDriveInertia = KilogramSquareMeters.of(
+      driveInertiaKgM2(org.wpilib.framework.RobotBase.isSimulation()));
+
+  /** Retain the real native configuration; only the desktop plant receives reflected chassis load. */
+  static double driveInertiaKgM2(boolean simulation) {
+    double wheelInertia = 0.001;
+    return simulation
+        ? wheelInertia + Constants.Chassis.MASS_KG / 4.0 * Math.pow(kWheelRadius.in(Meters), 2)
+        : wheelInertia;
+  }
   // Simulated voltage necessary to overcome friction
   private static final Voltage kSteerFrictionVoltage = Volts.of(0.3);
   private static final Voltage kDriveFrictionVoltage = Volts.of(0.2);
 
   public static final SwerveDrivetrainConstants DrivetrainConstants =
       new SwerveDrivetrainConstants()
-          .withCANBusName(kCANBus.getName())
+          .withNetwork(kCANBus)
           .withPigeon2Id(Constants.Drivetrain.PIGEON)
           .withPigeon2Configs(pigeonConfigs);
 

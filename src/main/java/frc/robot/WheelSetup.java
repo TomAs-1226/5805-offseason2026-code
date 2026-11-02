@@ -44,8 +44,8 @@ import org.wpilib.system.Timer;
  *       {@code Setup/ZeroWheels} true while disabled - the laptop reading the encoders can do it.
  * </ol>
  *
- * <p>All of it needs the modules to turn by hand, so this also coasts the drivetrain whenever the
- * robot is disabled and brakes it when it enables.
+ * <p>Manual wheel setup needs the modules to turn by hand: an explicitly selected calibration hold
+ * coasts the drivetrain. Ordinary disabled and enabled operation both brake it.
  *
  * <p>What X1's needed and Numbers' does not: discovering motors on unknown ids through the Phoenix
  * diagnostic server. Numbers has a CAN plan, and the Find motor mode checks it id by id.
@@ -68,6 +68,7 @@ final class WheelSetup {
   private final TalonFX[] driveMotors = new TalonFX[4];
   private final TalonFX[] steerMotors = new TalonFX[4];
   private final BooleanEntry zeroRequest;
+  private final org.wpilib.networktables.StringEntry zeroOneRequest;
   private final BooleanEntry holdRequest;
   private final BooleanEntry resetDriveTurns;
   private boolean holding;
@@ -100,6 +101,8 @@ final class WheelSetup {
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
     zeroRequest = nt.getBooleanTopic("/Catalyst/" + SETUP + "ZeroWheels").getEntry(false);
     zeroRequest.set(false);
+    zeroOneRequest = nt.getStringTopic("/Catalyst/" + SETUP + "ZeroOneWheel").getEntry("");
+    zeroOneRequest.set("");
     holdRequest = nt.getBooleanTopic("/Catalyst/" + SETUP + "CalibrationHold").getEntry(false);
     holdRequest.set(false);
     resetDriveTurns = nt.getBooleanTopic("/Catalyst/" + SETUP + "ResetDriveTurns").getEntry(false);
@@ -185,6 +188,19 @@ final class WheelSetup {
       // Never on a field: this rewrites all four wheel zeros to wherever the wheels point, for good.
       if (!RobotState.isFMSAttached()) {
         zeroWheels(false);
+      }
+    }
+    // One module only (FL, FR, BL or BR): after a CANcoder is replaced the other three keep their
+    // calibrated zeros instead of being re-zeroed to wherever hands happen to hold them.
+    String one = zeroOneRequest.get().trim().toUpperCase(java.util.Locale.ROOT);
+    if (!one.isEmpty()) {
+      zeroOneRequest.set("");
+      primed = false;
+      int module = java.util.Arrays.asList(MODULE_KEYS).indexOf(one);
+      if (module < 0) {
+        CatalystLog.log(SETUP + "ZeroResult", "Zero one wheel refused: name FL, FR, BL or BR, not " + one);
+      } else if (!RobotState.isFMSAttached()) {
+        zeroWheels(false, module);
       }
     }
   }
@@ -377,14 +393,20 @@ final class WheelSetup {
    *     driver
    */
   String zeroWheels(boolean heldStill) {
+    return zeroWheels(heldStill, -1);
+  }
+
+  /** As {@link #zeroWheels(boolean)}, for every module ({@code only} -1) or that one module alone. */
+  String zeroWheels(boolean heldStill, int only) {
     if (RobotState.isEnabled() && !heldStill) {
       String refused = "Zero wheels refused: disable the robot first, or use the Zero wheels here mode";
       AlertManager.getInstance().warning("Numbers setup", refused);
       CatalystLog.log(SETUP + "ZeroResult", refused);
       return refused;
     }
-    StringBuilder sb = new StringBuilder("Wheels zeroed:");
+    StringBuilder sb = new StringBuilder(only < 0 ? "Wheels zeroed:" : "Wheel zeroed:");
     for (int i = 0; i < 4; i++) {
+      if (only >= 0 && i != only) continue;
       CANcoder encoder = drivetrain.getModule(i).getEncoder();
       String key = TunerConstants.OFFSET_KEYS[i];
       double reading = encoder.getAbsolutePosition().refresh().getValueAsDouble();
@@ -418,6 +440,27 @@ final class WheelSetup {
   /** Hold the drivetrain uncommanded and coasting for as long as a bring-up mode says so. */
   void holdForMode(boolean hold) {
     heldByMode = hold;
+  }
+
+  /**
+   * An auto asks to glide: coast from now until teleop, so a robot still driving when auto ends rolls
+   * on to its end point instead of braking. Coast only in auto and the few seconds after it; never
+   * once teleop is enabled, and a new auto or teleop clears it.
+   */
+  void glideAfterAuto(boolean glide) {
+    glideRequested = glide;
+  }
+
+  private volatile boolean glideRequested;
+  private double lastAutonomousEnabledAt = Double.NEGATIVE_INFINITY;
+  /** Longer than the auto-to-teleop gap, short enough that a robot left disabled brakes again. */
+  static final double GLIDE_AFTER_AUTO_S = 5.0;
+
+  /** Whether the drivetrain should coast for an auto's glide right now. */
+  static boolean gliding(boolean requested, boolean autonomousEnabled, boolean teleopEnabled,
+      double now, double lastAutonomousEnabledAt) {
+    return requested && !teleopEnabled
+        && (autonomousEnabled || now - lastAutonomousEnabledAt <= GLIDE_AFTER_AUTO_S);
   }
 
   /**
@@ -462,9 +505,25 @@ final class WheelSetup {
       });
 
   private void neutralModes() {
-    NeutralModeValue want = RobotState.isEnabled() && !holding ? NeutralModeValue.Brake : NeutralModeValue.Coast;
+    // Match disable must brake. Coast is reserved for an explicitly selected calibration hold, and
+    // for an auto's glide through the auto-to-teleop gap.
+    double now = Timer.getTimestamp();
+    if (RobotState.isAutonomousEnabled()) lastAutonomousEnabledAt = now;
+    if (RobotState.isTeleopEnabled()) glideRequested = false;
+    boolean glide = gliding(glideRequested, RobotState.isAutonomousEnabled(), RobotState.isTeleopEnabled(),
+        now, lastAutonomousEnabledAt);
+    CatalystLog.log(SETUP + "AutoGlide", glide);
+    NeutralModeValue want = holding || glide ? NeutralModeValue.Coast : NeutralModeValue.Brake;
     if (want != neutral) {
-      neutralWriter.execute(() -> drivetrain.configNeutralMode(want));
+      neutralWriter.execute(() -> {
+        StatusCode result = StatusCode.OK;
+        for (int attempt = 0; attempt < 3; attempt++) {
+          result = drivetrain.configNeutralMode(want);
+          if (result.isOK()) break;
+        }
+        CatalystLog.log(SETUP + "NeutralModeApplied", result.isOK() ? want.name() : "UNKNOWN");
+        CatalystLog.log(SETUP + "NeutralModeError", result.isOK() ? "" : result.getName());
+      });
       neutral = want;
       CatalystLog.log(SETUP + "NeutralMode", want.name());
     }

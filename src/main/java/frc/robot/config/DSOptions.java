@@ -10,10 +10,13 @@ import org.wpilib.networktables.BooleanSubscriber;
  * table shape is stable from the start.
  */
 public final class DSOptions {
-  /** Off: no tag fix is fused, localization reads LOST and RobotManager runs its FALLBACK pipelines. */
+  /** Off: no tag fix is fused, localization reads LOST and normal shooting waits for usable pose. */
   public static final BooleanSubscriber USE_TAG_LIMELIGHTS = DSOption.of("UseTagLimelights", true);
 
-  /** 581's hub-tag mode: while scoring, the cameras solve from our hub's tags only (HubTagMode). */
+  /**
+   * Hub-tag priority (HubTagMode): on by default since CAMIS, where mixing cameras on different tags
+   * made the pose jump 30 cm. Turn off in the pit to return every camera to all field tags.
+   */
   public static final BooleanSubscriber USE_HUB_TAG_MODE = DSOption.of("UseHubTagMode", true);
   public static final BooleanSubscriber USE_HUB_STATE = DSOption.of("UseHubState", true);
   /**
@@ -34,8 +37,9 @@ public final class DSOptions {
    */
   public static final BooleanSubscriber ASSIST_SHADOW = DSOption.of("AssistShadow", false);
   public static final BooleanSubscriber USE_CANRANGE = DSOption.of("UseCANRange", true);
-  public static final BooleanSubscriber USE_TOWER_SENSOR =
-      DSOption.of("UseTowerSensor", RobotKind.IS_COMP_BOT);
+  /** Legacy dashboard key only. Numbers uses USE_CANRANGE; no SmartIO tower sensor is constructed. */
+  @Deprecated
+  public static final BooleanSubscriber USE_TOWER_SENSOR = DSOption.of("UseTowerSensor", false);
 
   /**
    * Who won auto, in SIMULATION only, where there is no FMS. On the robot an absent FMS message

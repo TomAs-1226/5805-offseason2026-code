@@ -14,6 +14,10 @@ import org.wpilib.math.geometry.Translation2d;
 public final class RebuiltFieldAnswers implements NumbersAiming.Field {
 
     private final BooleanSupplier red;
+    /** Small pose noise at midfield must not alternate between opposite shuttle destinations. */
+    static final double FEED_SIDE_HYSTERESIS_M = 0.25;
+    private Boolean selectedLeft;
+    private boolean selectedRed;
 
     public RebuiltFieldAnswers(BooleanSupplier red) {
         this.red = red;
@@ -26,13 +30,11 @@ public final class RebuiltFieldAnswers implements NumbersAiming.Field {
         return RebuiltField.pastObstacleTowardAllianceZone(new Translation2d(x, y), red.getAsBoolean());
     }
 
-    /** 581: !FieldUtil.isFeedPathObstructed, against whichever feed location {@link #feedTarget} would
-     *  currently pick before any backup substitution - see RebuiltField.primaryFeedLocation. */
+    /** Check the same selected primary/backup destination the aiming solve actually targets. */
     @Override
     public boolean feedPathClear(double x, double y) {
         Translation2d robot = new Translation2d(x, y);
-        boolean isRed = red.getAsBoolean();
-        return !RebuiltField.feedPathObstructed(robot, RebuiltField.primaryFeedLocation(robot, isRed));
+        return !RebuiltField.feedPathObstructed(robot, selectedFeedTarget(robot));
     }
 
     /** 581: FieldUtil.inTrench (the SwerveAssist.ableToTrenchAssist half of AimingStatus.nearTrench() is not
@@ -45,7 +47,30 @@ public final class RebuiltFieldAnswers implements NumbersAiming.Field {
     /** 581: FeedLocation.closest, including its backup rule. */
     @Override
     public double[] feedTarget(double x, double y) {
-        Translation2d target = RebuiltField.closestFeedLocation(new Translation2d(x, y), red.getAsBoolean());
+        Translation2d target = selectedFeedTarget(new Translation2d(x, y));
         return new double[] {target.getX(), target.getY()};
+    }
+
+    private Translation2d selectedFeedTarget(Translation2d robot) {
+        boolean isRed = red.getAsBoolean();
+        Translation2d left = RebuiltField.feedLeft(isRed);
+        Translation2d right = RebuiltField.feedRight(isRed);
+        double middleY = (left.getY() + right.getY()) * 0.5;
+        // Express the side in the alliance's frame; Blue rotates the field by 180 degrees.
+        double leftward = Math.copySign(1.0, left.getY() - right.getY()) * (robot.getY() - middleY);
+        if (selectedLeft == null || selectedRed != isRed) {
+            selectedLeft = leftward >= 0.0;
+            selectedRed = isRed;
+        } else if (leftward > FEED_SIDE_HYSTERESIS_M) {
+            selectedLeft = true;
+        } else if (leftward < -FEED_SIDE_HYSTERESIS_M) {
+            selectedLeft = false;
+        }
+        Translation2d primary = selectedLeft ? left : right;
+        // Never keep a blocked primary merely to stabilize aim. The readiness gate uses this same
+        // destination, including the inherited obstruction-aware backup rule.
+        return RebuiltField.feedPathObstructed(robot, primary)
+                ? (selectedLeft ? RebuiltField.backupFeedLeft(isRed) : RebuiltField.backupFeedRight(isRed))
+                : primary;
     }
 }

@@ -20,8 +20,8 @@ public enum DriverPreset {
    */
   NEW_DRIVER(0.7, 6.0, 9.0, 6.0, AssistLevel.LIGHT),
 
-  /** An experienced driver: the whole robot, the least help. Tune with them in one session. */
-  VETERAN(1.0, 12.0, 14.0, 4.0, AssistLevel.LIGHT);
+  /** An experienced driver: full speed with automatic driving assists off. */
+  VETERAN(1.0, 12.0, 14.0, 4.0, AssistLevel.OFF);
 
   /** The driver's share of top speed, 0 to 1. */
   public final double speedCap;
@@ -36,8 +36,8 @@ public enum DriverPreset {
   public final double holdKp;
 
   /**
-   * The assist level this driver starts on. Every preset starts on LIGHT until the bump and trench
-   * assists (FULL) have been driven on Numbers; the operator raises it from the pad.
+   * The assist level this driver starts on. NEUTRAL and NEW_DRIVER use LIGHT; VETERAN starts
+   * on OFF for unassisted manual driving. No preset starts with the field assists (FULL).
    */
   public final AssistLevel assistLevel;
 

@@ -34,14 +34,14 @@ class SwerveSimTest {
    * it is not what these tests are about. {@code (2, 4)} on the empty evergreen field is open in
    * every direction.
    */
-  private static final Pose2d OPEN_SPACE = new Pose2d(2.0, 4.0, Rotation2d.kZero);
+  private static final Pose2d OPEN_SPACE = new Pose2d(2.0, 4.0, Rotation2d.ZERO);
 
   private SwerveSubsystem drive;
   private MapleSimSwerve simSwerve;
 
   @BeforeEach
   void setup() throws InterruptedException {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
 
     // A bare field: walls, no game structures. These tests ask "does the drivetrain work", not
     // "can it navigate the 2026 field", so obstacles are noise here. Robot code keeps the real

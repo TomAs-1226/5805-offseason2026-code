@@ -1,5 +1,91 @@
 # Deltas, defects, and deliberate divergences
 
+## October 27 heading and auto candidate
+
+Numbers-only offline source candidate for the next deployment; last deployed build is `685f5f4`.
+It adds guarded, one-shot same-OS/target heading continuity, camera-qualified auto shot eligibility,
+Red restart heading correction, and changes to autonomous volley completion and bump braking. Deep
+X is 7.30 m; the ineffective intermediate point was removed. Corridor/full-outline/plant/shove/
+deadline checks now pass without changing their bounds. Across scoped runs, 187 unique targeted
+checks are verified, but the full repository suite was not run; 11 Python deploy tests, 13 heading
+tests, focused 40 tests and offline assembly pass. Two initial combined-run failures were test
+expectation corrections only. Current continuous-pass agitation at `79b444a` supersedes the older
+October 12 double-pass notes; shooting floor/feeder voltage is 13/12 V. No Catalyst library or
+calibration change, robot deployment or physical qualification occurred.
+
+## October 26 startup and throughput candidate
+
+The Numbers-only offline candidate verifies startup vision seeding while disabled, increases selected auto pace, and adds bounded, saved floor/indexer shooting voltage controls. See [startup, auto and transport throughput](STARTUP_AUTO_THROUGHPUT_2026-10-26.md) for source scope and shop checks. No Catalyst library behavior changed. Targeted software checks, independent review and offline assembly pass; deployment and physical qualification remain pending.
+
+## October 15: deployed sideways bump crossings
+
+The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older
+square-heading/tuck-before-bump descriptions below. Sweep bump crossings retain intake extension
+and correct position without a mandatory bump-facing turn. Initial trench stow, normal shot
+agitation and physical/navigation protections remain. Robot validation/deployment is outstanding.
+
+## October 12 two-pass scoring agitation
+
+The older one-stroke agitation descriptions below are superseded by
+[the two-pass profile](TWO_PASS_AGITATION_2026-10-12.md): halfway inward, one confirmed
+0.25-inch outward reset, then a 1.5x faster finish to the same saved safe endpoint.
+The existing persistent duration key now sets first-pass reference pace (source default 0.65 s);
+saved values remain. Readiness pauses hold progress. No library, shot-calibration or motor-limit change.
+Robot remains offline and this prepared change requires deployment and actual loaded-motion checks.
+
+## October 10 Q7 follow-up
+
+- Q7 saved locally; tracked shuttle blocked by lost pose, auto by persistent chassis inclination.
+  Travel already retained 70 A. Return geometry now accounts for the whole bumper footprint before
+  turning/braking, with 3.0 m/s bump and up to 3.2 m/s collection requests (2.6 m/s through the first
+  0.5 m of each strip). Returns explicitly tuck and
+  verify retraction before crossing. The second pass uses a shorter bump route with a complete-cycle
+  reserve; the final-point speed cap no longer slows the preceding ramp segment.
+- Explicit autonomous OUT collection starts without another INTAKE marker, while STOW/idle/cleanup
+  disarm its latch. Shot preparation remains dominant over this implicit collection.
+- Explicit held Y + D-pad-right manual shuttle uses the existing 8.71 m feed target and saved trim,
+  maximum measured hood, and finite stationary/level/hood/RPM guards. No automatic blind fallback.
+  Releasing Y cannot reinterpret the remaining D-pad press as a close force shot.
+- The subsequent batch adds a bounded +1 V collection boost after two continuous seconds and a
+  separate scoring-only multiplier of 1555/1560. Other calibration and shuttling are preserved.
+  Full deployment gains a separate 11.85-inch operational target; calibrated geometry stays unchanged.
+  Agitation defaults to one 1.2-second inward stroke, retaining the 7-inch endpoint and recovery pauses.
+  Driver input is capped before velocity limiting during scoring to avoid retaining phantom full speed.
+  Outward carriage voltage is capped at 4 V; reverse remains 3 V with the original protections.
+  No Catalyst library edit. Current controls and physical limitations are
+  recorded in [Field follow-up](FIELD_FOLLOWUP_2026-10-10.md).
+
+## October 10 practice follow-up
+
+- Shuttle investigation: the last deployed build automatically selected the zero-distance fallback
+  (1500 RPM / 35 degrees) on unhealthy localization; its 500 RPM tolerance could feed at 1000 RPM.
+  Normal held requests now wait for valid pose. FEED entry uses 100 RPM, loaded FEED uses 300 RPM
+  with the existing falling debounce; a sustained loss pauses transport independently of the optional
+  cancellation flag. Raw speed must also qualify entry, avoiding carry from the looser active tolerance.
+- Near/far feeding now allows the same 50 A shooter supply as scoring instead of 35 A, preserving
+  existing peak torque, stator and feeder limits. This is available recovery power, not proof that
+  the old limit caused the practice miss. No blind RPM/PID increase or TOF change was made.
+- The safe-feed-path gate now checks the selected backup target, matching aiming and current 581,
+  instead of vetoing a clear backup because its primary route crosses a hub. Both alliances are tested.
+- 581 main `649dae6fc80779b1bc2dac7d0db4b810ca5ba6ee` was checked directly October 10:
+  feed RPM remains 1500/2300/2500 at 6/8.71/13.6 m, with the same hood and TOF tables.
+  The inherited 500 RPM gate is intentionally tightened on Numbers. Current 581 reference:
+  https://github.com/team581/offseason-2026/blob/649dae6fc80779b1bc2dac7d0db4b810ca5ba6ee/comp-bot/src/main/java/frc/robot/shooter/ShooterConfig.java
+  CTRE documents the interaction of supply, stator and torque limits:
+  https://v6.docs.ctr-electronics.com/en/stable/docs/hardware-reference/talonfx/improving-performance-with-current-limits.html
+
+Current behavior and field checks: [Game-day checks](GAMEDAY_2026-10-10.md).
+Vision findings and evidence limitations: [Practice vision review](PRACTICE_VISION_REVIEW.md).
+- Collection uses bounded live 8 V (4–10 V); hopper floor assists through bulk occupancy, with full/stowed guards.
+- Normal score/feed waits for usable pose; no automatic preset fallback. Explicit held force remains.
+- Scoring can carry an agreeing fix for 1.5 s without slip/impact; disagreement invalidates it until a fresh agreeing fix.
+- Separate persisted near/far scoring and shuttle RPM corrections default to 1.0. Published 581 tables were rechecked at commit 6a50549734a574086d401e7206c92166d9b21488 and match; no empirical refit is justified by the stationary downloaded logs.
+- Auto drive supply is deliberately 70 A in AUTO_FIRST_SEGMENT (stator/slip limit unchanged), returning to 40 A for scoring. Path progress reacquisition/gate rearming and 19.8 s routine cleanup are tested; real bump crossing is unverified.
+- Disabled drive motors use brake; explicit calibration hold uses coast. Native acceptance is published.
+- Competition tread radius is nominal 2 inches, confirmed by Thomas; loaded rolling radius/slip calibration remain outstanding.
+
+The older sections below describe historical port findings, not the current branch in every detail.
+
 Three lists, kept current as the port proceeds:
 
 1. **Catalyst gaps and bugs** — things wrong or missing in FrcCatalyst v1.0.0.

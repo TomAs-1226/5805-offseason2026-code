@@ -47,6 +47,20 @@ class RobotManagerPowerTest {
     }
 
     @Test
+    void nearAndFarShuttlesGetScoringShooterPowerWithRaisedFeederAllowance() {
+        for (double distance : new double[] {6.0, 9.0, 13.6}) {
+            for (RobotManagerState state : new RobotManagerState[] {
+                    RobotManagerState.PREPARE_FEED, RobotManagerState.FEED}) {
+                PowerState power = RobotManager.powerFor(state, false, 2.4, distance);
+                assertEquals(50.0, power.shooterA);
+                assertEquals(distance > 8.5 ? 16.5 : 33.0, power.feederA);
+                assertEquals(distance > 8.5 ? 15.0 : 30.0, power.conveyorA);
+                assertEquals(40.0, power.driveSupplyA());
+            }
+        }
+    }
+
+    @Test
     void theScoringAndFeedingStatesAskAgainEveryLoopAndTheRestOnlyOnEntering() {
         // Beast mode starting in the middle of a SCORE stretch reaches the power manager the next loop.
         assertEquals(PowerState.BEAST_MODE, RobotManager.powerWhileIn(RobotManagerState.SCORE, true, 2.4, 6.0));

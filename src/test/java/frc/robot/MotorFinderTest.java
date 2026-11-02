@@ -48,6 +48,14 @@ class MotorFinderTest {
   }
 
   @Test
+  void theRepairedIntakeRestoresLeftLeaderAndRightFollowerMetadata() {
+    CanDevice left = plan("IntakeLeft");
+    assertNull(MotorFinder.refusal(left.id(), left));
+    assertNull(MotorFinder.refusal(31, plan("IntakeRight")));
+    assertEquals("IntakeLeft", plan("IntakeRight").leader());
+  }
+
+  @Test
   void aFollowerRunAloneIsReportedAsNoLongerFollowing() {
     CanDevice follower = plan("ShooterTopLeft");
     String v = MotorFinder.verdict(follower.id(), follower, follower.bus(), true, 9.0, NOTHING, MODULES);

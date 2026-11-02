@@ -1,5 +1,13 @@
 # Bringing Numbers up
 
+**October 8 update:** use `docs/SHOP_PLAN.md` for today's alpha7 sequence and software pins.
+There is one rear shooter Limelight and no SmartIO Fuel sensor; CANrange 42 supplies bulk
+occupancy in place of 581's tower sensor. Physical autonomous testing is deferred to October 9.
+Console shot/intake settings now save separately in `numbers-tuning.properties` while disabled;
+calibration remains in `numbers-setup.properties`. Today's confirmed rubber test-wheel radius is
+1.98 in (0.050292 m), already applied to source. Remeasure when the competition WCP tread wheels
+are fitted. Earlier dated measurements below are historical.
+
 The hardware-day checklist, in order. Each step says what to do and what to read to know it worked.
 Do them in this order: every step leans on the ones before it, and the robot enforces the order where
 it matters.
@@ -245,9 +253,10 @@ existing inversions, so they stand. A wheel pointing the wrong way is the zero (
 On carpet, room to spin. **Bring-up > Wheel radius calibration**: three turns in place.
 
 **Read:** `/Catalyst/Calibration/WheelRadius/CorrectedRadiusInches` and `PercentChange` (the
-preflight prints both). A few percent from the current 1.97 in is tread wear: put the measurement in
-`kWheelRadius` in `TunerConstants`. More than 15% is not wear - the drive ratio is wrong; go back to
-step 5.
+preflight prints both). The current source is 1.98 in for today's rubber test wheels, confirmed by
+Thomas on October 8. Apply a revised rolling measurement in `kWheelRadius` in `TunerConstants` and
+rebuild; remeasure after fitting competition WCP tread wheels. A change greater than 15% calls for
+a gearing/module check; return to step 5 before trusting that result.
 
 **Not run on 2026-10-06.** The wheel radius, 1.97 in, was given by the team and entered as a literal;
 the calibration mode has not run, so it is the team's number and not a measurement.
@@ -336,9 +345,9 @@ the robot's log.
      intake this applies to extending only (retracting squeezes fuel on purpose). **Read:**
      `/Catalyst/Deploy/StalledExtending` and `Deploy/StallsInARow`, `/Catalyst/Hood/Stalled` and
      `Hood/StallsInARow`. A stalled hood is not "at goal", so shots wait on HOOD.
-4. **Sensors**: the tower sensor (`/Catalyst/HopperManager/TowerSensorDebounced` follows fuel at the
-   tower) and the hopper CANrange (`/Catalyst/HopperManager/IsFull` when full; the threshold is a
-   TODO in `Numbers`).
+4. **Sensor**: CANrange 42 supplies bulk occupancy. `TowerSensorDebounced` is a legacy topic
+   name for that occupancy input, not a separate sensor or individual-shot counter. Validate empty,
+   Fuel-aboard (0.55 m) and full (0.090 m) readings and freshness; invalid data cannot claim Fuel aboard.
 
 Nothing homes on the first enable, and nothing drives into a stop. The zero is taken at power-on, with no
 motion, from where the intake and the hood are then (steps 2 and 3 above), and a mechanism moved by hand
@@ -372,7 +381,7 @@ temperature appear under `/Catalyst/Health/`.
 
 ## 12. Then drive
 
-1. **Bring-up > System check**: every device answering, battery above 12 V, the three cameras
+1. **Bring-up > System check**: every device answering, battery above 12 V, the rear shooter camera
    publishing, no drivetrain placeholder left, Physics Core with a fix, then one second forward at half
    a metre a second with every wheel moving. **Read:** `/Catalyst/SystemCheck/Numbers pre-drive/Ready`
    true (Console's pre-match card).
@@ -423,8 +432,8 @@ Phoenix's clock is from the robot's. The library converts camera timestamps by i
 so vision fuses whatever it reads; the number only says whether vision on the earlier library was being
 fused at all (near 0: yes; seconds or more: no).
 
-No Limelight answered on 2026-10-06, so everything below is still the plan. The three Limelights
-carry 581's names, placeholder addresses (10.58.5.11-13) and 581's measured mounts,
+No Limelight answered on 2026-10-06. Numbers has only the rear shooter camera at 10.58.5.11;
+Thomas accepted 581's measured rear mount as the initial transform on October 8,
 converted to the NWU transform Catalyst takes (Y left; a camera tilted up has a negative pitch). Compare
 `/Catalyst/Vision/<camera>/RobotToCamera` with where the cameras really are, set each camera's name on
 its own web page to match `Constants.Vision`, and give each the 2026 welded field map. A camera still on

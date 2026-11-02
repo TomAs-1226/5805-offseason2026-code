@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Go / no-go for a Numbers session, in one command. Read-only: it never publishes a value.
+"""Advisory systems check for Numbers. Read-only: it never publishes a value.
 
     python tools/preflight.py
-    python tools/preflight.py --robot 10.58.5.2 --camera 10.58.5.11 --camera 10.58.5.12 --listen 3
+    python tools/preflight.py --robot 10.58.5.2 --camera 10.58.5.13 --listen 3
 
 It joins the robot's NetworkTables as the client "numbers-preflight", listens for a few seconds, asks
 each Limelight's own HTTP API what it sees, and prints one line per check:
 
-    PASS  fine        WARN  works, but look at it        FAIL  fix before driving        INFO  context
+    PASS  fine        WARN  investigate        FAIL  problem found        INFO  context
 
-Exit status is 1 when anything FAILs, so it can gate a deploy script. Every check reads a topic the
+Findings are advisory: they never gate deployment, robot startup or Driver Station enable. A completed
+report exits 0 even if checks fail or cannot run. Every check reads a topic the
 robot actually publishes; a topic that is missing is reported as missing, never guessed. Adapted from
 Catalyst X1's preflight: the drive guard, the placeholders, the wheel setup and the mechanisms are
 Numbers'; turret and align checks are X1's and are gone.
@@ -23,19 +24,21 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from ds_topics import driver_station_value, valid_control_word
 
 try:
     import ntcore
 except ImportError:  # pragma: no cover - depends on the laptop
-    sys.exit("preflight needs pyntcore: pip install pyntcore")
+    ntcore = None
 
 # The 2026 REBUILT hub centres (WPILib's 2026-rebuilt-welded layout).
 HUB = {"Blue": (4.6255, 4.0346), "Red": (11.9155, 4.0346)}
 FIELD_CENTRE = (8.2705, 4.0345)
 RED_HUB_TAGS = {2, 3, 4, 5, 8, 9, 10, 11}
 BLUE_HUB_TAGS = {18, 19, 20, 21, 24, 25, 26, 27}
-# Constants.Vision: 581's three tag cameras, their names and (placeholder) static addresses.
-CAMERAS = {"limelight-shooter": "10.58.5.11"}  # the one camera fitted (2026-10-07); Constants.Vision.ALL
+# Last confirmed shop address for the fitted rear shooter camera.
+from camera_manifest import cameras as camera_plan
+CAMERAS = {c['name']: c['address'] for c in camera_plan()}  # side assignments require shop verification
 NUMBERS = "/Catalyst/Numbers/"
 
 results = []
@@ -46,7 +49,7 @@ def report(level, name, detail):
 
 
 def control_word(raw):
-    """2027's /FMSInfo/ControlWord: a little-endian uint64 (HAL ControlWord.java)."""
+    """2027's /DriverStation/ControlWord: a little-endian uint64 (HAL ControlWord.java)."""
     word = int.from_bytes(raw, "little")
     return {
         "mode": {0: "unknown", 1: "auto", 2: "teleop", 3: "utility"}[(word >> 56) & 3],
@@ -62,7 +65,31 @@ def value(inst, key):
     return v.value() if v.isValid() else None
 
 
+def check_configured_team(address, expected=5805):
+    """Read beta15's configured team. Legacy NT TeamNumber can report a stale zero."""
+    try:
+        with urllib.request.urlopen(f"http://{address}:4800/api/team", timeout=1.0) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        team = payload.get("team_number") if isinstance(payload, dict) else None
+        if isinstance(team, str) and team.isdecimal():
+            team = int(team)
+        if type(team) is not int or not 0 <= team <= 99999:
+            raise ValueError("invalid configured team")
+    except (OSError, ValueError, TypeError):
+        report("INFO", "team number", "configured team unknown: Systemcore HTTP status unavailable; "
+               "legacy NT TeamNumber is not authoritative")
+        return
+    if team == expected:
+        report("PASS", "team number", f"Systemcore configured team {team} (HTTP)")
+    else:
+        report("WARN", "team number", f"Systemcore configured team {team} (HTTP); expected {expected}. "
+               "Verify the Systemcore configuration.")
+
+
 def check_robot(args):
+    if ntcore is None:
+        report("WARN", "robot check unavailable", "install pyntcore on this laptop: pip install pyntcore")
+        return None
     inst = ntcore.NetworkTableInstance.create()
     inst.startClient4("numbers-preflight")
     inst.setServer(args.robot, ntcore.NetworkTableInstance.kDefaultPort4)
@@ -83,9 +110,9 @@ def check_robot(args):
     headings = [v.value() for v in heading.readQueue() if v.isValid()]
 
     alliance = None
-    cw = value(inst, "/FMSInfo/ControlWord")
-    if cw is None:
-        report("FAIL", "robot program", "no /FMSInfo/ControlWord: the robot program is not running "
+    cw = driver_station_value(lambda key: value(inst, key), "ControlWord")
+    if not valid_control_word(cw):
+        report("FAIL", "robot program", "missing or invalid /DriverStation/ControlWord: the robot program is not running "
                "(or crashed on boot). Check the DS log - a CAN id claimed twice stops it at boot, by name.")
     else:
         w = control_word(cw)
@@ -101,8 +128,8 @@ def check_robot(args):
         if w["enabled"]:
             report("WARN", "enabled", "the robot is enabled. Nothing here moves it, but do not deploy now.")
 
-    red = value(inst, "/FMSInfo/IsRedAlliance")
-    station = value(inst, "/FMSInfo/StationNumber")
+    red = driver_station_value(lambda key: value(inst, key), "IsRedAlliance")
+    station = driver_station_value(lambda key: value(inst, key), "StationNumber")
     if red is not None:
         alliance = "Red" if red else "Blue"
         report("INFO", "alliance", f"{alliance} {station if station is not None else ''}".strip())
@@ -207,9 +234,7 @@ def check_robot(args):
             severity = value(inst, base + "/severity") or "WARN"
             report("FAIL" if severity == "ERROR" else "WARN", "health",
                    f"{value(inst, base + '/description') or base} {value(inst, base + '/detail') or ''}".strip())
-    team = value(inst, "/Catalyst/Systemcore/TeamNumber")
-    if team == 0:
-        report("WARN", "team number", "Systemcore's team number is 0. Set 5805 in the Systemcore web UI.")
+    check_configured_team(args.robot)
 
     pose = value(inst, "/Catalyst/Swerve/Pose")
     if isinstance(pose, (bytes, bytearray)) and len(pose) == 24:
@@ -335,28 +360,46 @@ def check_camera(address):
         report("PASS", "field map", f"{address}: {res.get('botpose_tagcount')} tag(s) placed on the field")
 
 
-def main():
+def run_systems_check(robot="10.58.5.2", cameras=None, listen=3.0):
+    """Return this invocation's advisory findings without writing to the robot or moving it.
+
+    Check failures and diagnostic exceptions become findings. Callers must not use this report as
+    permission to enable or as a prerequisite for startup; the Driver Station controls enable.
+    """
+    results.clear()
+    args = argparse.Namespace(robot=robot, listen=listen)
+    try:
+        check_robot(args)
+    except Exception as exc:
+        report("WARN", "robot check unavailable", f"diagnostic failed ({exc.__class__.__name__})")
+    for address in CAMERAS.values() if cameras is None else cameras:
+        try:
+            check_camera(address)
+        except Exception as exc:
+            report("WARN", "camera check unavailable", f"{address}: diagnostic failed ({exc.__class__.__name__})")
+    return list(results)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--robot", default="10.58.5.2")
     ap.add_argument("--camera", action="append", help="a Limelight's address; repeat for each "
-                    "(default: the three in Constants.Vision)")
+                    "(default: all three planned cameras in Constants.Vision)")
     ap.add_argument("--listen", type=float, default=3.0, help="seconds to watch live signals")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    check_robot(args)
-    for address in args.camera or CAMERAS.values():
-        check_camera(address)
+    findings = run_systems_check(args.robot, args.camera, args.listen)
 
     order = {"FAIL": 0, "WARN": 1, "PASS": 2, "INFO": 3}
-    width = max(len(n) for _, n, _ in results)
-    for level, name, detail in sorted(results, key=lambda r: order[r[0]]):
+    width = max((len(n) for _, n, _ in findings), default=0)
+    for level, name, detail in sorted(findings, key=lambda r: order[r[0]]):
         print(f"{level}  {name:<{width}}  {detail}")
-    fails = sum(1 for r in results if r[0] == "FAIL")
-    warns = sum(1 for r in results if r[0] == "WARN")
+    fails = sum(1 for r in findings if r[0] == "FAIL")
+    warns = sum(1 for r in findings if r[0] == "WARN")
     print()
-    print("NO-GO" if fails else "GO", f"({fails} failing, {warns} to look at)")
+    print(f"ADVISORY ({fails} failing, {warns} to look at) - no enable or startup gate")
     print("Reminder: the 2027 DS reads the keyboard globally; typing anywhere while enabled can e-stop.")
-    return 1 if fails else 0
+    return 0
 
 
 if __name__ == "__main__":

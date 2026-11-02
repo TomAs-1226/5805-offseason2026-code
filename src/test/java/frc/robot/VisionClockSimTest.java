@@ -33,7 +33,7 @@ class VisionClockSimTest {
 
   @Test
   void aFixStampedOnTheRobotClockMovesThePose() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();

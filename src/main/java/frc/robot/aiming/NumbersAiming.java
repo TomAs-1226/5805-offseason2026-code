@@ -48,6 +48,13 @@ public final class NumbersAiming implements AimingStatus {
     private double headingRad = Double.NaN;
     private double speedMps;
     private boolean red;
+    private boolean trackDriveOwnership;
+    private boolean driveApplied;
+
+    /** Production uses actual yaw ownership; isolated arithmetic models assume their requests are applied. */
+    public void trackDriveOwnership() {
+        trackDriveOwnership = true;
+    }
 
     public NumbersAiming(ShotAim aim, AimedDrive aimedDrive) {
         this.aim = aim;
@@ -97,6 +104,12 @@ public final class NumbersAiming implements AimingStatus {
     }
 
     private java.util.function.BooleanSupplier posePlaced = () -> true;
+    private java.util.function.BooleanSupplier poseUsable = () -> true;
+
+    /** A normal shot may turn toward a field target only while the fused pose is usable. */
+    public void setPoseUsable(java.util.function.BooleanSupplier poseUsable) {
+        this.poseUsable = poseUsable;
+    }
 
     /**
      * Whether the pose has ever been placed (by a camera, or an auto's start). While it has not, the robot
@@ -136,12 +149,45 @@ public final class NumbersAiming implements AimingStatus {
      */
     public void update(double now, RobotManagerState state, boolean red, double x, double y, double headingRad,
             double gyroRateRadps, double driverVx, double driverVy, double speedMps) {
+        updateMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy, speedMps, null, now);
+    }
+
+    /**
+     * Production motion input. Chassis observations are robot-relative; rotate them by the current
+     * Blue-field heading, without an operator/alliance flip. Driver commands remain separate.
+     */
+    public void updateMeasuredMotion(double now, RobotManagerState state, boolean red, double x, double y,
+            double headingRad, double gyroRateRadps, double driverVx, double driverVy,
+            double measuredRobotVx, double measuredRobotVy) {
+        updateMeasuredMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                measuredRobotVx, measuredRobotVy, now);
+    }
+
+    /** Production preserves the coherent native/Physics Core sensor-frame timestamp. */
+    public void updateMeasuredMotion(double now, RobotManagerState state, boolean red, double x, double y,
+            double headingRad, double gyroRateRadps, double driverVx, double driverVy,
+            double measuredRobotVx, double measuredRobotVy, double sampleTimestamp) {
+        double c = Math.cos(headingRad);
+        double s = Math.sin(headingRad);
+        double[] measuredField = {measuredRobotVx * c - measuredRobotVy * s,
+                measuredRobotVx * s + measuredRobotVy * c};
+        updateMotion(now, state, red, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                Math.hypot(measuredRobotVx, measuredRobotVy), measuredField, sampleTimestamp);
+    }
+
+    private void updateMotion(double now, RobotManagerState state, boolean red, double x, double y,
+            double headingRad, double gyroRateRadps, double driverVx, double driverVy, double speedMps,
+            double[] measuredField, double sampleTimestamp) {
         this.x = x;
         this.y = y;
         this.headingRad = headingRad;
         this.speedMps = speedMps;
         this.red = red;
-        ShotAim.Mode mode = modeFor(state);
+        if (trackDriveOwnership) {
+            aim.tracker().setControlApplied(driveApplied);
+            driveApplied = false;
+        }
+        ShotAim.Mode mode = poseUsable.getAsBoolean() ? modeFor(state) : null;
         double[] target = mode == null ? null
                 : mode == ShotAim.Mode.SCORE ? (red ? RED_HUB : BLUE_HUB)
                 : field != null ? field.feedTarget(x, y) : null;
@@ -157,13 +203,20 @@ public final class NumbersAiming implements AimingStatus {
             aim.setTimeOfFlight(mode == ShotAim.Mode.SCORE ? scoreTof : feedTof);
             aim.start(mode, now);
         }
-        aim.update(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, target[0], target[1]);
+        if (measuredField == null) {
+            aim.update(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy, target[0], target[1]);
+        } else {
+            aim.updateMeasuredMotion(now, x, y, headingRad, gyroRateRadps, driverVx, driverVy,
+                    measuredField[0], measuredField[1], target[0], target[1], sampleTimestamp);
+        }
         publish(target);
     }
 
     /** Drive the swerve at the aim this loop; false when there is no aim and the caller should drive as usual. */
     public boolean drive(SwerveDrivetrain<?, ?, ?> drivetrain) {
-        return aim.active() && aimedDrive.apply(drivetrain, aim);
+        boolean applied = aim.active() && aimedDrive.apply(drivetrain, aim);
+        driveApplied |= applied;
+        return applied;
     }
 
     /** The distance for the shooter's speed and hood, m, while aiming; NaN otherwise. */
@@ -193,6 +246,8 @@ public final class NumbersAiming implements AimingStatus {
     private void publish(double[] target) {
         HeadingTracker.Aim a = aim.tracker().aim();
         if (a == null) {
+            AimPublisher.publishTurret(false, Double.NaN, "stick");
+            AimPublisher.idle();
             return;
         }
         // Ready as RobotManager's gate means it: on target by the time a ball has gone from the feeder to the shooter.

@@ -69,7 +69,7 @@ class TravelSimTest {
 
   @Test
   void theIntakeAndTheHoodTakeTheirZeroAndTheirTravelWithoutADrive() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
@@ -124,14 +124,21 @@ class TravelSimTest {
 
     // ---- With a zero it does what the hopper asks, inside the range.
     settle(deploy);
-    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "a fresh zero ends at full extension");
+    assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "a fresh zero ends at full extension");
+    assertEquals(Deploy.MAX_OPERATIONAL_LENGTH_INCHES, deploy.getMechanism().clamp(99), 1e-9,
+        "the operational clamp admits optional reach without changing measured travel scaling");
     assertTrue(deploy.isFullyExtended());
     deploy.setLengthInches(0.0);
     settle(deploy);
-    assertEquals(Deploy.MIN_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "never further in than stowed");
+    assertEquals(Deploy.STOW_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "powered stow stays clear of the bumpers");
+    assertTrue(deploy.isFullyStowed());
+    deploy.setLengthInchesMotionMagic(0.0);
+    settle(deploy);
+    assertEquals(Deploy.STOW_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "profiled moves use the same clearance floor");
     deploy.setLengthInches(99.0);
     settle(deploy);
-    assertEquals(Deploy.MAX_LENGTH_INCHES, deploy.getLengthInches(), 0.05, "never further out than extended");
+    assertEquals(Deploy.MAX_OPERATIONAL_LENGTH_INCHES, deploy.getLengthInches(), 0.05,
+        "an unlimited request stops at optional reach, never past the operational range");
 
     // ---- A hand travel that is not one changes nothing: the zero and the scale it had stand.
     deploy.beginHandTravel(false);
@@ -157,7 +164,7 @@ class TravelSimTest {
     fresh.home();
     settle(fresh);
     assertTrue(fresh.hasHomed());
-    assertEquals(Deploy.MAX_LENGTH_INCHES, fresh.getLengthInches(), 0.05, "a fresh zero ends at full extension");
+    assertEquals(Deploy.DEPLOYED_LENGTH_INCHES, fresh.getLengthInches(), 0.05, "a fresh zero ends at full extension");
 
     // ---- Pulled out by hand between power-on and the match. The count was set at start-up, so it has
     // followed the carriage: it is known to be 6 in out, not mistaken for a count that was kept.

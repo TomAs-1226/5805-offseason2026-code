@@ -92,7 +92,7 @@ class ShootOnlyWhileHeldSimTest {
 
   @Test
   void aShotLastsOnlyAsLongAsItsButton() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setEnabled(true);
     DriverStationSim.setDsAttached(true);
     mode(RobotMode.TELEOPERATED);

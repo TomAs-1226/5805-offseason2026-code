@@ -51,6 +51,7 @@ import frc.robot.NumbersTunables.Rumble;
 import frc.robot.aiming.AimDriveShaper;
 import frc.robot.aiming.AimedDrive;
 import frc.robot.aiming.NumbersAiming;
+import frc.robot.aiming.ManualShotReacquisition;
 import frc.robot.aiming.ShotAim;
 import frc.robot.autos.AutoRoutines;
 import frc.robot.conveyor.Conveyor;
@@ -58,7 +59,9 @@ import frc.robot.deploy.Deploy;
 import frc.robot.drive.AssistLevel;
 import frc.robot.drive.DriveOwner;
 import frc.robot.drive.DriverPreset;
+import frc.robot.drive.FieldAbsoluteDrive;
 import frc.robot.drive.FieldAssist;
+import frc.robot.drive.FullOverdriveController;
 import frc.robot.drive.Overdrive;
 import frc.robot.drive.PivotTurn;
 import frc.robot.feeder.Feeder;
@@ -92,7 +95,7 @@ import org.wpilib.command3.button.CommandGamepad;
 import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.framework.RobotBase;
-import org.wpilib.hardware.discrete.DigitalInput;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.power.PowerDistribution;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Translation2d;
@@ -158,7 +161,7 @@ public final class Numbers {
    */
   private static final double FUEL_ABOARD_BELOW_METERS = 0.55;
 
-  /** Live on {@code /Catalyst/Numbers/Hopper/FuelAboardBelowMeters}; back at the value above on a restart. */
+  /** Live on {@code /Catalyst/Numbers/Hopper/FuelAboardBelowMeters}; saved on disable by NumbersTuning. */
   private final org.wpilib.networktables.NetworkTableEntry fuelAboardBelowMeters =
       org.wpilib.networktables.NetworkTableInstance.getDefault()
           .getEntry("/Catalyst/Numbers/Hopper/FuelAboardBelowMeters");
@@ -174,17 +177,30 @@ public final class Numbers {
   public final Deploy deploy;
   /** The Pigeon, through Catalyst: the drivetrain's own Pigeon object is Phoenix's. */
   public final CatalystGyro pigeon;
+  private boolean physicsAccelerationFresh;
   /** Systemcore's own IMU, paired with the Pigeon for angular acceleration and a cross-check. */
   public final SystemCoreIMU onboard;
   public final DualIMU imu;
   /** Null unless Constants.Power.PDH_PRESENT. */
   public final PowerDistribution pdh;
   public final VisionSubsystem vision;
-  // Sensors stay here so the managers depend on BooleanSuppliers, not devices. Both are in the
-  // wiring plan (Constants): the CANrange on the mechanism bus with everything else it serves, the
-  // tower sensor on a Systemcore SmartIO port - 581's DIO 9 does not exist on Systemcore.
+  private final NumbersDriverView driverView = new NumbersDriverView();
+
+  /** Shared read-only perception for auto/ARES consumers; no camera owns a drive or aim request. */
+  public record CameraRigSnapshot(java.util.List<Constants.Vision.Camera> cameras,
+      frc.lib.catalyst.subsystems.vision.VisionHealth.Summary health,
+      Pose2d nativePose, Pose2d controlPose, double acceptedFixAgeSeconds,
+      boolean motionUsable, boolean localizationTrusted) {}
+
+  /** Uses the same fused native/shadow poses and localization gates as existing autonomous hooks. */
+  public CameraRigSnapshot cameraRig() {
+    return new CameraRigSnapshot(Constants.Vision.ALL, vision.health(), drive.getPose(),
+        physics.motion().pose(), localization.secondsSinceFix(Timer.getTimestamp()),
+        motionUsable(), localization.trustworthy() && motionUsable());
+  }
+  // The CANrange stays here so managers depend on validated BooleanSuppliers, not a device.
+  // Numbers uses CANrange42 for bulk occupancy; it has no separate SmartIO tower sensor.
   private final CANrange hopperCanRange;
-  private final DigitalInput towerSensor;
 
   // ------------------------------------------------------------------ brains
   public final HubActivity hubActivity;
@@ -194,7 +210,7 @@ public final class Numbers {
   public final PowerManager power;
   /** 581's shot model on Catalyst X1's V8 heading control: where Numbers aims while it scores or feeds. */
   public final NumbersAiming aiming;
-  /** Overdrive, the driver's right bumper held: the drivetrain's full speed and 581's turbo currents. */
+  /** Defend mode uses the existing brownout-protected drivetrain power allocation. */
   final Overdrive overdrive;
   private volatile boolean overdriveHeld;
   /**
@@ -202,8 +218,10 @@ public final class Numbers {
    * rules into the one velocity teleop sends (updateSharedControl, teleopDrive).
    */
   private final SharedControl shared = new SharedControl(new SharedControl.Config());
+  private final double defaultHeadingRampSeconds = shared.config().rampSeconds;
   /** The acceleration limit on the blended velocity. */
   private final VelocityLimiter limiter = new VelocityLimiter();
+  private final frc.robot.drive.ReversalAnchor reversalAnchor = new frc.robot.drive.ReversalAnchor();
   /** This loop's decision and the velocity to send; null outside teleop. */
   private volatile SharedControl.Decision sharedDecision;
   private volatile double[] sharedVelocity = {0.0, 0.0};
@@ -215,6 +233,7 @@ public final class Numbers {
   private double lastSharedTime = Double.NaN;
   /** The field velocity the aim sent last loop, while it drives; null once teleop has taken it back. */
   private double[] aimSent;
+  private boolean aimSentExternal;
   private volatile FieldAssist.Mode assistMode = FieldAssist.Mode.NONE;
   /** How much the shared control helps: the driver preset's level (DriverPreset), not a button. */
   private volatile AssistLevel assistLevel = DriverPreset.NEUTRAL.assistLevel;
@@ -257,9 +276,11 @@ public final class Numbers {
   public final AutoStartCheck startCheck;
   public final PhysicsCore physics;
   public final PhysicsConstraints constraints;
+  /** A little less launch margin for normal teleop; aimed driving retains the existing limits. */
+  private final PhysicsConstraints responsiveTeleopConstraints;
   /** The pre-drive system check (the System check mode; Console's pre-match card). */
   public final SystemCheck checks;
-  /** Wheel zeroing, the module map and ratio checks, and coast-while-disabled. */
+  /** Wheel zeroing, module checks, and braking except during an explicit calibration hold. */
   final WheelSetup setup;
   /** The intake's and the hood's travel, measured by hand with the robot disabled. */
   final TravelSetup travelSetup;
@@ -275,6 +296,8 @@ public final class Numbers {
   // ------------------------------------------------------------------ watchers
   public final LoopMonitor loop = new LoopMonitor();
   public final BrownoutMonitor brownout;
+  /** The DualKey's held defend-mode surge, at most 15 s, then a slower recovery; see FullOverdrive. */
+  private final FullOverdriveController fullOverdriveControl;
   /** What Catalyst Console reads that nothing else publishes - see ConsoleFeeds. */
   private final ConsoleFeeds feeds;
   /** A heading standard deviation no filter listens to: vision never moves the heading. */
@@ -287,13 +310,12 @@ public final class Numbers {
    * reports a different one on the 2027 Driver Station (Catalyst X1 measured it), so check every
    * binding on the Driver Station's USB page before driving - docs/BRING_UP.md.
    */
-  final CommandGamepad driver = new CommandGamepad(Constants.Controllers.DRIVER);
+  final CompatibleCommandGamepad driver = new CompatibleCommandGamepad(Constants.Controllers.DRIVER);
 
   /**
    * Driver feel, through Catalyst's DriverProfile: the translation sticks' deadband, response curve
-   * and speed cap, live from /Catalyst/Numbers/Driver/. LINEAR at 581's 0.07 drives exactly as 581's
-   * drive deadband did, so a fresh robot drives like theirs. Rebuilt when a setting changes -
-   * a DriverProfile is immutable.
+   * and speed cap, live from /Catalyst/Numbers/Driver/. The linear response retains only the
+   * configured small centre deadband. Rebuilt when a setting changes - a DriverProfile is immutable.
    */
   private volatile DriverProfile profile =
       buildProfile(Constants.Driving.DEFAULT_CURVE, Constants.Driving.DEADBAND, Constants.Driving.MAX_SPEED);
@@ -303,6 +325,9 @@ public final class Numbers {
       .getDoubleTopic(NumbersTunables.DEADBAND).getEntry(Constants.Driving.DEADBAND);
   private final DoubleEntry speedCap = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.SPEED_CAP).getEntry(Constants.Driving.MAX_SPEED);
+  private final BooleanEntry closedLoopVelocity = NetworkTableInstance.getDefault()
+      .getBooleanTopic(NumbersTunables.CLOSED_LOOP_VELOCITY).getEntry(true);
+  private final FieldAbsoluteDrive teleopFieldDrive = new FieldAbsoluteDrive(this::teleopVelocityMode);
   private final DoubleEntry rumbleStrength = NetworkTableInstance.getDefault()
       .getDoubleTopic(NumbersTunables.RUMBLE_STRENGTH).getEntry(1.0);
   private final DoubleEntry aimKp = NetworkTableInstance.getDefault()
@@ -317,18 +342,20 @@ public final class Numbers {
   private final Map<Rumble, BooleanEntry> rumbleOn = rumbleSwitches();
   /** The pad's rumble, through Catalyst's RumbleEvents and the live strength. There is no second pad. */
   private final RumbleEvents rumble = new RumbleEvents(
-      new ScaledRumble(Constants.Controllers.DRIVER, this::buzzStrength), null);
+      org.wpilib.driverstation.DriverStation.getGenericHID(Constants.Controllers.DRIVER), null,
+      this::buzzStrength);
 
   // ------------------------------------------------------------------ state
   private boolean hasArmedHoming = false;
+  private final NumbersTuning tuning;
   /** Set by a bring-up mode: the managers skip their loop and every mechanism is left neutral. */
   private volatile boolean managersPaused = false;
 
-  /** Whether the robot has been enabled since the code started: after that the heading is the driver's. */
-  private boolean enabledSinceStart = false;
-
-  /** The alliance the heading was last seeded for; null before the first loop. */
-  private Boolean headingSeededForRed = null;
+  private final HeadingContinuity headingContinuity = HeadingContinuity.forRobot();
+  private final BooleanSupplier headingGyroReset;
+  private boolean headingResetBaselineEstablished;
+  private final org.wpilib.networktables.NetworkTableEntry headingRestartRequest =
+      NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartRequest");
 
   /** The field velocity an autonomous shooting leg is asking for, blue origin; null outside one. */
   private volatile double[] autoShotVelocity = null;
@@ -339,12 +366,23 @@ public final class Numbers {
    * and 12 m on Red, from a robot that on Red is "outside its zone" and feeds instead of scoring.
    */
   private boolean posePlaced = false;
+  private final ManualShotReacquisition manualShotSteering = new ManualShotReacquisition();
+  // Only the real accepted vision sink writes these; odometry/Physics/heartbeat never do.
+  private double acceptedShotFixCaptureSeconds = Double.NaN;
+  // Accepted native camera poses are sufficient for auto acquisition even when the independent
+  // inertial observer disagrees. Raw tag visibility/heartbeats and the authored start pose are not.
+  private double acceptedNativeVisionCaptureSeconds = Double.NaN;
+  private boolean acceptedShotFixAgrees;
+  private final frc.robot.localization.FreshVisionShot freshVisionShot =
+      new frc.robot.localization.FreshVisionShot();
 
   /** Defend mode is on: mechanisms stopped and deaf, the drive on overdrive. The driver's A. */
   private boolean defend = false;
 
   /** RB is down: overdrive, or intake priority while an intake button is too. */
   private boolean boostHeld = false;
+  private String aimMotionSource = "UNAVAILABLE";
+  private boolean forceShotNeedsRelease;
 
   /** Whether the intake rests pulled in when no intake button is down: until the first intake, and after D-pad up. */
   private boolean intakeRestsIn = true;
@@ -353,9 +391,16 @@ public final class Numbers {
   private DriveGuard.Verdict calibrateVerdict;
 
   Numbers() {
+    // WPILib 2027 Gamepad otherwise erases each stick axis below 0.1 before radial shaping.
+    // Numbers owns the circular translation and independent turn deadbands; apply each only once.
+    driver.getGamepad().setLeftXDeadband(0);
+    driver.getGamepad().setLeftYDeadband(0);
+    driver.getGamepad().setRightXDeadband(0);
+    driver.getGamepad().setRightYDeadband(0);
     curveEntry.set(Constants.Driving.DEFAULT_CURVE.name());
     stickDeadband.set(Constants.Driving.DEADBAND);
     speedCap.set(Constants.Driving.MAX_SPEED);
+    closedLoopVelocity.set(true);
     rumbleStrength.set(1.0);
     rumbleOn.values().forEach(on -> on.set(true));
     aimKp.set(NumbersTunables.AIM_KP_DEFAULT);
@@ -372,6 +417,11 @@ public final class Numbers {
     decelLimit.set(DriverPreset.NEUTRAL.decelMpsSq);
     holdKp.set(DriverPreset.NEUTRAL.holdKp);
 
+    tuning = NumbersTuning.forRobot(); // Load shot/intake settings before constructing mechanisms.
+    headingRestartRequest.setString(""); // Never replay an NT value retained from the old process.
+    NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartAck").setString("");
+    NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartProtocol").setInteger(1);
+
     // The spec sheet first, so everything built after it - the drivetrain, the cameras, every
     // Catalyst motor - adds itself to it (Console's Park view reads it).
     if (Constants.Power.PDH_PRESENT) {
@@ -379,7 +429,7 @@ public final class Numbers {
           "PowerDistributionHub");
     }
     pdh = Constants.Power.PDH_PRESENT
-        ? new PowerDistribution(Constants.Power.PDH_BUS_INDEX, Constants.Power.PDH_ID,
+        ? new PowerDistribution(CANPort.valueOf("CAN_S" + Constants.Power.PDH_BUS_INDEX), Constants.Power.PDH_ID,
             PowerDistribution.ModuleType.REV)
         : null;
     publishIdentity();
@@ -388,6 +438,12 @@ public final class Numbers {
     // plan is an exception naming both rather than two devices answering one id.
     drivetrain = NumbersDrivetrain.createDrivetrain();
     drive = NumbersDrivetrain.createSubsystem(drivetrain);
+    headingGyroReset = drivetrain.getPigeon2().getResetOccurredChecker();
+    headingGyroReset.getAsBoolean(); // Establish this process's reset-event baseline.
+    drivetrain.getPigeon2().getUpTime().setUpdateFrequency(10);
+    // Theoretical wheel free speed at 12V, with a conservative 14.4V battery allowance. This is
+    // an unseen-travel bound, independent of the driver's lower speed cap and current velocity.
+    localization.config().maxPhysicalSpeedMps = drive.getMaxSpeedMPS() * 1.2;
     // Idle until an op mode says otherwise. A default drive command set here would take the sticks
     // during autonomous.
     drive.setDefaultCommand(drive.idle());
@@ -418,7 +474,6 @@ public final class Numbers {
     DeviceRoster.registerMotor("DeployFollower", Constants.EXTENDER_BUS, Constants.Mechanisms.DEPLOY_FOLLOWER,
         deployMotors.getFollower()::isConnected);
     hopperCanRange = newHopperCanRange();
-    towerSensor = new DigitalInput(Constants.SmartIo.TOWER_SENSOR);
     hubActivity = new HubActivity();
 
     hopperManager =
@@ -427,26 +482,25 @@ public final class Numbers {
             intake,
             conveyor,
             feeder,
-            () ->
-                // A CANrange that is not answering reads 0 m, which is "full": on the robot without
-                // one (2026-10-06) the hopper was full from the moment it was switched on.
-                frc.robot.config.DSOptions.USE_CANRANGE.get()
-                    && hopperCanRange.isConnected()
-                    && hopperCanRange.getDistance().getValueAsDouble() < HOPPER_FULL_DISTANCE_METERS,
-            // 581's tower sensor reads FALSE when fuel is present (pull-up); de-polarised here so the
-            // managers speak in "fuel present" terms, gated by the DS toggle.
-            () -> frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get());
+            () -> hopperRangeBelow(HOPPER_FULL_DISTANCE_METERS),
+            // Numbers replaces 581's beam sensor with CANrange bulk occupancy. This reports Fuel
+            // remaining in the hopper, never proof of an individual ball at the shooter.
+            this::fuelAboard);
     // A sensor that is not answering reads 0 m; that is no Fuel, and the stow goes all the way in as
     // it always did.
     fuelAboardBelowMeters.setDefaultDouble(FUEL_ABOARD_BELOW_METERS);
-    hopperManager.setFuelAboard(() -> frc.robot.config.DSOptions.USE_CANRANGE.get()
-        && hopperCanRange.isConnected()
-        && hopperCanRange.getDistance().getValueAsDouble()
-            < Math.clamp(fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8));
+    hopperManager.setFuelAboard(this::fuelAboard);
+    // The scoring stroke also ends at seven inches; only actual idle-stow intent may release.
+    deploy.setStowRecoveryAllowed(() -> hopperManager.getState()
+        == frc.robot.managers.HopperManagerState.IDLE_STOWED && hopperManager.operatorWantsStow());
     // From the first loop, not from the Drive mode's start: an autonomous or a bring-up mode that
     // leaves the managers running would otherwise slide the intake out with no button down.
     hopperManager.setOperatorWantsStow(intakeRestsIn);
     robotManager = new RobotManager(hopperManager, hood, shooter, hubActivity);
+    hopperManager.setCollectionPrespin(() -> robotManager.getState() == RobotManagerState.WARMUP_SCORE);
+    robotManager.setChassisInclination(() -> freshChassisAngle(true), () -> freshChassisAngle(false));
+    robotManager.setMeasuredChassisSpeedMps(() -> freshShuttleMotion().speedMps());
+    robotManager.setMeasuredChassisTurnRateRadps(() -> freshShuttleMotion().turnRateRadps());
 
     // The battery and the shot, as 581 has them for this robot (frc.robot.power, frc.robot.aiming):
     // RobotManager asks the power manager for a state on each transition, and asks the aim its
@@ -456,12 +510,14 @@ public final class Numbers {
     aiming = new NumbersAiming(
         new ShotAim(new AimDriveShaper(
             new AimDriveShaper.Config().maxModuleSpeed(drive.getMaxSpeedMPS()), wheelPositions())),
-        new AimedDrive());
+        new AimedDrive(this::teleopVelocityMode));
+    aiming.shotAim().setTranslationCap(this::heldHubTranslationCap);
     aiming.setField(new RebuiltFieldAnswers(Numbers::red));
     aiming.setPosePlaced(() -> posePlaced);
     aiming.setTimeOfFlightTables(
         ShooterConfig.DISTANCE_TO_SCORE_TOF::get, ShooterConfig.DISTANCE_TO_FEED_TOF::get);
     robotManager.setAimingStatus(aiming);
+    aiming.trackDriveOwnership();
     overdrive = new Overdrive(drive.getMaxSpeedMPS());
 
     RobotModel model = RobotModel.builder()
@@ -478,8 +534,13 @@ public final class Numbers {
         .poseSource(drive::getPose)
         .chassisSpeedsSource(drive::getChassisSpeeds)
         .moduleStatesSource(drive::getModuleVelocities)
-        .dualIMU(imu)
-        .accelerationSource(() -> pigeon.getAcceleration().orElse(new Translation2d()))
+        // Beta16 onboard acceleration reports HAL Error3 each loop. Use the fresh Pigeon
+        // acceleration below; Physics Core derives yaw acceleration without the optional pair.
+        .accelerationSource(this::freshPhysicsAcceleration)
+        .withMotionObserver(true)
+        .withVisionRecovery(true)
+        .recoveryMaxSpeedMps(drive.getMaxSpeedMPS())
+        .withGyroWheelOdometry(drivetrain.getModuleLocations()) // Diagnostic trial; control remains off pending qualification.
         .build();
     // Physics Core computes limits; applying them is this class's decision, in periodic(). The
     // chassis-only stability model ignores the deploy and the hood moving the centre of mass - a
@@ -489,12 +550,22 @@ public final class Numbers {
         .stability(StabilityModel.ofChassisOnly(model))
         .maxSpeedMps(drive.getMaxSpeedMPS())
         .build();
+    responsiveTeleopConstraints = PhysicsConstraints.builder()
+        .physics(physics)
+        .stability(StabilityModel.ofChassisOnly(model))
+        .maxSpeedMps(drive.getMaxSpeedMPS())
+        .usableFraction(.95)
+        .build();
 
     vision = new VisionSubsystem(visionConfig());
+    // Hub-tag priority: whenever our hub's tags are in view, every camera solves from them alone, so
+    // cameras on different tags cannot pull the pose apart. Without a hub tag all field tags return.
     hubTags = new HubTagMode(Constants.Vision.ALL.stream().map(Constants.Vision.Camera::name).toList());
     // RobotManager's localization questions (581's HealthManager and Localization) and the aim's
     // steadiness question (581's Imu), answered for real instead of by the port's permissive stubs.
-    robotManager.setLocalization(localization::healthy, localization::trustworthy);
+    robotManager.setLocalization(this::shootingPoseHealthy, this::shootingPoseTrustworthy);
+    robotManager.setNormalScoreSteeringGuards(manualShotSteering::turning, manualShotSteering::needsFix);
+    aiming.setPoseUsable(this::shootingPoseHealthy);
     // The warm-up 581's robot does by itself - a full hopper in our zone spins the shooter up, and the
     // aim then turns the robot and caps its speed with no button held - only at assist level FULL.
     // Below that the shooter, the heading and the speed wait for the driver's shoot button.
@@ -504,8 +575,32 @@ public final class Numbers {
         steadyThreshold.get(ShotSteadiness.DEFAULT_THRESHOLD_MPS2), 0.5, 20.0,
         ShotSteadiness.DEFAULT_THRESHOLD_MPS2)));
 
+    // The driver explicitly selected conventional wheel/gyro navigation for auto paths. Capture
+    // once for the pose and validity callbacks; normal shooting still uses its existing gates.
+    var autoNavigation = new frc.robot.autos.AutoNavigationMotion(() -> {
+      var frame = drivetrain.getStateCopy();
+      return new frc.robot.autos.AutoNavigationMotion.Frame(frame.Pose, frame.Timestamp,
+          drivetrain.isOdometryValid(), frame.Velocity.vx, frame.Velocity.vy, frame.Velocity.omega);
+    }, com.ctre.phoenix6.Utils::getCurrentTimeSeconds);
+    CatalystLog.log("Numbers/Auto/NavigationPoseSource", "PHOENIX_WHEEL_GYRO");
     autos = new NumbersAutos(drive,
-        new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, this::aimedShot,
+        new AutoRoutines.AutoContext(drive, robotManager, power, Numbers::red, new AutoRoutines.AimedShot() {
+              @Override
+              public CatalystCommand shoot(double minSeconds, double maxSeconds) {
+                return aimedShot(minSeconds, maxSeconds, null);
+              }
+
+              @Override
+              public CatalystCommand shoot(double minSeconds, double maxSeconds,
+                  java.util.function.Supplier<org.wpilib.math.geometry.Translation2d> target) {
+                return aimedShot(minSeconds, maxSeconds, target);
+              }
+
+              @Override
+              public CatalystCommand presetShot(double minSeconds, double maxSeconds) {
+                return Numbers.this.presetShot(minSeconds, maxSeconds);
+              }
+            },
             // A camera fix accepted in the last three seconds: the wheels have had no time to wander.
             () -> localization.secondsSinceFix(Timer.getTimestamp()) < 3.0,
             () -> deploy.isFullyStowed(),
@@ -517,10 +612,19 @@ public final class Numbers {
               }
 
               @Override
+              public double[] limitTranslation(double vxMps, double vyMps) {
+                return aiming.shotAim().limitTranslation(vxMps, vyMps);
+              }
+
+              @Override
               public void end() {
                 autoShotVelocity = null;
               }
-            }));
+            }, deploy::isBumpReady, autoNavigation::pose, autoNavigation::usable), () -> {
+              double age = localization.secondsSinceFix(Timer.getTimestamp());
+              return localization.healthy() && localization.trustworthy()
+                  && Double.isFinite(age) && age >= 0 && age < .25;
+            });
     startCheck = autos.startCheck(drive::getPose).tolerances(0.30, 10.0);
     checks = NumbersChecks.preDrive(this);
     HealthMonitor.systemCoreChecks();
@@ -528,6 +632,12 @@ public final class Numbers {
     brownout = BrownoutMonitor.builder()
         .totalCurrent(pdh != null ? pdh::getTotalCurrent : () -> 0.0)
         .build();
+    fullOverdriveControl = new FullOverdriveController(
+        FullOverdriveController.dualKeyPad(FullOverdriveController.PAD_PORT),
+        // Defend mode without pulling the intake in: the driver keeps it wherever it was.
+        FullOverdriveController.ignoredDashboardRequest(), () -> defend, on -> setDefend(on, false),
+        RobotController::getBatteryVoltage, brownout::atRisk,
+        () -> RobotState.isTeleop() && RobotState.isEnabled(), Timer::getTimestamp);
     // Two concurrent errors for half a second is a robot that should stop on its own: the drive
     // stops and the robot manager idles, which stops the shooter and the hopper.
     RobotSafety.configure(RobotSafety.Config.builder()
@@ -549,9 +659,9 @@ public final class Numbers {
     // tools/deploy.py compare it with the laptop's checkout, so nobody drives yesterday's code.
     CatalystLog.log("Numbers/Build/Commit", BuildInfo.COMMIT);
     CatalystLog.log("Numbers/Build/Dirty", BuildInfo.DIRTY);
-    // After the autos: the feeds mirror the auto chooser, which NumbersAutos made. "Auto Selector" is
-    // the key AutoSelector's no-argument constructor publishes under.
-    feeds = new ConsoleFeeds(drive, drivetrain, "Auto Selector");
+    // After the autos: alpha-7 AutoSelector publishes its chooser directly at /Auto Selector.
+    // ConsoleFeeds retains the other status feeds used by the desktop and tablet dashboards.
+    feeds = new ConsoleFeeds(drive, drivetrain, "Auto Selector", autos.selector());
     CatalystLog.log("Tunables/.manifest", NumbersTunables.manifest());
     CatalystLog.log("Controls/.manifest", NumbersControls.manifest());
 
@@ -570,6 +680,14 @@ public final class Numbers {
 
   /** Every loop, enabled or not, from Robot.robotPeriodic(). */
   void periodic() {
+    publishCameraHealth();
+    tuning.periodic(!RobotState.isEnabled(), Timer.getTimestamp());
+    intake.periodic(); // Keep both roller loads fresh and enforce jam recovery while managers are paused.
+    shooter.updateTuning();
+    CatalystLog.log("Numbers/Tuning/SavePending", tuning.pending());
+    CatalystLog.log("Numbers/Tuning/SavedFile", tuning.hasSavedFile());
+    CatalystLog.log("Numbers/Tuning/Error", tuning.error());
+    CatalystLog.log("Numbers/Tuning/File", tuning.path());
     // record() is the loop period, and it is what publishes /Catalyst/Loop/Robot/ - begin() and end()
     // only time the work between them (Catalyst X1 brackets with those alone, and publishes nothing).
     loop.record();
@@ -579,12 +697,8 @@ public final class Numbers {
     // the robot publishes nothing. Tick it here only then; the moment the Driver Station picks a
     // mode, that mode owns the scheduler, so nothing is ever ticked twice in a loop. The same goes
     // for Systemcore's own status, which the op mode publishes once a loop.
-    if (RobotState.getOpModeId() == 0) {
-      Scheduler.getDefault().run();
-      SystemCoreStatus.getInstance().publish();
-    }
 
-    seedHeadingForAlliance();
+    updateHeadingContinuity();
 
     // The imperative main loop, 581-style: managers read sensors and set mechanism outputs every
     // tick, whether or not the robot is enabled (disabled, the outputs are neutral anyway).
@@ -596,14 +710,69 @@ public final class Numbers {
     // driver's top speed 181 times in a session ("shifting gears"), and a driver steers by eye. Pose
     // confidence decides what the robot may do by itself (LocalizationStatus), not how fast the
     // driver goes.
-    physics.update();
+    // Phoenix updates asynchronously: module/chassis samples must come from the same native frame,
+    // otherwise a turn between separate getState calls can manufacture per-wheel slip.
+    var physicsFrame = drivetrain.getStateCopy(); // Snapshot; getState() shares a mutable native cache.
+    double nativeAge = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - physicsFrame.Timestamp;
+    double sampleTime = Timer.getTimestamp() - nativeAge;
+    boolean nativeFresh = drivetrain.isOdometryValid() && Double.isFinite(nativeAge)
+        && nativeAge >= 0 && nativeAge <= .035;
+    if (nativeFresh && physicsFrame.Timestamp > lastNativeMotionTimestamp) {
+      lastNativeMotionTimestamp = physicsFrame.Timestamp;
+      Translation2d wheelFieldVelocity = new Translation2d(physicsFrame.Velocity.vx,physicsFrame.Velocity.vy)
+          .rotateBy(physicsFrame.Pose.getRotation());
+      // The shot gate's limits scale with the distance to the hub we score on (FreshVisionShot).
+      var scoringHub = red() ? frc.robot.field.RebuiltField.RED_HUB_CENTER : frc.robot.field.RebuiltField.BLUE_HUB_CENTER;
+      freshVisionShot.setHub(scoringHub.getX(), scoringHub.getY());
+      freshVisionShot.recordMotion(sampleTime,wheelFieldVelocity.getX(),wheelFieldVelocity.getY());
+      physics.update(new frc.lib.catalyst.physics.PhysicsSample(sampleTime, physicsFrame.Pose,
+          physicsFrame.Velocity, physicsFrame.ModuleVelocities,
+          RobotBase.isSimulation() ? simulatedPhysicsAcceleration(physicsFrame.Pose, physicsFrame.Velocity, sampleTime)
+              : freshPhysicsAcceleration(physicsFrame.Timestamp),
+          RobotBase.isSimulation() ? physicsFrame.Velocity.omega : drive.getYawRateRadPerSec()),
+          physicsFrame.RawHeading, physicsFrame.ModulePositions);
+    } else if (!nativeFresh) {
+      physicsAccelerationFresh = false;
+      freshVisionShot.recordMotion(Double.NaN,Double.NaN,Double.NaN);
+      physics.invalidateMotion(Timer.getTimestamp(), "native odometry stale or invalid");
+    } // The same raw native Timestamp is not a second motion measurement.
+    observeIdealSimMotion();
+    // The fallback scheduler consumes this loop's motion, not a stale certificate from the
+    // previous loop. An active op mode remains the sole owner of its scheduler as before.
+    if (DriverStationCompatibility.isNi() || RobotState.getOpModeId() == 0) {
+      Scheduler.getDefault().run();
+      SystemCoreStatus.getInstance().publish();
+    }
+    // Camera acquisition is a startup service, independent of enabling or mechanism homing.
+    CatalystLog.log("Numbers/Vision/StartupSeeded", vision.isSeeded());
+    CatalystLog.log("Numbers/Vision/AcquiringInitialPose",
+        frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get() && !vision.isSeeded());
+    CatalystLog.log("Numbers/Localization/Recovery/Enabled", physics.visionRecoveryEnabled());
+    CatalystLog.log("Numbers/Localization/Recovery/Count", physics.visionRecoveryCount());
+    CatalystLog.log("Numbers/Localization/Recovery/Samples", (long) physics.visionRecoverySamples());
+    CatalystLog.log("Numbers/Localization/Recovery/Why", physics.visionRecoveryReason());
+    CatalystLog.log("Numbers/Localization/GyroWheel/ControlsMotion", physics.gyroWheelOdometryControlsMotion());
+    physics.gyroWheelEstimate().ifPresent(wheels -> {
+      CatalystLog.log("Numbers/Localization/GyroWheel/Valid", wheels.valid());
+      CatalystLog.log("Numbers/Localization/GyroWheel/Inliers", (long) wheels.inliers());
+      CatalystLog.log("Numbers/Localization/GyroWheel/RejectedModule", (long) wheels.rejectedModule());
+      CatalystLog.log("Numbers/Localization/GyroWheel/ResidualMeters", wheels.residualMeters());
+      CatalystLog.log("Numbers/Localization/GyroWheel/Why", wheels.reason());
+    });
+    CatalystLog.log("Numbers/Localization/NativeFrameAgeSeconds", nativeAge);
     brownout.update();
+    // Before the overdrive below: full overdrive is defend mode, which the overdrive reads.
+    fullOverdriveControl.periodic();
     // Overdrive: held, in teleop, not while shooting, and out on a brownout warning (see Overdrive).
     boolean overdriving = overdrive.update(overdriveHeld, RobotState.isTeleop() && RobotState.isEnabled(),
         aiming.shotAim().active(), brownout.atRisk());
     double scale = constraints.speedScale();
     double capScale = Math.min(1.0, overdrive.speedCapMps() / drive.getMaxSpeedMPS());
-    drive.setSpeedMultiplier(capScale);
+    double driverScale = driverSpeedScale();
+    // After a full overdrive the driver is held to 80% for a while (FullOverdrive.speedScale).
+    drive.setSpeedMultiplier(capScale * driverScale * fullOverdriveControl.speedScale());
+    aiming.shotAim().setDriverSpeedScale(driverScale);
+    syncIntakeBoost();
 
     if (!managersPaused) {
       hubActivity.periodic();
@@ -620,6 +789,18 @@ public final class Numbers {
       hopperManager.periodic();
     }
     CatalystLog.log("Numbers/ManagersPaused", managersPaused);
+    var viewMotion = physics.motion();
+    driverView.update(new NumbersDriverView.Input(Timer.getTimestamp(), viewMotion.timestampSeconds(),
+        viewMotion.pose().getX(), viewMotion.pose().getY(), viewMotion.pose().getRotation().getRadians(),
+        localization.healthy() && motionUsable() && !managersPaused,
+        org.wpilib.driverstation.MatchState.getAlliance()
+            .map(a -> a == org.wpilib.driverstation.Alliance.RED ? "red" : "blue").orElse("unknown"),
+        RobotState.isEnabled(), RobotState.isTeleop(), lastSharedTime,
+        rawVelocity[0], rawVelocity[1], rawOmega))
+        .ifPresent(s -> CatalystLog.log(NumbersDriverView.LOG_KEY, s.json()));
+    CatalystLog.log("Numbers/Shot/ChassisInclinationDeg", robotManager.chassisInclinationDeg());
+    CatalystLog.log("Numbers/Shot/ChassisLevel", robotManager.chassisLevelForShot());
+    CatalystLog.log("Numbers/Shot/ChassisInclinationLimitDeg", RobotManager.MAX_NORMAL_SHOT_INCLINATION_DEG);
     CatalystLog.log("Numbers/IntakeRestsIn", intakeRestsIn);
     CatalystLog.log("Numbers/DefendMode", defend);
     CatalystLog.log("Numbers/Hopper/CanRangeConnected", hopperCanRange.isConnected());
@@ -627,6 +808,8 @@ public final class Numbers {
     CatalystLog.log("Numbers/Hopper/FullBelowMeters", HOPPER_FULL_DISTANCE_METERS);
 
     power.setTurbo(overdriving);
+    // Scoring/shuttling keeps its feeder and shooter allocation even if RB is also held.
+    syncIntakeBoost();
     power.periodic();
     CatalystLog.log("Numbers/DriveOwner", DriveOwner.of(
         RobotState.isAutonomous() && RobotState.isEnabled(), aiming.shotAim().active()).name());
@@ -642,6 +825,7 @@ public final class Numbers {
     if (!RobotState.isEnabled()) {
       startCheck.update();
     }
+    setup.glideAfterAuto(AutoRoutines.glideRequested() && !RobotState.isTeleop());
     setup.periodic();
     travelSetup.periodic();
     feeds.update();
@@ -673,6 +857,9 @@ public final class Numbers {
 
   /** The Drive op mode has started: 581's teleop hooks, then the sticks - or a refusal. */
   void startTeleop() {
+    // An auto's glide ends here: teleop always drives braked.
+    AutoRoutines.endGlide();
+    setup.glideAfterAuto(false);
     armHomingOnFirstEnable();
     hubActivity.teleopInit();
     robotManager.teleopInit();
@@ -694,21 +881,26 @@ public final class Numbers {
 
   /** The Drive op mode has ended: nobody holds the sticks any more. */
   void endTeleop() {
+    manualShotSteering.reset();
     drive.setDefaultCommand(drive.idle());
     // The bindings go with the mode; a button still held as it ended must not stay pressed.
     overdriveHeld = false;
     boostHeld = false;
     defend = false;
     power.setPrioritizeIntake(false);
+    intake.setDriverBoost(false);
+    robotManager.setDefending(false);
     intakeHeld = false;
     intakeOverdriveHeld = false;
     faceTravelHeld = false;
     faceTravelTarget = Double.NaN;
     hopperManager.setDriverWantsIntake(false);
+    hopperManager.setDriverWantsEject(false);
     robotManager.holdShoot(false);
     robotManager.holdScore(false);
     robotManager.holdShuttle(false);
     robotManager.holdForceShoot(false);
+    robotManager.holdManualShuttle(false);
     robotManager.endUnjam();
   }
 
@@ -720,6 +912,7 @@ public final class Numbers {
    *     then has no reason to refuse
    */
   Command autonomous(String name, boolean drives, Supplier<? extends Command> routine) {
+    acceptedNativeVisionCaptureSeconds = Double.NaN;
     armHomingOnFirstEnable();
     hubActivity.autonomousInit();
     shots.reset();
@@ -733,15 +926,15 @@ public final class Numbers {
    * pose is reset to it: the routines drive to field coordinates, and a pose vision never placed is
    * wherever the robot last was, or the origin. ResetPoseForAuto off leaves the pose alone.
    *
-   * <p>A camera that can see a tag as the routine starts always wins: the robot then knows where it is,
-   * wherever it was set down, and the path is joined from there. Only without one does a routine that
-   * starts in a trench fall back to its mark whatever the level says - the one shooter camera faces the
-   * guardrail from there, so a HEALTHY can only be left over from before the robot was carried in.
+   * <p>A routine that starts in a trench always starts from its mark, so Left and Right begin alike.
+   * For any other routine a camera that can see a tag as it starts wins: the robot then knows where it
+   * is, wherever it was set down, and the path is joined from there.
    */
   private void seedAutoStart(String name) {
     String from = "VISION";
     // A camera fix accepted within the last second is a camera looking at a tag right now.
-    boolean seeingATag = localization.healthy() && localization.secondsSinceFix(Timer.getTimestamp()) < 1.0;
+    boolean seeingATag = shootingHeadingReferenced() && localization.healthy()
+        && localization.secondsSinceFix(Timer.getTimestamp()) < 1.0;
     var start = autos.startPoseFor(name);
     // The heading is the gyro's and never a tag's, and the camera's position is worked out from it.
     // A robot switched on where it was set down, sideways in a trench, has a heading a quarter turn
@@ -750,11 +943,27 @@ public final class Numbers {
     boolean headingAgrees = start.isEmpty()
         || Math.abs(start.get().getRotation().minus(drive.getPose().getRotation()).getDegrees())
             <= 20.0;
+    // A trench sweep starts from its mark on both sides. Only the outpost-side trench has a tag in
+    // view there: CAMIS Q12 (Right) took a fix 24 cm and 3.5 degrees off the mark and drove a different
+    // route, while every Left match, blind, reset to the mark. Fixes on the way out correct either side.
+    if (autos.startsInTrench(name) && start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
+      Pose2d camera = drive.getPose();
+      drive.resetPose(start.get());
+      recordHeadingReference("AUTO START");
+      physics.seedMotionAtRest(start.get());
+      posePlaced = true;
+      CatalystLog.log("Numbers/Auto/StartCameraOffsetM", seeingATag
+          ? camera.getTranslation().getDistance(start.get().getTranslation()) : Double.NaN);
+      CatalystLog.log("Numbers/Auto/PoseFrom", seeingATag ? "START POSE (trench mark; camera logged)" : "START POSE");
+      return;
+    }
     if (seeingATag && headingAgrees) {
       from = "VISION";
-    } else if (seeingATag || !localization.healthy() || autos.startsBlind(name)) {
+    } else if (seeingATag || !shootingHeadingReferenced() || !localization.healthy() || autos.startsBlind(name)) {
       if (start.isPresent() && frc.robot.config.DSOptions.RESET_POSE_FOR_AUTO.get()) {
         drive.resetPose(start.get());
+        recordHeadingReference("AUTO START");
+        physics.seedMotionAtRest(start.get());
         posePlaced = true;
         from = seeingATag ? "START POSE (the heading was not the routine's)" : "START POSE";
       } else {
@@ -798,17 +1007,19 @@ public final class Numbers {
           SharedControl.Decision d = sharedDecision;
           // No decision, or one the loop has stopped renewing (the managers paused, a loop overrun):
           // stand still rather than keep sending what the sticks said a while ago.
-          if (d == null || !(Timer.getTimestamp() - sharedDecisionTime <= Constants.Driving.STALE_DECISION_S)) {
-            drive.driveFieldAbsolute(0.0, 0.0, 0.0);
+          if (d == null || !FieldAbsoluteDrive.freshDecision(Timer.getTimestamp(), sharedDecisionTime,
+              Constants.Driving.STALE_DECISION_S)) {
+            teleopFieldDrive.apply(drivetrain, 0.0, 0.0, 0.0);
             return;
           }
           // The aim owns the heading with its own controller and feedforward (aiming.drive). A loop
           // it has nothing usable for, the driver's velocity goes out with no turn.
           if (d.external() && aiming.drive(drivetrain)) {
             aimSent = aiming.shotAim().velocity();
+            aimSentExternal = true;
             return;
           }
-          if (aimSent != null) {
+          if (aimSent != null && (aimSentExternal || !aiming.shotAim().active())) {
             // The aim has just let go. While it drove it held the speed under its own cap, and the
             // limiter kept following the stick; sending the limiter's velocity now would step the
             // robot from the aim's speed to the stick's in one loop. It picks up from what the aim
@@ -816,23 +1027,48 @@ public final class Numbers {
             limiter.reset(aimSent[0], aimSent[1]);
             sharedVelocity = limiter.velocity();
             aimSent = null;
+            aimSentExternal = false;
           }
           if (frc.robot.config.DSOptions.ASSIST_SHADOW.get()) {
             // Shadow mode: the decision is computed and logged; the sticks alone drive.
             double[] raw = rawVelocity;
-            drive.driveFieldAbsolute(raw[0], raw[1], rawOmega);
+            double[] limited = frc.robot.drive.DriverVelocity.cap(raw[0], raw[1], heldHubTranslationCap());
+            teleopFieldDrive.apply(drivetrain, limited[0], limited[1], rawOmega);
             return;
           }
-          double[] v = sharedVelocity;
-          drive.driveFieldAbsolute(v[0], v[1], d.omega());
+          double[] v = aiming.shotAim().limitTranslation(sharedVelocity[0], sharedVelocity[1]);
+          double rotationCap = drive.getMaxAngularRate() * driverSpeedScale();
+          teleopFieldDrive.apply(drivetrain, v[0], v[1],
+              Math.clamp(d.omega(), -rotationCap, rotationCap));
+          if (aiming.shotAim().active()) {
+            // A driver's turn override keeps the shot's cap. Remember the actual sent velocity so
+            // releasing the shot resumes the acceleration limiter here, not at its uncapped request.
+            aimSent = v;
+          }
         })
         .beforeStarting(this::resetSharedControl)
         .withName("Teleop drive");
   }
 
+  /** Autonomous always retains its established native open-loop requests. */
+  private boolean teleopVelocityMode() {
+    return RobotState.isTeleop() && closedLoopVelocity.get(true);
+  }
+
+  /** Holding hub shoot caps translation during pre-spin, manual yaw and pose/readiness loss. */
+  private double heldHubTranslationCap() {
+    return RobotState.isEnabled() && RobotState.isTeleop() && !defend && robotManager.hubRequestHeld()
+        ? ShotAim.SCORE_SPEED_CAP_MPS * driverSpeedScale() : Double.POSITIVE_INFINITY;
+  }
+
+  /** Read-only command evidence; this is what was issued, not a measured physical speed. */
+  frc.robot.drive.FieldAbsoluteDrive.RequestSnapshot lastTeleopRequest() {
+    return teleopFieldDrive.lastRequest();
+  }
+
   /**
-   * A pad's turn stick, deadbanded on its own: a DualSense's right stick rests at 0.1-0.2 (Catalyst X1,
-   * measured), above the translation deadband, and would turn the robot slowly with nobody touching it.
+   * The turn stick uses its independent live deadband so centre drift can be adjusted separately
+   * from translation. Both defaults retain only a small centre-noise allowance.
    */
   private double turnStick(CommandGamepad pad) {
     double deadband = NumbersTunables.knob(turnDeadband.get(Constants.Driving.TURN_DEADBAND), 0.0, 0.4,
@@ -842,7 +1078,9 @@ public final class Numbers {
 
   /** The shared control forgets what it held: when teleop's command starts, and when the heading is reset. */
   void resetSharedControl() {
+    shared.config().rampSeconds = defaultHeadingRampSeconds;
     shared.reset();
+    reversalAnchor.reset();
     var speeds = drive.getChassisSpeeds();
     double heading = drive.getPose().getRotation().getRadians();
     // The limiter starts from the robot's own field velocity, so taking over a moving robot is not a step.
@@ -850,6 +1088,7 @@ public final class Numbers {
         speeds.vx * Math.sin(heading) + speeds.vy * Math.cos(heading));
     lastSharedTime = Double.NaN;
     aimSent = null;
+    aimSentExternal = false;
   }
 
   /**
@@ -867,6 +1106,7 @@ public final class Numbers {
       assistLevel = chosen.assistLevel;
     }
     CatalystLog.log("Numbers/Shared/Profile", preset.name());
+    CatalystLog.log("Numbers/Driver/TranslationShaping", preset == DriverPreset.VETERAN ? "RADIAL" : "PER_AXIS");
     CatalystLog.log("Numbers/Shared/AssistLevel", assistLevel.name());
     // Published enabled or not: the drive team must see shadow mode before the match starts.
     CatalystLog.log("Numbers/Shared/Shadow", frc.robot.config.DSOptions.ASSIST_SHADOW.get());
@@ -895,6 +1135,8 @@ public final class Numbers {
    */
   private void updateSharedControl() {
     if (!RobotState.isTeleop() || !RobotState.isEnabled()) {
+      manualShotSteering.reset();
+      reversalAnchor.reset();
       sharedDecision = null;
       sharedVelocity = new double[] {0.0, 0.0};
       rawVelocity = new double[] {0.0, 0.0};
@@ -912,25 +1154,32 @@ public final class Numbers {
     // The sticks, on the field.
     CommandGamepad pad = driver;
     double speed = drive.getMaxSpeedMPS() * drive.getSpeedMultiplier();
-    double[] asked = AimedDrive.toField(
-        profile.apply(-pad.getLeftY()) * speed, profile.apply(-pad.getLeftX()) * speed, red());
-    // Each axis is shaped on its own, and a stick pushed into a corner reads near 1 on both: 1.41
-    // times the cap. At full speed the wheels saturate and hide it; under a cap they do not - a
-    // 70% cap was 99% on a diagonal. The cap is on the speed, whichever way the stick points.
-    double cap = speed * profile.maxSpeed();
+    DriverProfile drivingProfile = defend
+        ? buildProfile(profile.curve(), profile.deadband(), 1.0) : profile;
+    double[] shaped = frc.robot.drive.DriverVelocity.shapeTranslation(
+        drivingProfile, preset, -pad.getLeftY(), -pad.getLeftX());
+    double[] asked = AimedDrive.toField(shaped[0] * speed, shaped[1] * speed, red());
+    // Every preset preserves the input angle; the cap applies to the vector magnitude.
+    double cap = speed * drivingProfile.maxSpeed();
     double askedSpeed = Math.hypot(asked[0], asked[1]);
     if (askedSpeed > cap && askedSpeed > 0.0) {
       asked[0] *= cap / askedSpeed;
       asked[1] *= cap / askedSpeed;
     }
     double turn = turnStick(pad);
+    boolean freshNativeFix = freshVisionAimUsable();
+    manualShotSteering.update(now, true, robotManager.normalScoreHeld(), turn != 0.0,
+        freshNativeFix ? freshVisionShot.captureSeconds() : acceptedShotFixCaptureSeconds,
+        freshNativeFix || acceptedShotFixAgrees && localization.healthy() && localization.trustworthy());
+    CatalystLog.log("Numbers/Shot/ManualTurn", manualShotSteering.turning());
+    CatalystLog.log("Numbers/Shot/NeedsPostTurnTagFix", manualShotSteering.needsFix());
     double omega = turn * drive.getMaxAngularRate() * drive.getSpeedMultiplier();
     rawVelocity = asked;
     rawOmega = omega;
 
     Pose2d pose = drive.getPose();
     double heading = pose.getRotation().getRadians();
-    AssistLevel level = assistLevel;
+    AssistLevel level = defend ? AssistLevel.OFF : assistLevel;
     boolean aimActive = aiming.shotAim().active() && aimTurns.get(true);
 
     // The field assists: FULL only, with the pose at least HEALTHY, and never across the aim.
@@ -948,8 +1197,9 @@ public final class Numbers {
     }
     if (mode == FieldAssist.Mode.BUMP) {
       headings.add(SharedControl.HeadingProposal.to("BUMP", FieldAssist.bumpHeading(heading), aimKpValue(),
-          aimMaxRateValue(), "squaring to the bump"));
+          aimMaxRateValue() * driverSpeedScale(), "squaring to the bump"));
     }
+    double faceYawRate = faceTravelHeld ? freshFaceYawRate() : Double.NaN;
     if (faceTravelHeld) {
       // Intake and face, held: the intake end (the robot's front) turns to wherever the left stick
       // points, the way a character in a third-person game faces the way it runs. It is the driver's
@@ -960,19 +1210,18 @@ public final class Numbers {
         faceTravelTarget = Math.atan2(asked[1], asked[0]);
       }
       if (Double.isFinite(faceTravelTarget)) {
-        headings.add(SharedControl.HeadingProposal.to("FACE", faceTravelTarget,
+        headings.add(frc.robot.drive.IntakeFacing.proposal(faceTravelTarget, heading,
             NumbersTunables.knob(faceTravelKp.get(Constants.Driving.FACE_TRAVEL_KP), 0.0, 15.0,
                 Constants.Driving.FACE_TRAVEL_KP),
             NumbersTunables.knob(faceTravelMaxRate.get(Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS), 0.5, 10.0,
-                Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS),
-            "facing the way it drives"));
+                Constants.Driving.FACE_TRAVEL_MAX_RATE_RADPS) * driverSpeedScale(), faceYawRate, mode == FieldAssist.Mode.BUMP));
       }
     }
     if (level.smooths() && Math.hypot(asked[0], asked[1]) > 0.0) {
       // Only while translating: a parked robot has no heading to keep, and one on blocks cannot turn.
       headings.add(SharedControl.HeadingProposal.hold("HOLD",
           NumbersTunables.knob(holdKp.get(preset.holdKp), 0.0, 15.0, preset.holdKp),
-          Constants.Driving.HOLD_MAX_RATE_RADPS, "holding the heading"));
+          Constants.Driving.HOLD_MAX_RATE_RADPS * driverSpeedScale(), "holding the heading"));
     }
     Optional<SharedControl.TranslationProposal> translation = Optional.empty();
     if (mode == FieldAssist.Mode.TRENCH) {
@@ -981,6 +1230,9 @@ public final class Numbers {
           "centring on the trench"));
     }
 
+    shared.config().rampSeconds = frc.robot.drive.IntakeFacing.rampSeconds(
+        faceTravelHeld, faceTravelTarget, turn != 0.0, aimActive,
+        mode == FieldAssist.Mode.BUMP, defaultHeadingRampSeconds);
     SharedControl.Decision d = shared.decide(now,
         new SharedControl.Driver(asked[0], asked[1], omega, turn != 0.0), heading,
         Math.toRadians(pigeon.getYawRate()), headings, translation);
@@ -1008,12 +1260,33 @@ public final class Numbers {
     // one way than another. The launch keeps Physics Core's margin; braking gets the whole of what
     // the model allows, because past that the wheels only skid - the robot stops no sooner and the
     // odometry loses the distance.
+    // The aim may allocate less translation than the shared control asked. Follow its actual last
+    // command, rather than accumulating a hidden full-speed command behind the scoring cap.
+    if (aimActive && aimSent != null) limiter.reset(aimSent[0], aimSent[1]);
+    // A target can run ahead of the actual wheels. On a new un-aimed reversal, brake from fresh
+    // measured motion rather than first spending time braking that unattained target. Phoenix's
+    // capture timestamp uses its own monotonic epoch, not WPILib Timer's epoch.
+    var measuredState = drivetrain.getState();
+    double nativeAge = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - measuredState.Timestamp;
+    double measuredHeading = measuredState.Pose.getRotation().getRadians();
+    double measuredX = measuredState.Velocity.vx * Math.cos(measuredHeading)
+        - measuredState.Velocity.vy * Math.sin(measuredHeading);
+    double measuredY = measuredState.Velocity.vx * Math.sin(measuredHeading)
+        + measuredState.Velocity.vy * Math.cos(measuredHeading);
+    double retainedSpeed = Math.hypot(limiter.velocity()[0], limiter.velocity()[1]);
+    boolean reanchored = reversalAnchor.update(limiter,
+        RobotState.isTeleopEnabled() && !aiming.shotAim().active() && level.smooths(),
+        wantX, wantY, measuredX, measuredY, nativeAge,
+        drivetrain.isOdometryValid() && motionUsable() && !physics.analyze().isDisturbed(), drive.getMaxSpeedMPS(),
+        measuredState.Timestamp);
     double[] sending = limiter.velocity();
     double changeX = wantX - sending[0];
     double changeY = wantY - sending[1];
+    PhysicsConstraints launchConstraints = !aiming.shotAim().active() && RobotState.isTeleopEnabled()
+        ? responsiveTeleopConstraints : constraints;
     double launchLimit = Math.hypot(changeX, changeY) > 1e-6
-        ? constraints.maxAccelerationMpsSq(new Translation2d(changeX, changeY))
-        : constraints.maxAccelerationMpsSq();
+        ? launchConstraints.maxAccelerationMpsSq(new Translation2d(changeX, changeY))
+        : launchConstraints.maxAccelerationMpsSq();
     double brakingLimit = physics.drivetrainModel().maxSafeAccelerationMpsSq();
     double accel = Double.POSITIVE_INFINITY;
     double decel = Double.POSITIVE_INFINITY;
@@ -1027,7 +1300,8 @@ public final class Numbers {
         decel = Math.min(decel, Math.max(brakingLimit, Constants.Driving.MIN_DECEL_LIMIT_MPS2));
       }
     }
-    sharedVelocity = limiter.limit(dt, wantX, wantY, accel, decel);
+    sharedVelocity = frc.robot.drive.DriverVelocity.limit(limiter, dt, wantX, wantY, accel, decel,
+        Math.min(aiming.shotAim().capMps(), cap));
     sharedDecision = d;
     sharedDecisionTime = now;
 
@@ -1038,10 +1312,42 @@ public final class Numbers {
     CatalystLog.log("Numbers/Shared/TranslationOwner", d.translationOwner());
     CatalystLog.log("Numbers/Shared/AccelLimitMps2", Double.isFinite(accel) ? accel : -1.0);
     CatalystLog.log("Numbers/Shared/DecelLimitMps2", Double.isFinite(decel) ? decel : -1.0);
+    CatalystLog.log("Numbers/Shared/ReversalReanchored", reanchored);
+    CatalystLog.log("Numbers/Shared/RetainedSpeedBeforeAnchorMps", retainedSpeed);
+    CatalystLog.log("Numbers/Shared/MeasuredSpeedMps", Math.hypot(measuredX, measuredY));
+    CatalystLog.log("Numbers/Shared/NativeVelocityAgeSeconds", nativeAge);
     CatalystLog.log("Numbers/Shared/PhysicsAccelMps2", launchLimit);
     CatalystLog.log("Numbers/Shared/AskedSpeedMps", Math.hypot(asked[0], asked[1]));
     CatalystLog.log("Numbers/Shared/FaceTravel", faceTravelHeld);
+    CatalystLog.log("Numbers/Shared/FaceTargetDeg", faceTravelHeld ? Math.toDegrees(faceTravelTarget) : Double.NaN);
+    CatalystLog.log("Numbers/Shared/HeadingRampSeconds", shared.config().rampSeconds);
+    CatalystLog.log("Numbers/Shared/FaceRequestedRateRadps", d.headingOwner().equals("FACE") ? d.omega() : 0.0);
+    CatalystLog.log("Numbers/Shared/FaceRateFeedbackTrusted", Double.isFinite(faceYawRate));
     CatalystLog.log("Numbers/Shared/PivotForwardM", pivot);
+  }
+
+  /** A retained zero-speed frame must never authorize the driver-aimed shuttle fallback. */
+  private frc.robot.drive.ShuttleMotion freshShuttleMotion() {
+    var measured = drivetrain.getStateCopy();
+    return frc.robot.drive.ShuttleMotion.observe(drivetrain.isOdometryValid(),
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - measured.Timestamp,
+        measured.Velocity.vx, measured.Velocity.vy, freshFaceYawRate());
+  }
+
+  /** No blocking CAN read: damping uses fresh cached gyro rate, or native simulated motion. */
+  private double freshFaceYawRate() {
+    if (RobotBase.isSimulation()) {
+      var nativeState = drivetrain.getStateCopy();
+      double age = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp;
+      double rate = nativeState.Velocity.omega;
+      return Double.isFinite(age) && age >= 0 && age <= .10 && Double.isFinite(rate) ? rate : Double.NaN;
+    }
+    var signal = drivetrain.getPigeon2().getAngularVelocityZWorld();
+    double age = signal.getTimestamp().getLatency();
+    double rate = signal.getValueAsDouble();
+    return signal.getStatus().isOK() && signal.getTimestamp().isValid()
+        && Double.isFinite(age) && age >= 0 && age <= .10 && Double.isFinite(rate)
+        ? Math.toRadians(rate) : Double.NaN;
   }
 
   private double aimKpValue() {
@@ -1053,75 +1359,434 @@ public final class Numbers {
         NumbersTunables.AIM_MAX_RATE_DEFAULT);
   }
 
-  /** The shot counter, from the tower sensor, while RobotManager shoots. */
+  private boolean hopperRangeBelow(double thresholdMeters) {
+    var distance = hopperCanRange.getDistance();
+    double latency = distance.getTimestamp().getLatency();
+    boolean fresh = distance.getStatus().isOK() && Double.isFinite(latency)
+        && latency >= 0.0 && latency <= 0.25;
+    return HopperFuelSensor.belowThreshold(frc.robot.config.DSOptions.USE_CANRANGE.get(),
+        hopperCanRange.isConnected(), fresh, distance.getValueAsDouble(), thresholdMeters);
+  }
+
+  /** One cached range frame supplies both validity and occupancy for autonomous completion. */
+  private HopperFuelSensor.Occupancy hopperOccupancy() {
+    var distance = hopperCanRange.getDistance();
+    double latency = distance.getTimestamp().getLatency();
+    boolean fresh = distance.getStatus().isOK() && Double.isFinite(latency)
+        && latency >= 0.0 && latency <= 0.25;
+    double threshold = Math.clamp(fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8);
+    return HopperFuelSensor.occupancy(frc.robot.config.DSOptions.USE_CANRANGE.get(),
+        hopperCanRange.isConnected(), fresh, distance.getValueAsDouble(), threshold);
+  }
+
+  private boolean fuelAboard() {
+    return hopperRangeBelow(Math.clamp(
+        fuelAboardBelowMeters.getDouble(FUEL_ABOARD_BELOW_METERS), 0.0, 0.8));
+  }
+
+  /** CANrange can observe a hopper clearing, but cannot count individual balls in a stream. */
   private void countShots() {
     RobotManagerState state = robotManager.getState();
     boolean shooting = state == RobotManagerState.SCORE || state == RobotManagerState.FEED
         || state == RobotManagerState.FALLBACK_SCORE || state == RobotManagerState.FALLBACK_FEED
         || state == RobotManagerState.FORCE_SCORE;
-    boolean ballPresent = frc.robot.config.DSOptions.USE_TOWER_SENSOR.get() && !towerSensor.get();
-    shots.update(ballPresent, shooting);
-    CatalystLog.log("Numbers/Shots/ThisMatch", (double) shots.shots());
+    boolean sensorValid = hopperRangeBelow(Double.MAX_VALUE);
+    shots.update(sensorValid && fuelAboard(), sensorValid && shooting);
+    CatalystLog.log("Numbers/Hopper/ClearsThisMatch", (double) shots.shots());
+    CatalystLog.log("Numbers/Hopper/RangeValid", sensorValid);
+    CatalystLog.log("Numbers/Shots/ThisMatch", 0.0); // Retain the dashboard key without false precision.
+    CatalystLog.log("Numbers/Shots/Valid", false);
+    CatalystLog.log("Numbers/Shots/Source", "HopperBulkOccupancy");
   }
 
   /**
    * An auto shot: the robot held where it is while the aim turns it onto the hub, for 581's SHOOT
    * window - {@code minSeconds}, then until the hopper has stopped shooting, {@code maxSeconds} at
-   * most. HopperManager.isShooting is true outside a shooting state, so a shot RobotManager has not
-   * yet started waits the full window.
+   * most. Empty bulk-sensor readings can finish a volley only after actual feeding has met its
+   * minimum; preparation and readiness pauses cannot masquerade as an already-empty volley.
+   * Missing CANrange feedback and RPM/aim pauses keep a loaded bounded volley available.
    */
   CatalystCommand aimedShot(double minSeconds, double maxSeconds) {
+    return aimedShot(minSeconds, maxSeconds, null);
+  }
+
+  /**
+   * As {@link #aimedShot(double, double)}, closing on {@code target} when the cameras show the robot
+   * stopped short of it (see {@link frc.robot.autos.VolleyCreep}); null holds the robot where it is.
+   */
+  CatalystCommand aimedShot(double minSeconds, double maxSeconds,
+      java.util.function.Supplier<org.wpilib.math.geometry.Translation2d> target) {
     double[] start = new double[1];
+    AutoVolleyCompletion completion = new AutoVolleyCompletion();
+    frc.robot.autos.VolleyCreep creep = new frc.robot.autos.VolleyCreep();
     return drive.run(() -> {
+          double[] v = creep.velocity(drive.getPose().getTranslation(), target == null ? null : target.get());
+          boolean creeping = v[0] != 0 || v[1] != 0;
+          // The aim takes this as the path's velocity and still turns the robot onto the hub.
+          autoShotVelocity = creeping ? v : null;
+          CatalystLog.log("Numbers/Auto/VolleyCreeping", creeping);
           if (!aiming.drive(drivetrain)) {
-            drive.driveRobotCentric(0.0, 0.0, 0.0);
+            if (creeping) drive.driveFieldAbsolute(v[0], v[1], 0.0);
+            else drive.driveRobotCentric(0.0, 0.0, 0.0);
           }
         })
-        .beforeStarting(() -> start[0] = Timer.getTimestamp())
+        .beforeStarting(() -> {
+          start[0] = Timer.getTimestamp();
+          completion.reset();
+          creep.reset();
+        })
+        .finallyDo(interrupted -> autoShotVelocity = null)
         .untilTrue(() -> {
-          double t = Timer.getTimestamp() - start[0];
-          return t >= maxSeconds || (t >= minSeconds && !hopperManager.isShooting());
+          boolean feeding = switch (hopperManager.getState()) {
+            case SCORE, SCORE_AND_INTAKE, FEED, FEED_AND_INTAKE -> true;
+            default -> false;
+          };
+          // Desktop has no physical Fuel plant: retain its existing simulated occupancy window.
+          boolean simulated = RobotBase.isSimulation();
+          var occupancy = simulated
+              ? new HopperFuelSensor.Occupancy(true, hopperManager.isShotUnfinished())
+              : hopperOccupancy();
+          return completion.finished(Timer.getTimestamp(), start[0], minSeconds, maxSeconds,
+              feeding, occupancy.valid(), occupancy.present());
         })
         .withName("Aimed shot");
   }
 
+  /** Within this of the hub bearing and turning slower than this, the preset preload may fire. */
+  static final double PRESET_AIM_TOLERANCE_DEG = 2.5;
+  static final double PRESET_AIM_SETTLED_RADPS = .6;
   /**
-   * Localization, the hub-tag mode and the shot steadiness, once a loop before the aim: everything
-   * RobotManager's gates ask about the pose and the robot's motion is current when it asks.
+   * How long the preload waits for a camera fix before aiming on the start mark alone. The flywheel
+   * takes about as long to come up from rest, so the wait costs nothing when a hub tag is in view.
+   */
+  static final double PRESET_CAMERA_WAIT_S = 1.2;
+
+  /**
+   * The preload from the start ({@link frc.robot.autos.RoutineStep.PresetShot}): the robot turns its
+   * shooter onto the hub and fires as a force shot at the shot table's setting for the pose's own
+   * distance. It aims on the camera: from the start the shooter faces the hub, and every accepted fix
+   * moves the pose, so the heading and distance follow the hub as seen, before and during the volley.
+   * Without a fix within {@link #PRESET_CAMERA_WAIT_S} it aims on the start mark. It never waits for
+   * the camera-qualified score gates, only for the flywheel and hood (RobotManager's force-shot
+   * readiness) and the heading. At least {@code minSeconds} of feeding, then until the hopper is
+   * clear, {@code maxSeconds} at most.
+   */
+  CatalystCommand presetShot(double minSeconds, double maxSeconds) {
+    double[] start = new double[1];
+    boolean[] asked = new boolean[1];
+    AutoVolleyCompletion completion = new AutoVolleyCompletion();
+    return drive.run(() -> {
+          Pose2d pose = drive.getPose();
+          var hub = red() ? frc.robot.field.RebuiltField.RED_HUB_CENTER : frc.robot.field.RebuiltField.BLUE_HUB_CENTER;
+          double distance = pose.getTranslation().getDistance(hub);
+          double want = Math.atan2(hub.getY() - pose.getY(), hub.getX() - pose.getX())
+              + frc.robot.aiming.ShotAim.SHOOTER_FACING_RAD;
+          double error = Math.IEEEremainder(want - pose.getRotation().getRadians(), 2 * Math.PI);
+          drive.driveFieldAbsolute(0.0, 0.0, Math.clamp(5.0 * error, -4.0, 4.0));
+          robotManager.setAutoWarmupDistanceMeters(distance);
+          robotManager.setForceScoreDistanceMeters(distance);
+          double now = Timer.getTimestamp();
+          // A fix accepted since this shot began: the camera has placed the robot against the hub.
+          boolean cameraAimed = localization.secondsSinceFix(now) < now - start[0];
+          boolean aimSettled = cameraAimed || now - start[0] >= PRESET_CAMERA_WAIT_S;
+          boolean onHub = Math.abs(Math.toDegrees(error)) <= PRESET_AIM_TOLERANCE_DEG
+              && Math.abs(drive.getYawRateRadPerSec()) <= PRESET_AIM_SETTLED_RADPS;
+          CatalystLog.log("Numbers/Auto/PresetShotAimSource", cameraAimed ? "CAMERA" : "START MARK");
+          if (onHub && aimSettled && !asked[0]) {
+            asked[0] = true;
+            robotManager.holdForceShoot(true);
+          }
+          CatalystLog.log("Numbers/Auto/PresetShotDistanceM", distance);
+          CatalystLog.log("Numbers/Auto/PresetShotAimErrorDeg", Math.toDegrees(error));
+          CatalystLog.log("Numbers/Auto/PresetShotFiring", asked[0]);
+        })
+        .beforeStarting(() -> {
+          start[0] = Timer.getTimestamp();
+          asked[0] = false;
+          completion.reset();
+          // Spin up for this distance while turning; outside the trench zone the hood may rise.
+          robotManager.setAutoWarmupClearForHood(true);
+          robotManager.warmupScoreRequest();
+        })
+        .untilTrue(() -> {
+          boolean feeding = switch (hopperManager.getState()) {
+            case SCORE, SCORE_AND_INTAKE, FEED, FEED_AND_INTAKE -> true;
+            default -> false;
+          };
+          var occupancy = RobotBase.isSimulation()
+              ? new HopperFuelSensor.Occupancy(true, hopperManager.isShotUnfinished())
+              : hopperOccupancy();
+          return completion.finished(Timer.getTimestamp(), start[0], minSeconds, maxSeconds,
+              feeding, occupancy.valid(), occupancy.present());
+        })
+        .finallyDo(interrupted -> {
+          robotManager.holdForceShoot(false);
+          robotManager.setForceScoreDistanceMeters(Double.NaN);
+          robotManager.setAutoWarmupClearForHood(false);
+          drive.driveFieldAbsolute(0.0, 0.0, 0.0);
+        })
+        .withName("Preset preload shot");
+  }
+
+  /** Cached native attitude must be valid and recent before a normal shot leaves a bump. */
+  private double freshChassisAngle(boolean pitch) {
+    var signal = pitch ? pigeon.getPigeon().getPitch() : pigeon.getPigeon().getRoll();
+    // Phoenix's desktop model has no physical bump; tests can supply its simulated attitude.
+    if (RobotBase.isSimulation()) return signal.getValueAsDouble();
+    double age = signal.getTimestamp().getLatency();
+    return signal.getStatus().isOK() && Double.isFinite(age) && age >= 0 && age <= .25
+        ? signal.getValueAsDouble() : Double.NaN;
+  }
+
+  /** Missing/stale accelerometer data is unknown, rather than a fabricated zero acceleration. */
+  /** Motion status is a cached measurement, never a perpetual certificate of validity. */
+  private boolean motionUsable() {
+    var motion = physics.motion();
+    double age = Timer.getTimestamp() - motion.timestampSeconds();
+    return motion.usable() && Double.isFinite(age) && age >= 0 && age <= .10;
+  }
+
+  private boolean freshVisionAimUsable() {
+    if (!(RobotState.isTeleop() || RobotState.isAutonomous()) || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
+        || !vision.isSeeded()) return false;
+    var nativeState = drivetrain.getStateCopy();
+    return freshVisionAimUsable(nativeState.Pose,
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp,
+        Math.hypot(nativeState.Velocity.vx, nativeState.Velocity.vy), Timer.getTimestamp(),
+        physics.motion().faultTimestampSeconds());
+  }
+
+  /** Eligibility is evaluated on the same native snapshot that supplies the aiming measurement. */
+  private boolean freshVisionAimUsable(Pose2d pose, double age, double speed, double now, double faultTime) {
+    return frc.robot.localization.CameraShotEligibility.canAim(freshVisionShot,
+        RobotState.isTeleop(), RobotState.isAutonomous(),
+        frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), vision.isSeeded() && shootingHeadingReferenced(),
+        drivetrain.isOdometryValid(), pose, now, age, speed, faultTime);
+  }
+
+  private boolean freshVisionScoreUsable() {
+    if (!freshVisionAimUsable()) return false;
+    var nativeState = drivetrain.getStateCopy();
+    return freshVisionShot.canScore(Timer.getTimestamp(),
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-nativeState.Timestamp,
+        Math.hypot(nativeState.Velocity.vx,nativeState.Velocity.vy),
+        freshFaceYawRate(),physics.motion().faultTimestampSeconds());
+  }
+
+  private boolean shootingHeadingReferenced() {
+    return RobotBase.isSimulation() || headingContinuity.referenced();
+  }
+
+  /**
+   * Wheels carry the pose across a bump. In CAMIS Q12 a camera fix landed 15 cm sideways at the
+   * ramp base and the auto, believing it was off its lane, beached; a tilted chassis also skews tags.
+   */
+  private boolean visionHeldForBump() {
+    double tilt = robotManager.chassisInclinationDeg();
+    return frc.robot.autos.AutoRoutines.bumpEngaged() || Double.isFinite(tilt) && tilt > 3.0;
+  }
+
+  private boolean shootingPoseHealthy() {
+    return shootingHeadingReferenced() && (localization.healthy() && shotMotionUsable()
+        || freshVisionAimUsable() || autonomousReturnShotPoseUsable());
+  }
+
+  private boolean shootingPoseTrustworthy() {
+    return autoShotVisionReady() && shootingHeadingReferenced() && (localization.trustworthy() && shotMotionUsable()
+        || freshVisionScoreUsable() || autonomousReturnShotPoseUsable());
+  }
+
+  /**
+   * Teleop shots aim on the camera-anchored pose with valid drivetrain odometry. Physics Core's
+   * stricter motion certificate stayed unusable for 61 of 64 s on 2026-10-30 and held shots;
+   * autonomous keeps requiring it.
+   */
+  private boolean shotMotionUsable() {
+    return motionUsable() || RobotState.isTeleop() && drivetrain.isOdometryValid();
+  }
+
+  /** Auto may prespin/aim on wheels, but feeds only with a recently accepted field-tag position.
+   * Any mapped tag on any of the three cameras counts. A 1.5-second carry bridges brief dropouts;
+   * the existing RPM, hood, aiming and physical-clearance terms still apply.
+   */
+  private boolean autoShotVisionReady() {
+    if (!RobotState.isAutonomous() || RobotBase.isSimulation()) return true;
+    double age = Timer.getTimestamp() - acceptedNativeVisionCaptureSeconds;
+    return frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()
+        && Double.isFinite(age) && age >= 0
+        && age <= frc.robot.localization.FreshVisionShot.CARRY_SECONDS;
+  }
+
+  /** Standard wheel/gyro shooting after the known autonomous return checkpoint.
+   * Inertial-model warnings are advisory here; teleop still uses its existing qualification.
+   * Aim, RPM, hood, hub activity, tilt and normal transport readiness remain authoritative.
+   */
+  private boolean autonomousReturnShotPoseUsable() {
+    if (!RobotState.isAutonomous() || !shootingHeadingReferenced()
+        || !robotManager.autonomousReturnClear() || !drivetrain.isOdometryValid()) return false;
+    var nativeState = drivetrain.getStateCopy();
+    double age = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp;
+    Pose2d pose = nativeState.Pose;
+    return Double.isFinite(age) && age >= 0 && age <= .035
+        && pose != null && Double.isFinite(pose.getX()) && Double.isFinite(pose.getY())
+        && Double.isFinite(pose.getRotation().getRadians())
+        && pose.getX() >= 0 && pose.getX() <= frc.robot.field.RebuiltField.FIELD_LENGTH_X
+        && pose.getY() >= 0 && pose.getY() <= frc.robot.field.RebuiltField.FIELD_WIDTH_Y
+        && Double.isFinite(nativeState.Velocity.vx) && Double.isFinite(nativeState.Velocity.vy)
+        && Double.isFinite(freshFaceYawRate());
+  }
+
+  private double lastNativeMotionTimestamp = Double.NEGATIVE_INFINITY;
+  // Test fixtures can remove ideal absolute observations to exercise wheelspin/no-tag faults.
+  boolean useIdealSimMotionTruth = true;
+  private Pose2d lastSimPhysicsPose;
+  private Translation2d lastSimPhysicsVelocity;
+  private double lastSimPhysicsTimestamp = Double.NaN;
+
+  /** Native simulation has no accelerometer plant: use its actual plant velocity derivative. */
+  private Translation2d simulatedPhysicsAcceleration(Pose2d pose, ChassisVelocities velocity, double timestamp) {
+    Translation2d current = new Translation2d(velocity.vx, velocity.vy).rotateBy(pose.getRotation());
+    double dt = timestamp - lastSimPhysicsTimestamp;
+    Translation2d acceleration = lastSimPhysicsVelocity != null && dt > 0 && dt <= .10
+        ? current.minus(lastSimPhysicsVelocity).div(dt).rotateBy(pose.getRotation().unaryMinus()) : null;
+    lastSimPhysicsPose = pose;
+    lastSimPhysicsVelocity = current;
+    lastSimPhysicsTimestamp = timestamp;
+    physicsAccelerationFresh = acceleration != null;
+    return acceleration;
+  }
+
+  private Translation2d freshPhysicsAcceleration() {
+    return freshPhysicsAcceleration(drivetrain.getState().Timestamp);
+  }
+
+  private Translation2d freshPhysicsAcceleration(double nativeTimestamp) {
+    Translation2d acceleration = pigeon.getLevelLinearAcceleration(.035, .02).orElse(null);
+    // IMU signals agreeing with each other is insufficient: compare them with the native wheel
+    // frame on Phoenix's SAME clock. These getters use the already-refreshed cache, no CAN wait.
+    var device = pigeon.getPigeon();
+    double[] times = {
+        device.getAccelerationX(false).getTimestamp().getTime(),
+        device.getAccelerationY(false).getTimestamp().getTime(),
+        device.getAccelerationZ(false).getTimestamp().getTime(),
+        device.getGravityVectorX(false).getTimestamp().getTime(),
+        device.getGravityVectorY(false).getTimestamp().getTime(),
+        device.getGravityVectorZ(false).getTimestamp().getTime()};
+    double oldest = nativeTimestamp, newest = nativeTimestamp;
+    for (double time : times) {
+      if (!Double.isFinite(time)) { acceleration = null; break; }
+      oldest = Math.min(oldest, time);
+      newest = Math.max(newest, time);
+    }
+    physicsAccelerationFresh = acceleration != null && Double.isFinite(nativeTimestamp)
+        && newest - oldest <= .02;
+    return physicsAccelerationFresh ? acceleration : null;
+  }
+
+  /** Independent ideal plant observations belong before any simulated command consumes motion. */
+  private void observeIdealSimMotion() {
+    if (RobotBase.isSimulation() && useIdealSimMotionTruth) {
+      // The desktop native model has no slip/contact plant. Its coherent plant frame is ideal
+      // simulated truth, through the SAME independent-observation seams as real external sensors.
+      // Fault tests inject measurements without this adapter, rather than fake a fix every loop.
+      double capture = lastSimPhysicsTimestamp;
+      double age = Timer.getTimestamp() - capture;
+      if (lastSimPhysicsPose != null && Double.isFinite(age) && age >= 0 && age <= .035) {
+        boolean acceptedVelocity = physics.observe(new frc.lib.catalyst.physics.observation.VelocityObservation(
+            lastSimPhysicsVelocity, capture, .01, "SIM_NATIVE_IDEAL"));
+        if (!acceptedVelocity) return; // A duplicate/stale/rejected observation cannot rebase position.
+        if (lastSimPhysicsPose.getTranslation().getDistance(physics.motion().pose().getTranslation()) > .25) {
+          // Known ideal plant truth repairs a large shadow error through the same validated
+          // reanchor seam as real vision. This never labels real wheel odometry as independent.
+          physics.resetMotion(lastSimPhysicsPose);
+        }
+        physics.observe(PoseObservation.of(lastSimPhysicsPose, capture, "SIM_NATIVE_IDEAL"));
+        localization.recordFix(capture, 0.0);
+      }
+    }
+  }
+
+  /**
+   * Localization, the hub-tag mode and shot steadiness, once a loop before the aim, so the manager's
+   * pose and motion gates read current inputs.
    */
   private void updateLocalization() {
     double now = Timer.getTimestamp();
-    pigeon.getAcceleration().ifPresent(a -> steadiness.add(a.getX(), a.getY()));
-    Pose2d pose = drive.getPose();
+    if (physicsAccelerationFresh) {
+      Translation2d a = physics.state().fieldAcceleration();
+      steadiness.add(a.getX(), a.getY());
+    }
+    Pose2d pose = physics.motion().pose();
     boolean onField = pose.getX() >= -0.5 && pose.getX() <= Constants.FIELD_LENGTH_M + 0.5
         && pose.getY() >= -0.5 && pose.getY() <= Constants.FIELD_WIDTH_M + 0.5;
     // Simulation has no cameras and its pose is the truth: a perfect fix every loop, so simulation
     // runs the pipelines the field does. UseTagLimelights off still reads LOST, which is how a test
-    // reaches the FALLBACK pipelines.
+    // verifies normal shooting waits for a usable pose.
     boolean groundTruth = RobotBase.isSimulation();
-    if (groundTruth) {
-      localization.recordFix(now, 0.0);
-    }
     if (groundTruth || vision.isSeeded()) {
       posePlaced = true;
     }
     CatalystLog.log("Numbers/Localization/PosePlaced", posePlaced);
+    var analysis = physics.analyze();
+    var physicsHealth = physics.health();
+    var physicsQuality = physics.quality();
+    analysis.lastCollision().ifPresent(event -> {
+      localization.recordDisturbance(event.timestampSeconds());
+      freshVisionShot.invalidateBefore(event.timestampSeconds());
+    });
+    if(analysis.isDisturbed()) freshVisionShot.invalidateCarryBefore(now);
+    if(!robotManager.chassisLevelForShot()
+        || !frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()) freshVisionShot.invalidateBefore(now);
+    var motion = physics.motion();
+    if (motion.requiresAbsoluteFix()) {
+      localization.recordDisturbance(motion.faultTimestampSeconds());
+      freshVisionShot.invalidateBefore(motion.faultTimestampSeconds());
+    }
+    Translation2d measured = motion.fieldVelocity();
+    // Physical disturbances arrive through analysis.isDisturbed() and collision/fault events above.
+    // Physics Core's motion certificate stayed unusable for all of CAMIS Q6 teleop after one bump in
+    // auto, and as an input here it held localization DEGRADED for the whole match.
+    boolean unsafeMotion = !drivetrain.isOdometryValid();
+    // Normal commanded acceleration is a transient shot-steadiness gate, not evidence that the
+    // absolute pose was lost. Invalidate anchors on unexplained motion/traction loss instead.
     LocalizationStatus.Level level = localization.update(now,
         frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get(), groundTruth || vision.isSeeded(), onField,
-        physics.analyze().isSlipping());
+        analysis.isDisturbed() || unsafeMotion, pose.getX(), pose.getY(), measured.getNorm(),
+        physicsAccelerationFresh && physicsHealth.isHealthy() && physicsHealth.sampleAgeSeconds() >= 0.0
+            && physicsHealth.sampleAgeSeconds() <= .25,
+        physicsQuality.translationStdDevMeters());
     RobotManagerState state = robotManager.getState();
-    // The cameras go to the hub's tags while the robot scores, and already when a shot is likely
-    // soon (a full hopper in our zone, roughly facing the hub): getting the pose ready moves nothing.
-    // Whether the robot itself warms up then is the assist level's (RobotManager.setAutoWarmup).
+    // Hub tags take priority whenever they are in view, not only while scoring: the pose the robot
+    // drives and aims from then has one source. Whether the robot warms up is the assist level's.
     boolean shotSoon = robotManager.shotLikelySoon();
-    hubTags.update(state == RobotManagerState.PREPARE_SCORE || state == RobotManagerState.SCORE || shotSoon,
-        frc.robot.config.DSOptions.USE_HUB_TAG_MODE.get(), red());
+    hubTags.update(true, frc.robot.config.DSOptions.USE_HUB_TAG_MODE.get(), red());
     CatalystLog.log("Numbers/Shot/LikelySoon", shotSoon);
 
     CatalystLog.log("Numbers/Localization/Level", level.name());
+    CatalystLog.log("Numbers/Localization/ScoringUsable", shootingPoseTrustworthy());
+    CatalystLog.log("Numbers/Shot/PoseSource", freshVisionAimUsable()
+        ? (freshVisionShot.usingCarry(now)?"CAMERA_ODOMETRY":"FRESH_VISION")
+        : autonomousReturnShotPoseUsable() ? "AUTO_WHEEL_GYRO"
+        : motionUsable() ? "PHYSICS" : "UNAVAILABLE");
+    CatalystLog.log("Numbers/Shot/AutoWheelGyroFallback", autonomousReturnShotPoseUsable());
+    CatalystLog.log("Numbers/Shot/AutoVisionReady", autoShotVisionReady());
+    CatalystLog.log("Numbers/Shot/AutoVisionAgeSeconds",
+        Timer.getTimestamp() - acceptedNativeVisionCaptureSeconds);
+    CatalystLog.log("Numbers/Shot/CameraCarryAgeSeconds", freshVisionShot.carryAgeSeconds(now));
+    CatalystLog.log("Numbers/Shot/CameraCarryTravelMeters", freshVisionShot.carryTravelMeters());
+    CatalystLog.log("Numbers/Shot/FreshVisionCapture", freshVisionShot.captureStatus());
+    var shotNative = drivetrain.getStateCopy();
+    CatalystLog.log("Numbers/Shot/FreshVisionBlocker", freshVisionShot.scoreBlocker(now,
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-shotNative.Timestamp,
+        Math.hypot(shotNative.Velocity.vx,shotNative.Velocity.vy),freshFaceYawRate(),
+        physics.motion().faultTimestampSeconds()));
     CatalystLog.log("Numbers/Localization/Why", localization.why());
     CatalystLog.log("Numbers/Localization/SecondsSinceFix",
         Math.min(localization.secondsSinceFix(now), 999.0));
+    CatalystLog.log("Numbers/Localization/CarryTravelMeters", localization.carryTravelMeters());
+    CatalystLog.log("Numbers/Localization/PhysicsStdDevMeters", physicsQuality.translationStdDevMeters());
+    CatalystLog.log("Numbers/Localization/PhysicsDisturbed", analysis.isDisturbed());
+    CatalystLog.log("Numbers/Localization/PhysicsAccelerationFresh", physicsAccelerationFresh);
     CatalystLog.log("Numbers/Shot/AccelerationMps2", steadiness.magnitude());
   }
 
@@ -1136,29 +1801,69 @@ public final class Numbers {
         .kP(NumbersTunables.knob(aimKp.get(NumbersTunables.AIM_KP_DEFAULT), 0.0, 15.0,
             NumbersTunables.AIM_KP_DEFAULT))
         .maxRateRadps(NumbersTunables.knob(aimMaxRate.get(NumbersTunables.AIM_MAX_RATE_DEFAULT), 0.5, 10.0,
-            NumbersTunables.AIM_MAX_RATE_DEFAULT));
+            NumbersTunables.AIM_MAX_RATE_DEFAULT) * driverSpeedScale());
     shot.setExitBehindM(NumbersTunables.knob(aimExit.get(ShotAim.EXIT_BEHIND_M), 0.0, 0.5, ShotAim.EXIT_BEHIND_M));
 
-    Pose2d pose = drive.getPose();
+    // Phoenix updates asynchronously: rotate measured robot-relative motion using the heading
+    // from that same native frame, rather than combining separate pose and velocity snapshots.
+    double now = Timer.getTimestamp();
+    var motion = physics.motion();
+    var nativeState = drivetrain.getStateCopy();
+    double nativeAge = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeState.Timestamp;
+    // Camera qualification decides whether aiming/scoring is trusted, not which motion clock
+    // drives the estimator. A transient camera rejection must not discard fresh wheel/gyro
+    // measurements or continually reset the moving-shot reference between two motion bases.
+    boolean freshNative = drivetrain.isOdometryValid() && Double.isFinite(nativeAge)
+        && nativeAge >= 0 && nativeAge <= .035 && shootingPoseHealthy();
+    Pose2d pose = freshNative ? nativeState.Pose : motion.pose();
+    double age = freshNative ? nativeAge : now - motion.timestampSeconds();
+    Translation2d fieldVelocity = freshNative
+        ? new Translation2d(nativeState.Velocity.vx, nativeState.Velocity.vy).rotateBy(pose.getRotation())
+        : motion.fieldVelocity();
+    // Keep control time current. Project only a fresh, coherent measurement across its known age;
+    // never extend pose trust or use wheel omega as a replacement for a missing gyro.
+    double gyroRate = freshFaceYawRate();
+    var sample = frc.robot.aiming.AimMotionSample.project(pose, fieldVelocity, gyroRate, age,
+        freshNative ? .035 : .10, freshNative || motion.usable());
+    String source = sample.valid() ? freshNative ? "NATIVE_WHEEL_GYRO" : "PHYSICS" : "UNAVAILABLE";
+    if (!source.equals(aimMotionSource)) shot.tracker().measurementBasisChanged();
+    aimMotionSource = source;
+    CatalystLog.log("Numbers/Aim/MotionSource", source);
+    CatalystLog.log("Numbers/Aim/MeasurementAgeSeconds", age);
+    CatalystLog.log("Numbers/Aim/MeasurementProjected", sample.valid());
     double[] asked = driverFieldVelocity();
-    aiming.update(Timer.getTimestamp(), robotManager.getState(), red(), pose.getX(), pose.getY(),
-        pose.getRotation().getRadians(), Math.toRadians(pigeon.getYawRate()), asked[0], asked[1],
-        drive.getCurrentSpeed());
+    aiming.updateMeasuredMotion(now, robotManager.getState(), red(), sample.x(), sample.y(),
+        sample.headingRad(), gyroRate, asked[0], asked[1], sample.robotVx(), sample.robotVy(),
+        freshNative ? nativeState.Timestamp : motion.timestampSeconds());
+    var trackedAim = shot.tracker().aim();
+    CatalystLog.log("Numbers/Aim/ZeroMotionConfirmed", shot.active() && shot.tracker().measuredZeroMotionConfirmed());
+    CatalystLog.log("Numbers/Aim/ReferenceRateRadps", shot.active() ? shot.tracker().referenceRateRadps() : Double.NaN);
+    CatalystLog.log("Numbers/Aim/BallisticRateRadps", shot.active() && trackedAim != null ? trackedAim.rateRadps() : Double.NaN);
     // From a pose nothing has placed, no distance: RobotManager keeps its own (2.79 m to the hub),
     // which is the shot to make from a known spot when the robot does not know where it is.
     double scoring = aiming.scoringDistanceM();
-    if (posePlaced && Double.isFinite(scoring)) {
+    // Teleop prespin keeps the last usable calculated shot (or the existing boot default) while
+    // tags/odometry are untrusted.
+    if (posePlaced && (motionUsable() || freshNative) && Double.isFinite(scoring)
+        && (!RobotState.isTeleop() || shootingPoseHealthy())) {
       robotManager.setScoringDistanceMeters(scoring);
     }
     double feeding = aiming.feedingDistanceM();
-    if (posePlaced && Double.isFinite(feeding)) {
+    // A fresh trusted distance includes bounded odometry carry; a camera heartbeat is not needed.
+    // Explicitly invalidate it when unavailable so Y uses its documented fixed-distance fallback,
+    // rather than silently reusing a stale range from a different part of the field.
+    if (posePlaced && (motionUsable() || freshNative) && shootingPoseHealthy()
+        && sample.valid() && Double.isFinite(feeding) && feeding > 0) {
       robotManager.setFeedingDistanceMeters(feeding);
+    } else {
+      robotManager.setFeedingDistanceMeters(Double.NaN);
     }
   }
 
   /**
    * The velocity teleop is sending, on the field in the Blue Alliance's frame, m/s - the sticks after
-   * the shared control and the acceleration limit; nothing outside teleop. The aim leads its shot by it.
+   * the shared control and the acceleration limit; nothing outside teleop. This shapes driving;
+   * ballistic compensation separately uses measured chassis motion.
    */
   private double[] driverFieldVelocity() {
     double[] auto = autoShotVelocity;
@@ -1175,7 +1880,17 @@ public final class Numbers {
   /** The plain intake button, held: the intake comes out and runs. Let go, it stops and stays out. */
   void holdIntake(boolean held) {
     intakeHeld = held && !defend;
+    updateIntakeReachCombo();
     intakeChanged();
+  }
+
+  /** Either press order works; only the LT collection button selects a temporary reach. */
+  private void updateIntakeReachCombo() {
+    if (RobotState.isTeleop() && !defend) {
+      hopperManager.requestIntakeReach(intakeHeld,
+          driver.getGamepad().getButton(org.wpilib.driverstation.Gamepad.Button.LEFT_STICK),
+          driver.getGamepad().getButton(org.wpilib.driverstation.Gamepad.Button.RIGHT_STICK));
+    }
   }
 
   /** An intake button went down or up: the intake is out from the first press until it is retracted. */
@@ -1190,7 +1905,7 @@ public final class Numbers {
 
   /** The intake runs while either of its buttons is down. */
   private boolean intakeWanted() {
-    return intakeHeld || faceTravelHeld || intakeOverdriveHeld;
+    return !defend && (intakeHeld || faceTravelHeld || intakeOverdriveHeld || boostHeld);
   }
 
   /** D-pad up: pull the intake in. It stays in until an intake button asks for it. */
@@ -1199,21 +1914,27 @@ public final class Numbers {
     hopperManager.setOperatorWantsStow(true);
   }
 
-  /** RB, held. What it does depends on what else is: see {@link #updateBoost()}. */
+  /** RB is held boosted collection, with all driving at 70% of normal. */
   void holdBoost(boolean held) {
     boostHeld = held;
-    updateBoost();
+    intakeChanged();
   }
 
-  /**
-   * RB with no intake button down is overdrive for the drive; with one down it gives the intake the
-   * battery current the other mechanisms give up, and the drive stays as it was. Defend mode is
-   * overdrive for as long as it is on.
-   */
+  private double driverSpeedScale() { return RobotState.isTeleop() && boostHeld && !defend ? .70 : 1.0; }
+
+  private void syncIntakeBoost() {
+    boolean boosted = RobotState.isTeleop() && (boostHeld || intakeOverdriveHeld) && !defend;
+    intake.setDriverBoost(boosted);
+    boolean shot = robotManager.getState() != frc.robot.managers.RobotManagerState.IDLE;
+    power.setPrioritizeIntake(boosted && !shot);
+    CatalystLog.log("Numbers/Driver/IntakeBoostHeld", boosted);
+    CatalystLog.log("Numbers/Driver/ModeSpeedScale", driverSpeedScale());
+  }
+
+  /** RB never requests drive turbo; only defend does. Current protections still win. */
   private void updateBoost() {
-    boolean intaking = intakeHeld || faceTravelHeld;
-    overdriveHeld = defend || (boostHeld && !intaking);
-    power.setPrioritizeIntake(boostHeld && intaking && !defend);
+    overdriveHeld = defend;
+    syncIntakeBoost();
   }
 
   /**
@@ -1222,7 +1943,13 @@ public final class Numbers {
    * drivetrain wants everything.
    */
   void setDefend(boolean on) {
+    setDefend(on, true);
+  }
+
+  /** Defend mode, with the intake pulled in ({@code retract}) or left where it is. */
+  void setDefend(boolean on, boolean retract) {
     defend = on;
+    robotManager.setDefending(on);
     if (on) {
       intakeHeld = false;
       faceTravelHeld = false;
@@ -1233,9 +1960,12 @@ public final class Numbers {
       robotManager.holdScore(false);
       robotManager.holdShuttle(false);
       robotManager.holdForceShoot(false);
+      robotManager.holdManualShuttle(false);
       robotManager.endUnjam();
       robotManager.idleRequest();
-      retractIntake();
+      if (retract) {
+        retractIntake();
+      }
     }
     updateBoost();
   }
@@ -1243,7 +1973,7 @@ public final class Numbers {
   /**
    * Intake overdrive, held: the intake runs and the power manager gives it the current the other
    * mechanisms give up (581's PRIORITIZE_INTAKE), for a pile that stalls the rollers. No button of its
-   * own since 2026-10-07 (RB with an intake button does it); kept for the simulation tests.
+   * own since 2026-10-07; kept for the simulation tests. RB now collects directly.
    */
   void holdIntakeOverdrive(boolean held) {
     intakeOverdriveHeld = held;
@@ -1256,13 +1986,16 @@ public final class Numbers {
    * at all, and what they read. Shoot and intake are on them.
    */
   private void publishPad() {
-    var hid = driver.getHID();
-    int axes = hid.getAxesAvailable();
-    boolean triggers = hid.isConnected() && (axes & 0b110000) == 0b110000;
+    var hid = driver.getHID().getHID();
+    boolean triggers = driver.triggersAvailable();
+    CatalystLog.log("Numbers/DriverStation/Profile", DriverStationCompatibility.profile());
+    CatalystLog.log("Numbers/DriverStation/ControllerOverride",
+        System.getProperty("numbers.niController", "auto"));
+    CatalystLog.log("Numbers/Driver/ControllerLayout", driver.layout());
     CatalystLog.log("Numbers/Driver/PadConnected", hid.isConnected());
     CatalystLog.log("Numbers/Driver/TriggersSeen", triggers);
-    CatalystLog.log("Numbers/Driver/LeftTrigger", triggers ? hid.getLeftTriggerAxis() : -1.0);
-    CatalystLog.log("Numbers/Driver/RightTrigger", triggers ? hid.getRightTriggerAxis() : -1.0);
+    CatalystLog.log("Numbers/Driver/LeftTrigger", triggers ? driver.getLeftTrigger() : -1.0);
+    CatalystLog.log("Numbers/Driver/RightTrigger", triggers ? driver.getRightTrigger() : -1.0);
   }
 
   /**
@@ -1396,20 +2129,26 @@ public final class Numbers {
     // back, Menu = start, the D-pad as buttons, LT / RT as axes 4 and 5.
     defend = false;
     boostHeld = false;
+    robotManager.setDefending(false);
+    intake.setDriverBoost(false);
     // The intake rests where it was left: in at power-on, and out after an auto that used it. Pulled
     // in as teleop began, it came back on a hopper full of the auto's Fuel.
     intakeRestsIn = hopperManager.operatorWantsStow();
 
     // View: reset heading - forward becomes where the robot faces now. It also clears what the shared
     // control holds: a held heading is a number in the old frame.
-    driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(this::resetSharedControl)));
+    driver.back().onTrue(drive.resetHeading().then(runOnceIgnoringDisable(() -> {
+      recordHeadingReference("DRIVER RESET");
+      physics.resetMotion(drive.getPose());
+      freshVisionShot.invalidateBefore(Timer.getTimestamp());
+      resetSharedControl();
+    })));
     if (driving) {
       // X: X-brake while held. Teleop's one drive command is the drivetrain's default, so it is back
       // the moment this ends.
-      driver.westFace().whileTrue(drive.xBrake());
+        driver.faceLeft().whileTrue(drive.xBrake());
     }
-    // RB, held: overdrive - unless an intake button is down, when it gives the intake the battery
-    // current instead (581's PRIORITIZE_INTAKE). One button, decided by what else is held.
+    // RB held: boosted collection plus 70% normal translation/rotation. Release restores normal.
     driver.rightBumper()
         .onTrue(runOnceIgnoringDisable(() -> holdBoost(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdBoost(false)));
@@ -1418,6 +2157,9 @@ public final class Numbers {
     driver.leftTrigger(Constants.Driving.TRIGGER_PRESSED)
         .onTrue(runOnceIgnoringDisable(() -> holdIntake(true)))
         .onFalse(runOnceIgnoringDisable(() -> holdIntake(false)));
+    // Stick clicks select extra reach while LT is held; release keeps it for this deployment.
+    driver.rightStick().onTrue(runOnceIgnoringDisable(this::updateIntakeReachCombo));
+    driver.leftStick().onTrue(runOnceIgnoringDisable(this::updateIntakeReachCombo));
     // LB: intake and face while held - the intake runs and the intake end follows the left stick.
     driver.leftBumper()
         .onTrue(runOnceIgnoringDisable(() -> holdIntakeFacing(true)))
@@ -1432,17 +2174,20 @@ public final class Numbers {
     // The shots. Every one runs only while its button is down (RobotManager.endUnheldRequest), so
     // both edges go to the level methods: there is no stop button, letting go is the stop. The unjam
     // below is the exception, a timed tap.
-    // RT: shoot. In our zone it scores at the hub; anywhere else it feeds toward our zone.
-    driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED)
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdShoot(!defend)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdShoot(false)));
-    // D-pad right: the force shot, which bypasses every interlock. Held, like every shot.
-    driver.dpadRight()
-        .onTrue(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(!defend)))
-        .onFalse(runOnceIgnoringDisable(() -> robotManager.holdForceShoot(false)));
+    // Re-read all three buttons on either edge so the manual shuttle chord wins in either press
+    // order. RT and Y alone retain tracked shooting; D-pad right alone retains the close force shot.
+    // Y + D-pad right is a stationary, driver-aimed shuttle when field localization is unavailable.
+    var shootButton = driver.rightTrigger(Constants.Driving.TRIGGER_PRESSED);
+    var shuttleButton = driver.faceUp();
+    var forceButton = driver.dpadRight();
+    Runnable updateShots = () -> updateShotHolds(
+        shootButton.getAsBoolean(), shuttleButton.getAsBoolean(), forceButton.getAsBoolean());
+    shootButton.onTrue(runOnceIgnoringDisable(updateShots)).onFalse(runOnceIgnoringDisable(updateShots));
+    shuttleButton.onTrue(runOnceIgnoringDisable(updateShots)).onFalse(runOnceIgnoringDisable(updateShots));
+    forceButton.onTrue(runOnceIgnoringDisable(updateShots)).onFalse(runOnceIgnoringDisable(updateShots));
     // B: unjam, a tap. It runs for a short time (Driver/UnjamTapSeconds) and stops by itself; the
     // one thing on the pad that runs with no button down.
-    driver.eastFace().onTrue(runOnceIgnoringDisable(() -> {
+      driver.faceRight().onTrue(runOnceIgnoringDisable(() -> {
       if (!defend) {
         robotManager.tapUnjam(NumbersTunables.knob(
             unjamTap.get(Constants.Driving.UNJAM_TAP_S), 0.2, 3.0, Constants.Driving.UNJAM_TAP_S));
@@ -1452,7 +2197,7 @@ public final class Numbers {
     // and the drive gets the battery.
     // Only while enabled: switched on with the robot disabled, nothing shows it, and the robot then
     // ignores every other button.
-    driver.southFace().onTrue(runOnceIgnoringDisable(() -> {
+      driver.faceDown().onTrue(runOnceIgnoringDisable(() -> {
       if (RobotState.isEnabled()) {
         setDefend(!defend);
       }
@@ -1474,6 +2219,32 @@ public final class Numbers {
   private static Command runOnceIgnoringDisable(Runnable action) {
     return Commands.runOnce(action).ignoringDisable(true);
   }
+
+  void updateShotHolds(boolean shoot, boolean shuttle, boolean force) {
+    boolean manualShuttle = shuttle && force && !defend;
+    if (!force) {
+      forceShotNeedsRelease = false;
+    } else if (manualShuttle) {
+      forceShotNeedsRelease = true;
+    }
+    // Drop the manual pipeline before restoring a still-held single button: normal feed requests
+    // intentionally refuse to replace an active fallback shot.
+    if (!manualShuttle) {
+      robotManager.holdManualShuttle(false);
+    }
+    // RT is hub-only. Dedicated Y/force requests own the shot while held; releasing one may
+    // restore a still-held RT as a fresh normal-score request, never a silent zone-based shuttle.
+    robotManager.holdShoot(false);
+    robotManager.holdScore(shoot && !shuttle && !force && !defend);
+    robotManager.holdShuttle(shuttle && !manualShuttle && !defend);
+    // Releasing Y after a shuttle must stop, rather than turn the remaining D-pad press into a
+    // close hub shot. The driver must release and press D-pad right again to request that shot.
+    robotManager.holdForceShoot(force && !forceShotNeedsRelease && !manualShuttle && !defend);
+    if (manualShuttle) {
+      robotManager.holdManualShuttle(true);
+    }
+  }
+
 
   // ---------------------------------------------------------------- bring-up
 
@@ -1505,41 +2276,52 @@ public final class Numbers {
     managersPaused = false;
   }
 
-  /**
-   * Until the first enable, keep the heading the way the driver is about to see it: the robot set down
-   * facing away from its own driver station. That is 0 deg on Blue and 180 deg on Red, and the pose
-   * starts at 0 whatever the alliance, so on Red the stick drove the robot backwards and mirrored until
-   * someone pressed reset heading (on the robot, 2026-10-06; the Driver Station defaults to Red 1).
-   * The alliance arrives after the code starts and can be changed on the Driver Station, so this follows
-   * it while the robot is disabled. From the first enable on it does nothing: an autonomous sets its own
-   * start pose, the cameras correct the heading, and reset heading is the driver's.
-   */
-  private void seedHeadingForAlliance() {
-    if (RobotState.isEnabled()) {
-      enabledSinceStart = true;
-      return;
+  /** A known camera/auto/manual field reference supersedes any restart record. */
+  void recordHeadingReference(String source) {
+    headingContinuity.authoritative(source, com.ctre.phoenix6.Utils.getCurrentTimeSeconds());
+  }
+
+  /** Alliance changes operator perspective; they never rotate an established Blue-field heading. */
+  private void updateHeadingContinuity() {
+    if (RobotBase.isSimulation()) return;
+    var nativeFrame = drivetrain.getStateCopy();
+    double age = com.ctre.phoenix6.Utils.getCurrentTimeSeconds() - nativeFrame.Timestamp;
+    var uptime = drivetrain.getPigeon2().getUpTime(); // Refresh cached CAN data; no wait-for-update.
+    double uptimeAge = uptime.getTimestamp().getLatency();
+    boolean fresh = drivetrain.isOdometryValid() && Double.isFinite(age) && age >= 0 && age <= .035
+        && uptime.getStatus().isOK() && uptime.getTimestamp().isValid()
+        && Double.isFinite(uptimeAge) && uptimeAge >= 0 && uptimeAge <= .25;
+    boolean gyroReset = headingGyroReset.getAsBoolean();
+    if (!headingResetBaselineEstablished) {
+      // The first arriving reset-status frame establishes a baseline, not a reset in this process.
+      // Cross-process restoration still separately proves continuity with the fresh gyro uptime.
+      if (fresh) headingResetBaselineEstablished = true;
+      gyroReset = false;
     }
-    if (enabledSinceStart) {
-      return;
+    var frame = new HeadingContinuity.Frame(com.ctre.phoenix6.Utils.getMonotonicTimeSeconds(),
+        nativeFrame.Timestamp, nativeFrame.Pose.getRotation().getRadians(),
+        nativeFrame.RawHeading.getRadians(), uptime.getValueAsDouble(), fresh, gyroReset);
+    if (frame.gyroReset()) headingContinuity.invalidate();
+    if (!headingContinuity.referenced() && !RobotState.isEnabled() && vision.isSeeded()) {
+      // An enabled-first seed retained the unreferenced gyro heading. Ask for an independent MT1
+      // seed now that disabled, rather than blessing MT2's own externally supplied heading.
+      vision.reseed();
     }
-    boolean red = AllianceFlipUtil.shouldFlip();
-    if (vision.isSeeded()) {
-      // A camera has placed the robot, heading and all (the first fix while disabled does). That
-      // heading is the field's and is right on either alliance: a half turn added when the Driver
-      // Station then changes alliance - it says Red 1 until the field assigns one - would undo it.
-      headingSeededForRed = red;
-      return;
+    var restored = headingContinuity.tryRestore(frame);
+    if (restored.isPresent()) {
+      Pose2d next = new Pose2d(nativeFrame.Pose.getTranslation(),
+          org.wpilib.math.geometry.Rotation2d.fromRadians(restored.getAsDouble()));
+      drive.resetPose(next);
+      physics.resetMotion(next);
+      freshVisionShot.invalidateBefore(Timer.getTimestamp());
+      resetSharedControl();
+      recordHeadingReference("SAME-BOOT RESTORE");
     }
-    // The pose starts as Blue's, so the first look only acts on Red; after that, every change of
-    // alliance. A half turn added to the heading there is, not a heading written over it: a pose
-    // something else set, or a robot turned by hand since, keeps what it had.
-    boolean was = headingSeededForRed != null && headingSeededForRed;
-    headingSeededForRed = red;
-    if (red != was) {
-      Pose2d pose = drive.getPose();
-      drive.resetPose(new Pose2d(pose.getTranslation(),
-          pose.getRotation().plus(org.wpilib.math.geometry.Rotation2d.fromDegrees(180.0))));
-    }
+    headingContinuity.request(headingRestartRequest.getString(""), frame);
+    CatalystLog.log("Numbers/Heading/Referenced", headingContinuity.referenced());
+    CatalystLog.log("Numbers/Heading/Status", headingContinuity.status());
+    NetworkTableInstance.getDefault().getEntry(HeadingContinuity.NT + "RestartAck")
+        .setString(headingContinuity.acknowledgment());
   }
 
   /** Find motor: the id on /Catalyst/Numbers/Setup/FindMotorId, read when the mode starts. */
@@ -1768,9 +2550,10 @@ public final class Numbers {
   private VisionConfig visionConfig() {
     VisionConfig.Builder config = VisionConfig.builder();
     for (Constants.Vision.Camera camera : Constants.Vision.ALL) {
-      config.addLimelight(camera.name(), camera.mount());
+      config.addCamera(newTagCamera(camera));
     }
     return config
+        .seedFromVision(true)
         .poseSink(new VisionPoseSink() {
           @Override
           public Pose2d getPose() {
@@ -1783,9 +2566,19 @@ public final class Numbers {
           }
 
           @Override
+          public double getYawRateRadPerSec() {
+            // Camera spin rejection must use the gyro, not slipping wheel kinematics.
+            return drive.getYawRateRadPerSec();
+          }
+
+          @Override
           public void addVisionMeasurement(Pose2d pose, double timestamp, Matrix<N3, N1> stdDevs) {
             // The pit switch: vision off fuses nothing, and localization reads LOST.
             if (!frc.robot.config.DSOptions.USE_TAG_LIMELIGHTS.get()) {
+              return;
+            }
+            if (visionHeldForBump()) {
+              CatalystLog.log("Numbers/Vision/HeldForBump", timestamp);
               return;
             }
             // A tag seen but not placeable reads as the field's centre; never fuse it.
@@ -1799,8 +2592,27 @@ public final class Numbers {
             double disagreement = pose.getTranslation().getDistance(then.getTranslation());
             drive.addVisionMeasurement(pose, timestamp,
                 VecBuilder.fill(stdDevs.get(0, 0), stdDevs.get(1, 0), NO_VISION_HEADING));
-            physics.observe(PoseObservation.of(pose, timestamp, "vision"));
-            localization.recordFix(Timer.getTimestamp(), disagreement);
+            acceptedNativeVisionCaptureSeconds = timestamp;
+            // A shot in either mode may use fresh qualified native fixes and checked wheel motion while the
+            // motion observer is uncertain. Its bounded shot-only carry never repairs autonomous path odometry.
+            freshVisionShot.recordCamera(timestamp,pose.getX(),pose.getY(),disagreement,
+                Math.hypot(stdDevs.get(0,0),stdDevs.get(1,0))/Math.sqrt(2));
+            // The independent shadow pose uses capture-time correction weighted by the actual
+            // camera uncertainty. Its gyro heading is never replaced by a single tag frame.
+            var cameraObservation = new PoseObservation(pose, timestamp,
+                Math.hypot(stdDevs.get(0, 0), stdDevs.get(1, 0)) / Math.sqrt(2), "vision");
+            // Only the actual qualified camera path supplies recovery evidence. The ideal SIM
+            // adapter and ordinary confidence observations cannot populate this window.
+            physics.observeRecoveryPose(cameraObservation);
+            double agreement = acceptedShadowVisionAgreement(physics, cameraObservation, disagreement);
+            if (!Double.isFinite(agreement)) {
+              CatalystLog.log("Numbers/Localization/RejectedShadowFix", timestamp);
+              return; // Native fusion ran; rejected shadow evidence cannot certify guarded/no-tag motion.
+            }
+            // Both estimates agree at capture time; weighting must not erase the original error.
+            localization.recordFix(timestamp, agreement);
+            acceptedShotFixCaptureSeconds = timestamp;
+            acceptedShotFixAgrees = agreement <= localization.config().trustedAgreementM;
           }
 
           // Seeding and re-anchoring replace the pose outright - heading included only while
@@ -1816,8 +2628,15 @@ public final class Numbers {
               return;
             }
             drive.resetPose(next);
+            acceptedNativeVisionCaptureSeconds = timestamp;
+            physics.resetMotion(next);
+            if (!RobotState.isEnabled()) recordHeadingReference("VISION");
+            freshVisionShot.invalidateBefore(Timer.getTimestamp());
+            freshVisionShot.recordCamera(timestamp,next.getX(),next.getY(),0,.05);
             physics.observe(PoseObservation.of(next, timestamp, "vision-seed"));
-            localization.recordFix(Timer.getTimestamp(), 0.0);
+            localization.recordFix(timestamp, 0.0);
+            acceptedShotFixCaptureSeconds = timestamp;
+            acceptedShotFixAgrees = true;
           }
         })
         .fieldDimensions(Constants.FIELD_LENGTH_M, Constants.FIELD_WIDTH_M)
@@ -1833,14 +2652,55 @@ public final class Numbers {
         .build();
   }
 
+  /** Native fusion and the actual aiming pose must agree with the SAME accepted capture. */
+  static double acceptedShadowVisionAgreement(PhysicsCore core, PoseObservation observation,
+      double nativeDisagreementMeters) {
+    var previous = core.lastAcceptedShadowPoseFix();
+    if (!Double.isFinite(nativeDisagreementMeters) || nativeDisagreementMeters < 0) return Double.NaN;
+    // A faulted shadow estimate rejects every fix beyond its 1 m outlier gate. In the 2026-10-31
+    // CAMIS Q6 log it drifted 1.07 m in auto and then rejected all 8089 teleop fixes, although
+    // they landed 0.09 m (median) from the native pose they correct. Only a healthy shadow vetoes.
+    if (!core.observe(observation)) return core.motion().usable() ? Double.NaN : nativeDisagreementMeters;
+    if (!core.gyroWheelOdometryControlsMotion()) return nativeDisagreementMeters;
+    var accepted = core.lastAcceptedShadowPoseFix();
+    if (accepted.isEmpty() || accepted.get().timestampSeconds() != observation.timestampSeconds()
+        || previous.isPresent() && accepted.get() == previous.get())
+      return Double.NaN;
+    return Math.max(nativeDisagreementMeters, accepted.get().innovationMeters());
+  }
+
+  /** Explicit fused MegaTag2 policy; a primary 2D tag/tx never supplies the robot's shot bearing. */
+  static frc.lib.catalyst.subsystems.vision.LimelightSource newTagCamera(Constants.Vision.Camera camera) {
+    CatalystLog.log("Numbers/Vision/" + camera.name() + "/RequestedPoseMode", "MegaTag2");
+    String path = "Numbers/Cameras/" + camera.name() + "/";
+    CatalystLog.log(path + "Role", camera.role());
+    CatalystLog.log(path + "Address", camera.address());
+    CatalystLog.log(path + "StreamUrl", camera.streamUrl());
+    return new frc.lib.catalyst.subsystems.vision.LimelightSource(camera.name(), camera.mount(), true);
+  }
+
+  /** Measured frame freshness is separate from an accepted pose or a configured stream URL. */
+  private void publishCameraHealth() {
+    var summary = vision.health();
+    if (summary == null) return;
+    for (var report : summary.reports()) {
+      String path = "Numbers/Cameras/" + report.name() + "/";
+      double age = report.secondsSinceFrame().orElse(Double.NaN);
+      CatalystLog.log(path + "Connected", report.connected());
+      CatalystLog.log(path + "Health", report.state().name());
+      CatalystLog.log(path + "FreshKnown", Double.isFinite(age));
+      CatalystLog.log(path + "Fresh", report.connected() && Double.isFinite(age) && age >= 0 && age <= .25);
+      CatalystLog.log(path + "FrameAgeSeconds", age);
+    }
+  }
+
   /**
    * The System check mode: every device answering, battery up, cameras publishing, no drivetrain
-   * placeholder left, then a second of driving forward with every wheel confirmed moving. It holds the
-   * drivetrain for its whole length, so the drivetrain's idle default cannot interleave with the
-   * drive step. Results under /Catalyst/SystemCheck/, where Console's pre-match card reads them.
+   * placeholder left. Read-only and advisory: it takes no subsystem requirements, moves nothing and
+   * does not pause managers. Results under /Catalyst/SystemCheck/, where Console reads them.
    */
   CatalystCommand systemCheck() {
-    return Commands.race(checks.run(), drive.run(() -> { }).withName("System check holds the drivetrain"))
+    return checks.run().beforeStarting(AdvisoryPreflight::run)
         .withName("System check");
   }
 

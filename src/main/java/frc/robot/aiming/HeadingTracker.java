@@ -10,8 +10,9 @@ import java.util.function.DoubleUnaryOperator;
  * as it is. {@code SotfComparisonTest} runs it against X1's earlier turret modes and 5805's V7 on a model
  * of X1 fitted to its recordings; docs/sotf-v8.md has the numbers.
  *
- * <p>Each main loop, {@link #update} takes the fused pose, the gyro's own turn rate, the velocity the driver
- * is commanding and the target, and gives the facing request what it needs: a direction to face
+ * <p>Each main loop, {@link #updateMeasuredMotion} takes fused pose and measured chassis motion for the
+ * ballistic solve. The legacy {@link #update} command-driven model remains for comparison harnesses.
+ * Both give the facing request what it needs: a direction to face
  * ({@link #directionRad}) and a turn rate to feed forward ({@link #feedforwardRadps}). How it gets there,
  * and why each step is the way it is:
  * <ol>
@@ -20,7 +21,8 @@ import java.util.function.DoubleUnaryOperator;
  *       and flies for a time that depends on how far it has to go. {@link #solve} finds the heading that
  *       lands it by fixed-point iteration - which needs no monotonic time-of-flight table, unlike a
  *       bisection - and says whether it converged.
- *   <li><b>The velocity is the commanded one, scaled to what the drivetrain delivers.</b> The command is
+ *   <li><b>The production lead uses measured velocity, independently of drive shaping.</b> The legacy
+ *       command-driven harness instead scales commanded velocity to what the drivetrain delivers. Its command is
  *       smooth and a loop ahead of the robot; the measured velocity is neither. But a drivetrain need not
  *       make good all it is asked for - X1's pose moved 0.75-0.83 of its command on 2026-09-17 - so the
  *       ratio the fused pose actually moves by is learned, slowly, and the command scaled by it.
@@ -271,12 +273,19 @@ public final class HeadingTracker {
     private double refRate;
     private double refAccel;
     private boolean chasing;
+    private double stationaryOutsideSince = Double.NaN;
+    private double stationaryOutsideSign;
+    private static final double STATIONARY_RECHASE_CONFIRM_S = .04;
     /** The velocity the aim swings with, smoothed. */
     private double aimVx;
     private double aimVy;
     /** The aim's rate last loop, for its acceleration. */
     private double lastGoalRate = Double.NaN;
     private double goalAccel;
+    /** Independent derivatives for the smoothed reference; readiness keeps the raw goal above. */
+    private double lastReferenceGoalRate = Double.NaN;
+    private double referenceGoalAccel;
+    private final AimReferenceFilter referenceFilter = new AimReferenceFilter();
     /** The aim this loop. */
     private Aim aim;
     private double goalRad;
@@ -289,7 +298,9 @@ public final class HeadingTracker {
     private int cmdCount;
     /** The disturbance observer: the requests sent, one per loop, and what they should have produced. */
     private final double[] requestHist = new double[64];
+    private final double[] requestTimes = new double[64];
     private int requestCount;
+    private double firstRequestTime = Double.NaN;
     private double modelRate;
     private double disturbance;
     /** This loop's outputs. */
@@ -312,6 +323,30 @@ public final class HeadingTracker {
         return config;
     }
 
+    private boolean controlApplied = true;
+    private final MeasuredStillness measuredStillness = new MeasuredStillness();
+    private boolean measuredZeroMotionConfirmed;
+
+    /** Whether the preceding drive loop actually handed this controller's request to the drivetrain. */
+    public void setControlApplied(boolean applied) {
+        controlApplied = applied;
+    }
+
+    /** A different valid pose/velocity basis is not physical acceleration or a steering disturbance. */
+    public void measurementBasisChanged() {
+        referenceFilter.reset();
+        lastReferenceGoalRate = Double.NaN;
+        referenceGoalAccel = 0;
+        measuredStillness.reset();
+        measuredZeroMotionConfirmed = false;
+        lastGoalRate = Double.NaN;
+        goalAccel = 0;
+        requestCount = 0;
+        firstRequestTime = Double.NaN;
+        modelRate = 0;
+        disturbance = 0;
+    }
+
     /** The shot's time of flight by distance, s; null for no lead (aim straight at the target). */
     public void setTimeOfFlight(DoubleUnaryOperator tof) {
         timeOfFlight = tof;
@@ -325,11 +360,23 @@ public final class HeadingTracker {
 
     /** Start again from the robot as it is at the next {@link #update}: at the start of each aiming command. */
     public void reset() {
+        reset(true);
+    }
+
+    private void reset(boolean resetMeasurements) {
+        if (resetMeasurements) referenceFilter.reset();
+        lastReferenceGoalRate = Double.NaN;
+        referenceGoalAccel = 0;
+        measuredStillness.reset();
+        measuredZeroMotionConfirmed = false;
         started = false;
         chasing = false;
+        stationaryOutsideSince = Double.NaN;
+        stationaryOutsideSign = 0;
         lastGoalRate = Double.NaN;
         goalAccel = 0;
         requestCount = 0;
+        firstRequestTime = Double.NaN;
         disturbance = 0;
         modelRate = 0;
         lastPoseX = Double.NaN;
@@ -361,12 +408,36 @@ public final class HeadingTracker {
      */
     public void update(double now, double x, double y, double headingRad, double gyroRateRadps, double vx,
             double vy, double tx, double ty) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, vx, vy, tx, ty, false, now);
+    }
+
+    /**
+     * Track a shot using measured field velocity and measured angular velocity. The ballistic solve
+     * uses these observations directly, independently of the drive command and delivery learning.
+     * Reference smoothing, heading feedback and the disturbance observer remain unchanged.
+     * A missing motion observation invalidates readiness instead of assuming the robot is still.
+     */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double measuredVx, double measuredVy, double tx, double ty) {
+        updateMeasuredMotion(now, x, y, headingRad, gyroRateRadps, measuredVx, measuredVy, tx, ty, now);
+    }
+
+    /** Production supplies the unique coherent sensor-frame timestamp, not another controller tick. */
+    public void updateMeasuredMotion(double now, double x, double y, double headingRad,
+            double gyroRateRadps, double measuredVx, double measuredVy, double tx, double ty,
+            double sampleTimestamp) {
+        updateMotion(now, x, y, headingRad, gyroRateRadps, measuredVx, measuredVy, tx, ty, true, sampleTimestamp);
+    }
+
+    private void updateMotion(double now, double x, double y, double headingRad, double gyroRateRadps,
+            double vx, double vy, double tx, double ty, boolean measuredMotion, double sampleTimestamp) {
         // A value that is not a number - a pose the estimator lost, a target never set - would otherwise ride
         // the reference and the learned share into every loop after it. Such a loop is not used: the tracker
-        // starts again from the next good one, and aim() reads null until then. (The gyro rate may be NaN;
-        // the observer rests without it.)
+        // starts again from the next good one, and aim() reads null until then. The legacy command
+        // model permits NaN gyro rate for its observer; measured ballistics requires angular motion.
         if (!(Double.isFinite(now) && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(headingRad)
-                && Double.isFinite(vx) && Double.isFinite(vy) && Double.isFinite(tx) && Double.isFinite(ty))) {
+                && Double.isFinite(vx) && Double.isFinite(vy) && Double.isFinite(tx) && Double.isFinite(ty))
+                || (measuredMotion && (!Double.isFinite(gyroRateRadps) || !Double.isFinite(sampleTimestamp)))) {
             reset();
             return;
         }
@@ -383,17 +454,36 @@ public final class HeadingTracker {
         lastDt = dt;
         measuredHeading = headingRad;
 
-        learnDelivery(x, y, vx, vy, dt, gap);
-        double k = gap || config.velocitySmoothingS <= 0 ? 1.0 : 1.0 - Math.exp(-dt / config.velocitySmoothingS);
-        aimVx += k * (delivered * vx - aimVx);
-        aimVy += k * (delivered * vy - aimVy);
+        if (measuredMotion) {
+            // Braking, slip and reversals can separate actual motion from the command in both
+            // magnitude and direction. A learned scalar or command filter must not hide that.
+            aimVx = vx;
+            aimVy = vy;
+        } else {
+            learnDelivery(x, y, vx, vy, dt, gap);
+            double k = gap || config.velocitySmoothingS <= 0 ? 1.0 : 1.0 - Math.exp(-dt / config.velocitySmoothingS);
+            aimVx += k * (delivered * vx - aimVx);
+            aimVy += k * (delivered * vy - aimVy);
+        }
         double avx = aimVx;
         double avy = aimVy;
         double speed = Math.hypot(avx, avy);
 
+        AimReferenceFilter.State filtered = measuredMotion
+                ? referenceFilter.update(now, sampleTimestamp, x, y, vx, vy, gyroRateRadps,
+                        config.velocitySmoothingS)
+                : null;
+        if (measuredMotion && filtered == null) {
+            // Preserve the rejected sensor watermark: another tick of that same stale frame must
+            // not become a fresh initial observation just because the controller was reset.
+            reset(false);
+            return;
+        }
+
         // ------------------------------------------------ the aim, for the shot
         double guess = started ? refRad : headingRad;
-        aim = solve(x, y, guess, avx, avy, started ? refRate : 0.0, tx, ty, timeOfFlight, exitX, exitY);
+        double exitOmega = measuredMotion ? gyroRateRadps : started ? refRate : 0.0;
+        aim = solve(x, y, guess, avx, avy, exitOmega, tx, ty, timeOfFlight, exitX, exitY);
         double goalRate = aim.rateRadps();
         // The aim's acceleration is a difference of two rates, so it is smoothed, and kept to what a robot can do.
         double rawAccel = Double.isNaN(lastGoalRate) || gap ? 0.0 : (goalRate - lastGoalRate) / dt;
@@ -412,27 +502,100 @@ public final class HeadingTracker {
 
         // ------------------------------------------------ the reference
         double error = refRad - goalRad;
-        double band = config.bandMovingRad + (config.bandStillRad - config.bandMovingRad)
-                * Math.max(0.0, 1.0 - speed / config.bandFadeMps);
+        boolean measuredZeroMotion = measuredMotion
+                && measuredStillness.observe(now, sampleTimestamp, vx, vy, gyroRateRadps);
+        boolean exactZeroFrame = vx == 0 && vy == 0 && gyroRateRadps == 0;
+        boolean quietMotion = Math.hypot(vx, vy) <= .10 && Double.isFinite(gyroRateRadps)
+                && Math.abs(gyroRateRadps) <= .15
+                && (!measuredMotion || measuredZeroMotion || exactZeroFrame);
+        measuredZeroMotionConfirmed = measuredMotion && measuredZeroMotion && quietMotion;
+        // Keep the physical solve and its readiness live. Only the moving heading reference sees
+        // predicted XY with smoothed camera innovation and measured-motion noise. Existing parked
+        // bearing confirmation remains unchanged, including immediate initial/large corrections.
+        Aim referenceAim = measuredMotion && !quietMotion
+                ? solve(filtered.x(), filtered.y(), guess, filtered.vx(), filtered.vy(), filtered.omega(),
+                        tx, ty, timeOfFlight, exitX, exitY)
+                : aim;
+        double referenceGoalRad = refRad + wrap(referenceAim.headingRad() - refRad);
+        double referenceGoalRate = referenceAim.rateRadps();
+        if (measuredMotion) {
+            double rawReferenceAccel = Double.isNaN(lastReferenceGoalRate) || gap ? 0
+                    : (referenceGoalRate - lastReferenceGoalRate) / dt;
+            referenceGoalAccel += (1 - Math.exp(-dt / .08))
+                    * (clamp(rawReferenceAccel, -config.maxAccelRadps2, config.maxAccelRadps2) - referenceGoalAccel);
+            lastReferenceGoalRate = referenceGoalRate;
+        } else referenceGoalAccel = goalAccel;
+        error = refRad - referenceGoalRad;
+        double band = measuredMotion && !quietMotion ? config.bandMovingRad
+                : config.bandMovingRad + (config.bandStillRad - config.bandMovingRad)
+                    * Math.max(0.0, 1.0 - speed / config.bandFadeMps);
+        // Small signed wheel/gyro noise may cancel at rest; a real .02-.10 m/s creep does not.
+        // Only zero-motion evidence may freeze reference dynamics. Raw aim/readiness stays live.
+        boolean stationary = quietMotion && Math.abs(refRate) <= .15;
         if (chasing) {
             chasing = Math.abs(error) > band * config.bandInnerShare;
+            stationaryOutsideSince = Double.NaN;
         } else {
-            chasing = Math.abs(error) > band;
+            boolean outside = Math.abs(error) > band;
+            if (!outside || !stationary || Math.abs(error) > Math.toRadians(5)) {
+                chasing = outside;
+                stationaryOutsideSince = Double.NaN;
+            } else {
+                // Once settled, alternating frame bearings should not restart a whole turn.
+                // Raw aim/readiness remains current; motion and initial acquisition never wait.
+                double sign = Math.signum(error);
+                if (!Double.isFinite(stationaryOutsideSince) || sign != stationaryOutsideSign) {
+                    stationaryOutsideSince = now;
+                    stationaryOutsideSign = sign;
+                }
+                chasing = now - stationaryOutsideSince >= STATIONARY_RECHASE_CONFIRM_S - 1e-9;
+                if (chasing) stationaryOutsideSince = Double.NaN;
+            }
+        }
+        // An exact-zero first frame may retain bearing-noise confirmation, but cannot certify
+        // reference freezing until the independent timestamped window actually proves rest.
+        boolean quietMeasuredMotion = measuredZeroMotionConfirmed && stationary && !chasing;
+        if (quietMeasuredMotion) {
+            // A parked wheel/gyro measurement is not exactly zero. The bearing band alone only
+            // removes the positional pull: its noisy analytic rate and differentiated acceleration
+            // otherwise still steer the reference and enter the acceleration feedforward.
+            // Preserve the raw ballistic solve/readiness. Real motion or a confirmed bearing
+            // innovation exits this state through the existing stationary/chasing conditions.
+            goalRate = 0;
+            goalAccel = 0;
+            lastGoalRate = Double.NaN;
+            referenceGoalRate = 0;
+            referenceGoalAccel = 0;
+            lastReferenceGoalRate = Double.NaN;
+            refRate = 0;
+            refAccel = 0;
         }
         double wn = config.bandwidthRadps;
-        double pull = chasing ? wn * wn * error : 0.0;
-        double accel = goalAccel - pull - 2.0 * wn * (refRate - goalRate);
-        accel = clamp(accel, -config.maxAccelRadps2, config.maxAccelRadps2);
-        refRate += accel * dt;
-        refRad += refRate * dt;
-        refAccel = accel;
+        // Native desktop/overrun loops can approach100ms. Large semi-implicit steps can
+        // alternate the reference's acceleration feedforward. Preserve the gains/bounds but
+        // integrate at no more than20ms, ending at the current goal rather than predicting it
+        // forward again. A normal20ms update retains exactly the original single-step behavior.
+        int steps = Math.max(1, (int) Math.ceil(dt / .02 - 1e-9));
+        double h = dt / steps;
+        for (int i = 0; i < steps; i++) {
+            double remaining = (steps - i - 1) * h;
+            double localGoal = referenceGoalRad - referenceGoalRate * remaining
+                    + .5 * referenceGoalAccel * remaining * remaining;
+            double localRate = referenceGoalRate - referenceGoalAccel * remaining;
+            double pull = chasing ? wn * wn * (refRad - localGoal) : 0.0;
+            double accel = referenceGoalAccel - pull - 2.0 * wn * (refRate - localRate);
+            accel = clamp(accel, -config.maxAccelRadps2, config.maxAccelRadps2);
+            refRate += accel * h;
+            refRad += refRate * h;
+            refAccel = accel;
+        }
 
         // ------------------------------------------------ what the facing request is given
         // Faced halfway through the loop this direction is held for, so the heading loop's error is centred.
         direction = refRad + refRate * 0.5 * dt;
         leadTerm = config.leadS * refAccel;
         double ff = refRate + leadTerm;
-        observe(gyroRateRadps, headingRad, speed, ff, dt);
+        observe(now, gyroRateRadps, headingRad, speed, ff, dt);
         // Capped here as well as by the facing request's own limit: the lead and the observer can add up to
         // about twice the rate limit on a hard swing, and nothing else stands between that and the modules.
         feedforward = clamp(ff - disturbance, -config.maxRateRadps, config.maxRateRadps);
@@ -444,22 +607,21 @@ public final class HeadingTracker {
      * it is a disturbance - the drivetrain turning more or less than it is told, or yawing on its own - and
      * the feedforward takes it out.
      */
-    private void observe(double gyroRate, double heading, double speed, double ff, double dt) {
-        double request = clamp(ff - disturbance + config.kP * wrap(direction - heading), -config.maxRateRadps,
-                config.maxRateRadps);
-        int n = requestHist.length;
-        requestHist[requestCount % n] = request;
-        requestCount++;
-        int delayLoops = (int) Math.round(config.plantDelayS / dt);
-        int idx = requestCount - 1 - delayLoops;
-        double delayed = idx >= 0 ? requestHist[idx % n] : 0.0;
-        modelRate += (config.plantLagS > 0 ? 1.0 - Math.exp(-dt / config.plantLagS) : 1.0) * (delayed - modelRate);
-        boolean moving = speed > 0.25 || Math.abs(refRate) > 0.4;
-        if (config.observerS <= 0 || !Double.isFinite(gyroRate) || requestCount <= delayLoops + 2) {
+    private void observe(double now, double gyroRate, double heading, double speed, double ff, double dt) {
+        if (!controlApplied) {
+            // A path or the driver owned yaw. Never learn its motion against an unsent aim request.
+            requestCount = 0;
+            firstRequestTime = Double.NaN;
+            modelRate = 0;
             disturbance = 0;
             return;
         }
-        if (moving) {
+        advanceModel(now - dt - config.plantDelayS, now - config.plantDelayS);
+        boolean moving = speed > 0.25 || Math.abs(refRate) > 0.4;
+        if (config.observerS <= 0 || !Double.isFinite(gyroRate) || !Double.isFinite(firstRequestTime)
+                || now - firstRequestTime < config.plantDelayS + .04 - 1e-9) {
+            disturbance = 0;
+        } else if (moving) {
             double k = 1.0 - Math.exp(-dt / config.observerS);
             disturbance += k * ((gyroRate - modelRate) - disturbance);
             disturbance = clamp(disturbance, -1.5, 1.5);
@@ -467,7 +629,42 @@ public final class HeadingTracker {
             // Nearly still: static friction owns the drivetrain here, and an observer would wind up against it.
             disturbance *= Math.exp(-dt / 0.2);
         }
+        // Store the request actually published after this observer update. A measurement taken
+        // now cannot already contain the command this update is about to send.
+        if (requestCount == 0) firstRequestTime = now;
+        int index = requestCount % requestHist.length;
+        requestTimes[index] = now;
+        requestHist[index] = clamp(ff - disturbance + config.kP * wrap(direction - heading),
+                -config.maxRateRadps, config.maxRateRadps);
+        requestCount++;
     }
+
+    /** Delayed held requests, integrated on elapsed time rather than the latest loop's duration. */
+    private void advanceModel(double from, double to) {
+        double command = 0;
+        int oldest = Math.max(0, requestCount - requestHist.length);
+        for (int i = oldest; i < requestCount; i++) {
+            int index = i % requestHist.length;
+            double time = requestTimes[index];
+            if (time <= from + 1e-9) {
+                command = requestHist[index];
+                continue;
+            }
+            if (time > to + 1e-9) break;
+            followModel(command, Math.max(0, time - from));
+            from = time;
+            command = requestHist[index];
+        }
+        followModel(command, Math.max(0, to - from));
+    }
+
+    private void followModel(double command, double elapsed) {
+        if (config.plantLagS <= 0) modelRate = command;
+        else modelRate += (1.0 - Math.exp(-elapsed / config.plantLagS)) * (command - modelRate);
+    }
+
+    /** Observer diagnostic: expected gyro rate from the requests actually published so far. */
+    double modeledRateRadps() { return modelRate; }
 
     /**
      * Learn how much of the commanded velocity the drivetrain makes good: the fused pose's movement over the
@@ -539,6 +736,9 @@ public final class HeadingTracker {
     public double deliveredShare() {
         return delivered;
     }
+
+    /** Diagnostic only: observed rest may quiet the reference, never certify a shot. */
+    public boolean measuredZeroMotionConfirmed() { return measuredZeroMotionConfirmed; }
 
     /** Whether the reference is closing on the aim (outside its noise band) or only moving with its swing. */
     public boolean chasing() {

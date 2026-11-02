@@ -7,7 +7,6 @@ import frc.robot.fieldlab.NumbersCampaigns;
 import frc.lib.catalyst.opmode.CatalystOpMode;
 import frc.lib.catalyst.opmode.CommandOpMode;
 import frc.lib.catalyst.sysid.SysIdRoutine;
-import frc.lib.catalyst.util.Preflight;
 import frc.robot.autos.AutoRoutines;
 import java.util.function.Supplier;
 import org.wpilib.command3.Command;
@@ -41,8 +40,8 @@ public class Robot extends OpModeRobot {
     // WpilogSink has already started DataLogManager (see Numbers); this adds the Driver Station.
     DataLogManager.start();
     DriverStation.startDataLog(DataLogManager.getLog());
-    // Is this robot fit to enable? Read once, at the laptop, before anyone walks to the field.
-    Preflight.run().printToConsole();
+    // Advisory only. Neither findings nor a diagnostic exception may gate startup or enable.
+    AdvisoryPreflight.run();
   }
 
   @Override
@@ -92,19 +91,12 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  @Autonomous(name = "Leave", group = "Numbers",
-              description = "Straight out 1.5 m the way it faces, then X-brake")
-  public static class Leave extends CommandOpMode {
-    public Leave() {
-      super(() -> ROBOT.autonomous("Leave", true, ROBOT.autos::leave));
-    }
-  }
-
-  @Autonomous(name = "Shoot and leave", group = "Numbers",
-              description = "Shoots the preload, aimed, where it is set down, then leaves")
-  public static class ShootAndLeave extends CommandOpMode {
-    public ShootAndLeave() {
-      super(() -> ROBOT.autonomous("Shoot and leave", true, ROBOT.autos::shootAndLeave));
+  @Autonomous(name = "Center back-and-shoot", group = "Numbers",
+              description = "Center start: retreat up to 77 inches, then aimed preload")
+  public static class CenterBackAndShoot extends CommandOpMode {
+    public CenterBackAndShoot() {
+      super(() -> ROBOT.autonomous("Center back-and-shoot", true,
+          ROBOT.autos::centerBackAndShoot));
     }
   }
 
@@ -112,15 +104,6 @@ public class Robot extends OpModeRobot {
   // ported as single straight legs and never run: each leaves its start inside the trench on a
   // diagonal, into the trench's inner wall within the first second (worked out 2026-10-08). The
   // step lists stay in AutoRoutines for whoever gives them real paths.
-
-  @Autonomous(name = "Left shallow 2-sweep", group = "Numbers",
-              description = "Depot side, our side of the line: trench out, bump in")
-  public static class LeftShallowSweep extends CommandOpMode {
-    public LeftShallowSweep() {
-      super(() -> ROBOT.autonomous("Left shallow 2-sweep", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_SHALLOW)));
-    }
-  }
 
   @Autonomous(name = "Left deep 2-sweep", group = "Numbers",
               description = "Depot side, at the centre line: trench out, bump in")
@@ -131,21 +114,111 @@ public class Robot extends OpModeRobot {
     }
   }
 
-  @Autonomous(name = "Right shallow 2-sweep", group = "Numbers",
-              description = "Outpost side, our side of the line: trench out, bump in")
-  public static class RightShallowSweep extends CommandOpMode {
-    public RightShallowSweep() {
-      super(() -> ROBOT.autonomous("Right shallow 2-sweep", true,
-          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_SHALLOW)));
-    }
-  }
-
   @Autonomous(name = "Right deep 2-sweep", group = "Numbers",
               description = "Outpost side, at the centre line: trench out, bump in")
   public static class RightDeepSweep extends CommandOpMode {
     public RightDeepSweep() {
       super(() -> ROBOT.autonomous("Right deep 2-sweep", true,
           () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DEEP)));
+    }
+  }
+
+  @Autonomous(name = "Left deep 1-pass", group = "Numbers",
+              description = "Depot side: one deep collect, bump return, longer volley")
+  public static class LeftDeepOnePass extends CommandOpMode {
+    public LeftDeepOnePass() {
+      super(() -> ROBOT.autonomous("Left deep 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DEEP_ONE_PASS)));
+    }
+  }
+
+  @Autonomous(name = "Right deep 1-pass", group = "Numbers",
+              description = "Outpost side: one deep collect, bump return, longer volley")
+  public static class RightDeepOnePass extends CommandOpMode {
+    public RightDeepOnePass() {
+      super(() -> ROBOT.autonomous("Right deep 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DEEP_ONE_PASS)));
+    }
+  }
+
+  @Autonomous(name = "Left trench preload 1-pass", group = "Numbers",
+              description = "Depot trench: preload, deep pass, central volley, end centre")
+  public static class LeftTrenchPreload extends CommandOpMode {
+    public LeftTrenchPreload() {
+      super(() -> ROBOT.autonomous("Left trench preload 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_TRENCH_PRELOAD)));
+    }
+  }
+
+  @Autonomous(name = "Right trench preload 1-pass", group = "Numbers",
+              description = "Outpost trench: preload, deep pass, central volley, end centre")
+  public static class RightTrenchPreload extends CommandOpMode {
+    public RightTrenchPreload() {
+      super(() -> ROBOT.autonomous("Right trench preload 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_TRENCH_PRELOAD)));
+    }
+  }
+
+  @Autonomous(name = "Right bump start 1-pass", group = "Numbers",
+              description = "Outpost bump start: trench, deep pass, volley, end centre")
+  public static class RightBumpStart extends CommandOpMode {
+    public RightBumpStart() {
+      super(() -> ROBOT.autonomous("Right bump start 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_BUMP_START)));
+    }
+  }
+
+  @Autonomous(name = "Left Dolphin buddy 2-sweep", group = "Numbers",
+              description = "Deep 2-sweep, first spot left 0.6 s sooner (Robodolphins)")
+  public static class LeftDolphin extends CommandOpMode {
+    public LeftDolphin() {
+      super(() -> ROBOT.autonomous("Left Dolphin buddy 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DOLPHIN)));
+    }
+  }
+
+  @Autonomous(name = "Right Dolphin buddy 2-sweep", group = "Numbers",
+              description = "Deep 2-sweep, first spot left 0.6 s sooner (Robodolphins)")
+  public static class RightDolphin extends CommandOpMode {
+    public RightDolphin() {
+      super(() -> ROBOT.autonomous("Right Dolphin buddy 2-sweep", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DOLPHIN)));
+    }
+  }
+
+  @Autonomous(name = "Left trench dip 1-pass", group = "Numbers",
+              description = "Trench start, wait 4.25 s, short dip, trench back, preset volley")
+  public static class LeftTrenchDip extends CommandOpMode {
+    public LeftTrenchDip() {
+      super(() -> ROBOT.autonomous("Left trench dip 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_WIDE_DASH)));
+    }
+  }
+
+  @Autonomous(name = "Right trench dip 1-pass", group = "Numbers",
+              description = "Trench start, wait 4.25 s, short dip, trench back, preset volley")
+  public static class RightTrenchDip extends CommandOpMode {
+    public RightTrenchDip() {
+      super(() -> ROBOT.autonomous("Right trench dip 1-pass", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_WIDE_DASH)));
+    }
+  }
+
+  @Autonomous(name = "Left trench disruptor", group = "Numbers",
+              description = "Depot trench start: tucked bumper curve toward midfield")
+  public static class LeftTrenchDisruptor extends CommandOpMode {
+    public LeftTrenchDisruptor() {
+      super(() -> ROBOT.autonomous("Left trench disruptor", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.LEFT_DISRUPTOR)));
+    }
+  }
+
+  @Autonomous(name = "Right trench disruptor", group = "Numbers",
+              description = "Outpost trench start: tucked bumper curve toward midfield")
+  public static class RightTrenchDisruptor extends CommandOpMode {
+    public RightTrenchDisruptor() {
+      super(() -> ROBOT.autonomous("Right trench disruptor", true,
+          () -> ROBOT.autos.routine(AutoRoutines.Routine.RIGHT_DISRUPTOR)));
     }
   }
 
@@ -182,10 +255,10 @@ public class Robot extends OpModeRobot {
   }
 
   @Utility(name = "System check", group = "Bring-up",
-           description = "Devices, battery, cameras, placeholders, then wheels forward")
-  public static class SystemCheckMode extends BringUp {
+           description = "Read-only advisory device, battery and camera report")
+  public static class SystemCheckMode extends CommandOpMode {
     public SystemCheckMode() {
-      super(ROBOT::systemCheck, true, false);
+      super(ROBOT::systemCheck);
     }
   }
 

@@ -49,14 +49,13 @@ class PlaceholdersTest {
   }
 
   @Test
-  void theRobotsListCoversTheWholeDrivetrain() {
+  void confirmedRollerBusAndIdsAreNotPlaceholders() {
+    // Load the device plan as robot startup does, including the nested mechanism constants.
+    Constants.canPlan();
     List<String> names = Constants.placeholders();
-    // The mechanism buses are wiring until confirmed; the ratios and the wheel are calibration until
-    // measured. If one of these was replaced by a bare number, it was measured - or someone skipped
-    // a step, which is what this test is for. The drivetrain ids and its bus left this list on
-    // 2026-10-06: read from the robot, named per corner in Tuner X.
-    for (String n : List.of("INTAKE_BUS")) {
-      assertTrue(names.contains(n), n + " is no longer a placeholder - was it measured on the robot?");
-    }
+    // Thomas confirmed can_s4, right roller 31 and left roller 50 by live discovery.
+    assertFalse(names.contains("INTAKE_BUS"));
+    assertFalse(names.contains("Mechanisms.INTAKE_RIGHT"));
+    assertFalse(names.contains("Mechanisms.INTAKE_LEFT"));
   }
 }

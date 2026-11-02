@@ -19,14 +19,19 @@ class DriverPresetTest {
   }
 
   @Test
-  void everyPresetIsDrivableAndStartsOnLight() {
+  void everyPresetIsDrivableAndVeteranStartsUnassisted() {
     for (DriverPreset p : DriverPreset.values()) {
       assertTrue(p.speedCap > 0.2 && p.speedCap <= 1.0, p + " cap");
       assertTrue(p.accelMpsSq >= 4.0 && p.decelMpsSq >= p.accelMpsSq, p + ": it stops at least as hard as it launches");
       assertTrue(p.holdKp > 0.0, p + " hold");
-      // FULL adds the bump and trench assists, which have not run on the robot: nobody starts there.
-      assertEquals(AssistLevel.LIGHT, p.assistLevel, p + " starts on LIGHT");
+      // Field steering is opt-in; none of the profiles starts on FULL.
+      assertFalse(p.assistLevel.usesField(), p + " starts without field steering");
     }
+    assertEquals(AssistLevel.LIGHT, DriverPreset.NEUTRAL.assistLevel);
+    assertEquals(AssistLevel.LIGHT, DriverPreset.NEW_DRIVER.assistLevel);
+    assertEquals(AssistLevel.OFF, DriverPreset.VETERAN.assistLevel);
+    assertFalse(DriverPreset.VETERAN.assistLevel.smooths(), "VETERAN must not request heading hold");
+    assertEquals(1.0, DriverPreset.VETERAN.speedCap, "unassisted profile keeps full speed");
     assertTrue(DriverPreset.NEW_DRIVER.speedCap < DriverPreset.NEUTRAL.speedCap, "a new driver gets a lower cap");
     assertTrue(DriverPreset.NEW_DRIVER.accelMpsSq < DriverPreset.NEUTRAL.accelMpsSq, "and a gentler launch");
   }

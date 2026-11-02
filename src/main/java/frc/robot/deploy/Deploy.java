@@ -23,6 +23,7 @@ import frc.robot.config.RobotKind;
 import frc.robot.lib.mechanisms.DifferentialLinearMechanism;
 import frc.robot.lib.mechanisms.TravelGuard;
 import org.wpilib.system.Timer;
+import org.wpilib.driverstation.RobotState;
 
 /**
  * The deploy: a two-motor linear extension that pushes the intake/hopper structure out in front of
@@ -45,10 +46,11 @@ import org.wpilib.system.Timer;
  *       whatever the zero and the limits say, this is what a wrong one looks like.
  * </ul>
  *
- * <p><b>Lengths are 581's inches, and nominal.</b> {@value #MIN_LENGTH_INCHES} is stowed and {@value
- * #MAX_LENGTH_INCHES} is fully out, because the hopper's sequences are written in those numbers. What
+ * <p><b>Lengths are 581's inches, and nominal.</b> {@value #MIN_LENGTH_INCHES} is the inner reference and {@value
+ * #DEPLOYED_LENGTH_INCHES} is fully out, because the hopper's sequences are written in those numbers. What
  * the two mean on this robot is wherever the hand travel put them; a length between them is the same
- * share of the way.
+ * share of the way. Normal powered retraction stops at {@value #STOW_LENGTH_INCHES}; the original
+ * inner reference remains exclusively for encoder zero and travel measurement.
  *
  * <p>Two {@link TalonFX} motors are coupled to the same carriage but mounted opposed, so they run
  * through a Phoenix&nbsp;6 {@link DifferentialMechanism}: the average axis carries the length, the
@@ -60,27 +62,34 @@ import org.wpilib.system.Timer;
 public class Deploy {
   // --- Travel ---
 
-  /** Fully extended (intake) length, inches. (581 DeployConfig.MAX_LENGTH) */
+  /** Original calibration reference; never change it to adjust the operational intake target. */
   public static final double MAX_LENGTH_INCHES = 11.8;
+  /** Wider collection opening, independent of the original calibrated stop-to-stop geometry. */
+  public static final double DEPLOYED_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.80;
+  /** Optional teleop combo reach; does not change the default or the calibrated geometry. */
+  public static final double MAX_OPERATIONAL_LENGTH_INCHES = MAX_LENGTH_INCHES + 0.95;
 
-  /** Stowed, and the floor of every command. (581 MIN_LENGTH, and DeployState.STOW since 84074ccc) */
+  /** Original inner reference; retained for encoder zero and measured-travel scaling. */
   public static final double MIN_LENGTH_INCHES = 5.0;
 
-  private static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES;
+  /** October 9: 0.5 inch farther inward than the previous bumper-flush stop, still 2 inches out. */
+  public static final double STOW_LENGTH_INCHES = MIN_LENGTH_INCHES + 2.0;
+  /** User-approved bump-only partial retraction; trenches still require exact full stow. */
+  public static final double BUMP_READY_LENGTH_INCHES = 10.5;
 
-  /** How far inside each physical end the commanded range stops, inches. */
+  /** Original calibration endpoint margin, retained independently of the operational target. */
   static final double END_MARGIN_INCHES = 0.15;
 
   /** Where the carriage sits when it rests on its inner end: where the robot is switched on. */
   static final double REST_INCHES = MIN_LENGTH_INCHES - END_MARGIN_INCHES;
 
-  /** As far out as it is ever sent or allowed: the nominal lengths end here. */
+  /** Original outer calibration reference; the operational target is separate. */
   static final double FAR_INCHES = MAX_LENGTH_INCHES + END_MARGIN_INCHES;
 
   /**
-   * How much of the measured travel the lengths are laid over. The rest is kept clear at the outer end,
-   * so fully out stops this far short of the printed stop (about six rack teeth on Numbers). Asked for
-   * on the robot, 2026-10-06: the intake must not go all the way out.
+   * Original fraction of measured travel used to define the calibration references. Preserve it when
+   * changing the operational target, so stored motor travel continues to map to the same positions.
+   * The operational target and its hardware soft limit still stop short of the printed outer stop.
    */
   public static final double EXTEND_SHARE = 0.85;
 
@@ -95,6 +104,8 @@ public class Deploy {
 
   /** The most the voltage loop may apply either way, volts. First value on the robot: gentle. */
   private static final double PEAK_VOLTS = 3.0;
+  /** Faster outward carriage motion; reverse remains gentle with the existing travel/stall guards. */
+  static final double EXTEND_PEAK_VOLTS = 4.0;
 
   /**
    * The motor controllers' own limits: just outside the commanded range, and short of both ends. At
@@ -189,7 +200,7 @@ public class Deploy {
         .withVoltage(PRO_LICENSED
             ? new com.ctre.phoenix6.configs.VoltageConfigs()
             : new com.ctre.phoenix6.configs.VoltageConfigs()
-                .withPeakForwardVoltage(PEAK_VOLTS).withPeakReverseVoltage(-PEAK_VOLTS))
+                .withPeakForwardVoltage(EXTEND_PEAK_VOLTS).withPeakReverseVoltage(-PEAK_VOLTS))
         .withSlot0(PRO_LICENSED ? AVERAGE_GAINS : AVERAGE_GAINS_VOLTS)
         .withSlot1(PRO_LICENSED ? DIFFERENCE_GAINS : DIFFERENCE_GAINS_VOLTS)
         .withSlot2(PRO_LICENSED ? DIFFERENCE_GAINS_FIX_DESYNC : DIFFERENCE_GAINS_FIX_DESYNC_VOLTS);
@@ -223,10 +234,10 @@ public class Deploy {
   private ControlMode controlMode = ControlMode.POSITION;
 
   /** The length last asked for, clamped to the range. */
-  private double askedInches = MAX_LENGTH_INCHES;
+  private double askedInches = DEPLOYED_LENGTH_INCHES;
 
   /** The length being driven to: what was asked, or where it stalled while that is held. */
-  private double goalInches = MAX_LENGTH_INCHES;
+  private double goalInches = DEPLOYED_LENGTH_INCHES;
 
   /** When true, {@link #periodic()} holds the motors neutral instead of a position. */
   private boolean idling = false;
@@ -237,12 +248,17 @@ public class Deploy {
   /** Where the zero came from, for the pit: nothing yet, the boot assumption, a kept count, a person. */
   private String zeroFrom = "NONE";
 
-  /** The furthest out it goes while a stall is held; {@link #MAX_LENGTH_INCHES} otherwise. */
-  private double stallLimitInches = MAX_LENGTH_INCHES;
+  /** The furthest out it goes while a stall is held; {@link #MAX_OPERATIONAL_LENGTH_INCHES} otherwise. */
+  private double stallLimitInches = MAX_OPERATIONAL_LENGTH_INCHES;
 
   private double lastLengthInches = Double.NaN;
   private double lastLengthTime = Double.NaN;
   private boolean saidUncalibrated = false;
+  private final RetractionAdvisory retractionAdvisory = new RetractionAdvisory();
+  private final DeployRetractionRecovery retractionRecovery = new DeployRetractionRecovery();
+  private java.util.function.BooleanSupplier stowRecoveryAllowed = () -> false;
+  private DeployRetractionRecovery.Result recoveryOutput =
+      new DeployRetractionRecovery.Result(false, false, 0, 0, "INACTIVE");
 
   /** The encoders have been given their count for this run of the robot code ({@link #startUp()}). */
   private boolean started = false;
@@ -289,7 +305,7 @@ public class Deploy {
         new DifferentialMechanism<>(
             TalonFX::new,
             new DifferentialMotorConstants<TalonFXConfiguration>()
-                .withCANBusName(Constants.phoenixBus(Constants.EXTENDER_BUS).getName())
+                .withNetwork(Constants.phoenixBus(Constants.EXTENDER_BUS))
                 .withLeaderId(Constants.Mechanisms.DEPLOY_LEADER)
                 .withFollowerId(Constants.Mechanisms.DEPLOY_FOLLOWER)
                 .withAlignment(MotorAlignmentValue.Opposed)
@@ -302,7 +318,7 @@ public class Deploy {
         new DifferentialLinearMechanism(
             differentialMechanism,
             DifferentialLinearMechanism.Config.builder()
-                .range(MIN_LENGTH_INCHES, MAX_LENGTH_INCHES)
+                .range(STOW_LENGTH_INCHES, MAX_OPERATIONAL_LENGTH_INCHES)
                 .tolerance(POSITION_TOLERANCE_INCHES)
                 .differenceHold(0.0)
                 .torqueCurrent(PRO_LICENSED)
@@ -381,8 +397,8 @@ public class Deploy {
   /** The motor controllers' limits, and a clean slate for the stall cut-out. */
   private void armLimits() {
     mechanism.setSoftLimits(
-        MIN_LENGTH_INCHES - SOFT_LIMIT_SLACK_INCHES, MAX_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
-    stallLimitInches = MAX_LENGTH_INCHES;
+        STOW_LENGTH_INCHES, MAX_OPERATIONAL_LENGTH_INCHES + SOFT_LIMIT_SLACK_INCHES);
+    stallLimitInches = MAX_OPERATIONAL_LENGTH_INCHES;
     stall.reset();
     retry.reset();
     lastLengthInches = Double.NaN;
@@ -507,7 +523,7 @@ public class Deploy {
         "intake travel %.2f motor rotations (%.1f rack teeth) end to end; saved. It is now at %.1f in "
             + "of %.1f to %.1f.%s",
         travel, travel * RACK_TEETH_PER_MOTOR_ROTATION, getLengthInches(), MIN_LENGTH_INCHES,
-        MAX_LENGTH_INCHES, direction));
+        DEPLOYED_LENGTH_INCHES, direction));
   }
 
   /** The two sides' average count in motor rotations, at the scale now in use. */
@@ -519,7 +535,7 @@ public class Deploy {
 
   /**
    * Command an extension length in inches with plain position control. The value is clamped to
-   * {@code [MIN_LENGTH_INCHES, MAX_LENGTH_INCHES]} - and to where it last stalled extending - and
+   * {@code [STOW_LENGTH_INCHES, MAX_OPERATIONAL_LENGTH_INCHES]} - and to where it last stalled extending - and
    * the request is <b>refused</b> (no-op) until there is a zero.
    */
   public void setLengthInches(double inches) {
@@ -564,7 +580,7 @@ public class Deploy {
     controlMode = ControlMode.DESYNC_FIX;
     idling = false;
     // 581 FIX_DIFFERENTIAL_DESYNC == MAX_LENGTH: drive to full extension on Slot 2.
-    askedInches = MAX_LENGTH_INCHES;
+    askedInches = DEPLOYED_LENGTH_INCHES;
     goalInches = limit(askedInches);
     actuate();
   }
@@ -584,7 +600,7 @@ public class Deploy {
    * unhomed or idling — nothing downstream can wait on the deploy and think it arrived.
    */
   public boolean atGoal() {
-    return mechanism.isHomed() && !idling && mechanism.atLength(goalInches);
+    return mechanism.isHomed() && !idling && !holdingBelowStow() && mechanism.atLength(goalInches);
   }
 
   /**
@@ -593,7 +609,7 @@ public class Deploy {
    * retracted) and vision uses it for camera-occlusion. (581 {@code isFullyExtended()}.)
    */
   public boolean isFullyExtended() {
-    return mechanism.isHomed() && mechanism.atLength(MAX_LENGTH_INCHES);
+    return mechanism.isHomed() && mechanism.atLength(DEPLOYED_LENGTH_INCHES);
   }
 
   /** True when the deploy is retracted to its stow length (both motors within tolerance). */
@@ -601,9 +617,32 @@ public class Deploy {
     return mechanism.isHomed() && mechanism.atLength(STOW_LENGTH_INCHES);
   }
 
+  /** Fresh calibrated carriage clearance for the wider bump lane, never for trench clearance. */
+  public boolean isBumpReady() {
+    var motors = mechanism.getDifferentialMechanism();
+    return hand == null && RetractionAdvisory.bumpReady(
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds(), calibrated, mechanism.isHomed(),
+        cachedRetractionSide(motors.getLeader()), cachedRetractionSide(motors.getFollower()));
+  }
+
+  /** Cached calibrated position evidence, not the mechanism's looser 0.25-inch arrival flag. */
+  public record PositionFeedback(double leaderInches, double followerInches, boolean trusted) {}
+
+  public PositionFeedback getPositionFeedback() {
+    var motors = mechanism.getDifferentialMechanism();
+    var leader = cachedRetractionSide(motors.getLeader());
+    var follower = cachedRetractionSide(motors.getFollower());
+    boolean trusted = hand == null && calibrated && mechanism.isHomed()
+        && RetractionAdvisory.pairedFresh(com.ctre.phoenix6.Utils.getCurrentTimeSeconds(), leader, follower)
+        && leader.inches() >= MIN_LENGTH_INCHES - .25 && follower.inches() >= MIN_LENGTH_INCHES - .25
+        && leader.inches() <= MAX_OPERATIONAL_LENGTH_INCHES + .25
+        && follower.inches() <= MAX_OPERATIONAL_LENGTH_INCHES + .25;
+    return new PositionFeedback(leader.inches(), follower.inches(), trusted);
+  }
+
   /** Whether it stalled extending and is being held there before it tries again. */
   public boolean stalledExtending() {
-    return stallLimitInches < MAX_LENGTH_INCHES;
+    return stallLimitInches < MAX_OPERATIONAL_LENGTH_INCHES;
   }
 
   /** Stalls extending in a row, since the last extension that arrived. */
@@ -622,11 +661,31 @@ public class Deploy {
     actuate();
   }
 
+  /** Owning manager must positively identify ordinary stow, never scoring compaction at seven inches. */
+  public void setStowRecoveryAllowed(java.util.function.BooleanSupplier allowed) {
+    stowRecoveryAllowed = java.util.Objects.requireNonNull(allowed);
+  }
+
+  private boolean recoveryAllowed() {
+    return RobotState.isEnabled() && calibrated && mechanism.isHomed() && hand == null && !idling
+        && !holdingBelowStow() && controlMode == ControlMode.POSITION
+        && Math.abs(askedInches - STOW_LENGTH_INCHES) < 1e-6 && stowRecoveryAllowed.getAsBoolean();
+  }
+
+  // Shared production input seam: deterministic native tests provide confirmed feedback because
+  // Phoenix's differential sim instantly arrives and cannot physically model a carriage bind.
+  void updateRetractionRecovery(double now, boolean confirmedStall,
+      RetractionAdvisory.Side left, RetractionAdvisory.Side right) {
+    recoveryOutput = retractionRecovery.update(now, recoveryAllowed(), RobotState.isAutonomous(),
+        confirmedStall, limit(MAX_OPERATIONAL_LENGTH_INCHES), left, right);
+  }
+
   /** Read the encoders, watch for a stall, and re-assert the current intent (or neutral). Call every loop. */
   public void periodic() {
     mechanism.periodic();
 
     if (hand != null) {
+      retractionAdvisory.reset();
       hand.add(motorRotations());
       handLeader.add(mechanism.getLeaderPosition() * rotationsPerInch);
       handFollower.add(mechanism.getFollowerPosition() * rotationsPerInch);
@@ -644,13 +703,18 @@ public class Deploy {
     // 581: a fresh zero always ends at INTAKE (full extension). Drive there once it lands.
     if (mechanism.isHomed() && !wasHomed) {
       controlMode = ControlMode.POSITION;
-      askedInches = MAX_LENGTH_INCHES;
+      askedInches = DEPLOYED_LENGTH_INCHES;
       goalInches = limit(askedInches);
       idling = false;
     }
     wasHomed = mechanism.isHomed();
 
     watchForStall();
+    updateRetractionAdvisory();
+    var motors = mechanism.getDifferentialMechanism();
+    updateRetractionRecovery(com.ctre.phoenix6.Utils.getCurrentTimeSeconds(),
+        retractionAdvisory.result().stalled(), cachedRetractionSide(motors.getLeader()),
+        cachedRetractionSide(motors.getFollower()));
     actuate();
     publish();
   }
@@ -665,7 +729,8 @@ public class Deploy {
    * re-zero there: a jam half-way would then move every limit by half the travel.
    *
    * <p>Only extending. Retracting presses on the fuel on purpose (the compaction squeeze); there
-   * 581's 35 A cap and the motor controllers' lower limit are the guard.
+   * the native 50 A stator limit remains the guard. Retraction diagnostics below are advisory only;
+   * they never change the requested squeeze, encoder trust, or motor output.
    */
   private void watchForStall() {
     double now = Timer.getTimestamp();
@@ -676,9 +741,9 @@ public class Deploy {
     }
     lastLengthInches = length;
     lastLengthTime = now;
-    if (stallLimitInches < MAX_LENGTH_INCHES && !retry.holding(now)) {
+    if (stallLimitInches < MAX_OPERATIONAL_LENGTH_INCHES && !retry.holding(now)) {
       // The hold is over: it may try for what was asked again.
-      stallLimitInches = MAX_LENGTH_INCHES;
+      stallLimitInches = MAX_OPERATIONAL_LENGTH_INCHES;
       stall.reset();
     }
     goalInches = limit(askedInches);
@@ -698,7 +763,7 @@ public class Deploy {
           "the intake stalled extending at %.1f in (of %.1f), %d time(s) in a row, and has stopped "
               + "pushing; it tries again shortly. If the robot was switched on with the intake out, its "
               + "zero is wrong: stow it and run Bring-up > Zero intake here.",
-          length, MAX_LENGTH_INCHES, retry.stalls()));
+          length, DEPLOYED_LENGTH_INCHES, retry.stalls()));
     }
   }
 
@@ -722,9 +787,48 @@ public class Deploy {
     CatalystLog.log("Deploy/ZeroFrom", zeroFrom);
     CatalystLog.log("Deploy/StalledExtending", stalledExtending());
     CatalystLog.log("Deploy/StallsInARow", (double) retry.stalls());
+    var retraction = retractionAdvisory.result();
+    CatalystLog.log("Deploy/StalledRetracting", retraction.stalled());
+    CatalystLog.log("Deploy/LeaderStalledRetracting", retraction.leaderStalled());
+    CatalystLog.log("Deploy/FollowerStalledRetracting", retraction.followerStalled());
+    CatalystLog.log("Deploy/RetractionSideMismatch", retraction.sideMismatch());
+    CatalystLog.log("Deploy/RetractionSamplesFresh", retraction.samplesFresh());
+    CatalystLog.log("Deploy/RetractionBlocker", retraction.blocker());
+    CatalystLog.log("Deploy/RetractionRecovery", recoveryOutput.state());
+    CatalystLog.log("Deploy/RetractionRecoveryAttempts", (double) recoveryOutput.attempts());
+    CatalystLog.log("Deploy/AskedInches", askedInches);
+    CatalystLog.log("Deploy/EffectiveGoalInches", recoveryOutput.override() ? recoveryOutput.goalInches() : goalInches);
     CatalystLog.log("Deploy/TravelMotorRotations",
         rotationsPerInch * ((calibrated ? STOP_INCHES : FAR_INCHES) - REST_INCHES));
     CatalystLog.log("Deploy/MotorRotations", motorRotations());
+  }
+
+  private void updateRetractionAdvisory() {
+    double now = com.ctre.phoenix6.Utils.getCurrentTimeSeconds();
+    var motors = mechanism.getDifferentialMechanism();
+    retractionAdvisory.update(now,
+        RobotState.isEnabled() && calibrated && mechanism.isHomed() && !idling
+            && !holdingBelowStow(),
+        goalInches, cachedRetractionSide(motors.getLeader()),
+        cachedRetractionSide(motors.getFollower()));
+  }
+
+  private static RetractionAdvisory.Side cachedRetractionSide(TalonFX motor) {
+    // mechanism.periodic() has already refreshed these exact Phoenix position/current inputs.
+    // Derive velocity per side from successive capture times; the average can hide a bound side.
+    var position = motor.getPosition(false);
+    var current = motor.getStatorCurrent(false);
+    double positionAge = position.getTimestamp().getLatency();
+    double currentAge = current.getTimestamp().getLatency();
+    boolean fresh = position.getStatus().isOK() && current.getStatus().isOK()
+        && position.getTimestamp().isValid() && current.getTimestamp().isValid()
+        && Double.isFinite(positionAge) && positionAge >= 0
+        && positionAge <= RetractionAdvisory.MAX_SAMPLE_AGE_SECONDS
+        && Double.isFinite(currentAge) && currentAge >= 0
+        && currentAge <= RetractionAdvisory.MAX_SAMPLE_AGE_SECONDS
+        && Math.abs(positionAge - currentAge) <= RetractionAdvisory.MAX_SAMPLE_SKEW_SECONDS;
+    return new RetractionAdvisory.Side(position.getValueAsDouble(), current.getValueAsDouble(),
+        position.getTimestamp().getTime(), fresh);
   }
 
   /**
@@ -733,11 +837,20 @@ public class Deploy {
    * running. No-op without a zero — the mechanism holds neutral itself then.
    */
   private void actuate() {
+    if (!recoveryAllowed()) {
+      retractionRecovery.reset();
+      recoveryOutput = new DeployRetractionRecovery.Result(false, false, 0, 0, "INACTIVE");
+    }
     if (!mechanism.isHomed()) {
       return;
     }
-    if (idling) {
+    if (idling || holdingBelowStow()) {
       mechanism.neutral();
+      return;
+    }
+    if (recoveryOutput.override()) {
+      if (recoveryOutput.neutral()) mechanism.neutral();
+      else mechanism.setPosition(limit(recoveryOutput.goalInches()));
       return;
     }
     switch (controlMode) {
@@ -745,5 +858,10 @@ public class Deploy {
       case MOTION_MAGIC -> mechanism.setMotionMagicPosition(goalInches);
       case DESYNC_FIX -> mechanism.fixDifferentialDesync(goalInches);
     }
+  }
+
+  /** A stall on the way out from the physical zero must not be clamped into continued pushing. */
+  private boolean holdingBelowStow() {
+    return stallLimitInches < STOW_LENGTH_INCHES && retry.holding(Timer.getTimestamp());
   }
 }

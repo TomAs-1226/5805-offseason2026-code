@@ -1,6 +1,7 @@
 package frc.robot.autos;
 
 import java.util.List;
+import java.util.function.IntPredicate;
 
 /**
  * Follows a path of {@link PathPoint}s without stopping at each one: where the robot should be
@@ -13,7 +14,8 @@ import java.util.List;
  * a whole path through it and look at every pose.
  *
  * <p><b>How it drives.</b> Progress is the distance along the path of the point nearest the robot, and
- * only moves forward. The robot steers at a point a little further along (further when it is going
+ * normally moves forward; a substantial backward displacement reacquires a bounded local stretch.
+ * The robot steers at a point a little further along (further when it is going
  * faster), which pulls it back onto the path and rounds the corners. The speed is the lowest of: the
  * leg's own cap, what the next corners and the end allow given how hard the robot may brake, and what
  * it may have accelerated to since the last loop.
@@ -23,7 +25,8 @@ import java.util.List;
  *
  * <ul>
  *   <li>Further than {@link #OFF_PATH_M} from the path, it stops steering ahead and comes straight
- *       back to the nearest point of what is left, slowly, then carries on from there.
+ *       back to its local stretch, slowly, then carries on from there. It never jumps to a distant
+ *       later segment just because that segment runs nearby.
  *   <li>A point with a {@link PathPoint#gateM() gate} is the mouth of somewhere narrow. The robot does
  *       not pass it until it is on the line and square; until then it holds at the gate and lines up.
  *       Cutting back onto the path diagonally is fine in the open and is how a robot meets a trench
@@ -42,7 +45,7 @@ public final class PathFollower {
      */
     public record Limits(double accelMps2, double decelMps2, double cornerFloorMps, double endToleranceM) {
         /** First values for Numbers: well inside what a 60 kg swerve on carpet does. */
-        public static final Limits DEFAULT = new Limits(3.0, 3.0, 0.7, 0.07);
+        public static final Limits DEFAULT = new Limits(3.5, 4.0, 0.7, 0.07);
     }
 
     /**
@@ -69,7 +72,11 @@ public final class PathFollower {
     private static final double END_KP = 3.5;
     /** How far ahead of the last known progress the nearest point is searched for, while on the path. */
     private static final double SEARCH_AHEAD_M = 1.2;
-    /** A tight gate (a trench) wants the heading this close; a loose one (a bump) twice it. */
+    /** A collision may move the robot behind its last projection, but cannot skip arbitrary legs. */
+    private static final double SEARCH_BACK_M = 1.2;
+    private static final double REWIND_MIN_M = 0.15;
+    private static final double REWIND_IMPROVEMENT_M = 0.10;
+    /** Default gates require heading alignment; an explicit open-bump policy can waive it. */
     private static final double GATE_HEADING_DEG = 5.0;
     private static final double TIGHT_GATE_M = 0.15;
 
@@ -115,12 +122,40 @@ public final class PathFollower {
         return at[index];
     }
 
+    /** Gate-to-exit corridor, including half a bumper body: backing up here is unsafe. */
+    public boolean inGateCrossing(double x, double y) {
+        final double bodyMarginM = 0.5;
+        for (int i = 1; i < points.size() - 1; i++) {
+            PathPoint entry = points.get(i);
+            if (entry.gateM() <= 0.0) {
+                continue;
+            }
+            PathPoint exit = points.get(i + 1);
+            double dx = exit.x() - entry.x();
+            double dy = exit.y() - entry.y();
+            double length = Math.hypot(dx, dy);
+            if (length < 1e-9) {
+                continue;
+            }
+            double along = ((x - entry.x()) * dx + (y - entry.y()) * dy) / length;
+            double across = Math.abs((x - entry.x()) * dy - (y - entry.y()) * dx) / length;
+            if (along >= -bodyMarginM && along <= length + bodyMarginM
+                    && across <= entry.gateM() + bodyMarginM) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Back to the start, standing still. */
     public void reset() {
         progress = 0.0;
         commanded = 0.0;
         gateCleared = -1;
     }
+
+    /** Stop motion during unknown navigation without forgetting progress or cleared entry gates. */
+    void pauseMotion() { commanded = 0.0; }
 
     /**
      * The last gate the robot went through lined up. A gate is passed by being lined up at it, not by
@@ -149,6 +184,17 @@ public final class PathFollower {
      *     A loose gate, a bump, does not ask.
      */
     public Output update(double x, double y, double headingDeg, double dtSeconds, boolean tightGatesOpen) {
+        return update(x, y, headingDeg, dtSeconds, index -> tightGatesOpen);
+    }
+
+    /** Per-authored-gate prerequisites: a bump clearance cannot open a different trench gate. */
+    public Output update(double x, double y, double headingDeg, double dtSeconds, IntPredicate tightGateOpen) {
+        return update(x, y, headingDeg, dtSeconds, tightGateOpen, gate -> true);
+    }
+
+    /** An open bump may require position alignment without a stationary yaw alignment. */
+    public Output update(double x, double y, double headingDeg, double dtSeconds,
+            IntPredicate tightGateOpen, IntPredicate headingRequired) {
         double offPath = locate(x, y);
         int leg = legAt(progress);
         PathPoint end = points.get(points.size() - 1);
@@ -175,9 +221,11 @@ public final class PathFollower {
         if (gate >= 0) {
             PathPoint g = points.get(gate);
             double headingOff = Math.abs(Math.IEEEremainder(g.headingDeg() - headingDeg, 360.0));
-            double headingTol = g.gateM() <= TIGHT_GATE_M ? GATE_HEADING_DEG : 2 * GATE_HEADING_DEG;
+            double headingTol = GATE_HEADING_DEG;
             boolean tight = g.gateM() <= TIGHT_GATE_M;
-            boolean linedUp = offPath <= g.gateM() && headingOff <= headingTol && (tightGatesOpen || !tight);
+            boolean linedUp = offPath <= g.gateM() && Double.isFinite(headingDeg)
+                    && (!headingRequired.test(gate) || headingOff <= headingTol)
+                    && (!tight || tightGateOpen.test(gate));
             if (linedUp && at[gate] - progress < GATE_REACHED_M) {
                 gateCleared = gate;
             }
@@ -276,33 +324,57 @@ public final class PathFollower {
     }
 
     /**
-     * Moves the progress to the nearest point of the path at or ahead of where it was, and says how far
-     * from the path the robot is. It looks a short way ahead; a robot that turns out to be far from that
-     * stretch has been knocked off, and then the whole of what is left is looked at - never what is
-     * behind, so it does not go back for a part of the path it has done. It also never looks past a
-     * gate it has not reached: a robot shoved alongside a trench must not decide it is already through.
+     * Project only onto a bounded local stretch. Ordinary tracking advances; a substantially better
+     * projection behind the robot's former progress reacquires after a collision. A recently cleared
+     * entry gate becomes active again if the robot has physically been pushed behind its entry plane.
      */
     private double locate(double x, double y) {
+        boolean rearmed = rearmEntryGate(x, y);
         int gate = nextGate();
         double furthest = gate >= 0 ? at[gate] : lengthM();
         double limit = Math.min(furthest, progress + SEARCH_AHEAD_M);
-        double[] near = nearest(x, y, limit);
-        if (near[1] > OFF_PATH_M) {
-            double[] wide = nearest(x, y, furthest);
-            if (wide[1] < near[1]) {
-                near = wide;
-            }
+        double[] near = nearest(x, y, progress, limit);
+        double[] local = nearest(x, y, Math.max(0.0, progress - SEARCH_BACK_M), limit);
+        if (rearmed || (local[0] < progress - REWIND_MIN_M && local[1] + REWIND_IMPROVEMENT_M < near[1])) {
+            near = local;
+            commanded = 0.0;
         }
         progress = near[0];
         return near[1];
     }
 
-    /** {nearest progress, its distance from the robot} over the path from the current progress to a limit. */
-    private double[] nearest(double x, double y, double limit) {
-        double best = progress;
+    private boolean rearmEntryGate(double x, double y) {
+        if (gateCleared < 1 || progress - at[gateCleared] > SEARCH_BACK_M) {
+            return false;
+        }
+        PathPoint gate = points.get(gateCleared);
+        PathPoint before = points.get(gateCleared - 1);
+        double dx = gate.x() - before.x();
+        double dy = gate.y() - before.y();
+        double length = Math.hypot(dx, dy);
+        if (length < 1e-9 || Math.hypot(x - gate.x(), y - gate.y()) > SEARCH_BACK_M) {
+            return false;
+        }
+        double beyond = ((x - gate.x()) * dx + (y - gate.y()) * dy) / length;
+        if (beyond < -GATE_REACHED_M) {
+            progress = Math.min(progress, Math.max(0.0, at[gateCleared] - GATE_REACHED_M));
+            int previous = gateCleared - 1;
+            while (previous >= 0 && points.get(previous).gateM() <= 0.0) {
+                previous--;
+            }
+            gateCleared = previous;
+            commanded = 0.0;
+            return true;
+        }
+        return false;
+    }
+
+    /** {nearest progress, its distance from the robot} over a bounded stretch of the path. */
+    private double[] nearest(double x, double y, double from, double limit) {
+        double best = from;
         double bestDist = Double.MAX_VALUE;
         for (int i = 0; i < at.length - 1; i++) {
-            if (at[i + 1] < progress || at[i] > limit) {
+            if (at[i + 1] < from || at[i] > limit) {
                 continue;
             }
             PathPoint a = points.get(i);
@@ -312,7 +384,7 @@ public final class PathFollower {
                 continue;
             }
             double t = ((x - a.x()) * (b.x() - a.x()) + (y - a.y()) * (b.y() - a.y())) / (len * len);
-            double s = Math.clamp(at[i] + Math.clamp(t, 0.0, 1.0) * len, progress, Math.max(progress, limit));
+            double s = Math.clamp(at[i] + Math.clamp(t, 0.0, 1.0) * len, from, Math.max(from, limit));
             double[] p = pointAt(s);
             double dist = Math.hypot(p[0] - x, p[1] - y);
             if (dist < bestDist) {

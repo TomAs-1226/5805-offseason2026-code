@@ -2,11 +2,15 @@ package frc.robot;
 
 import org.wpilib.framework.RobotBase;
 
-/** Do not add anything here. */
+/** Select one complete lifecycle at startup; the original 2027 OpMode path remains available. */
 public final class Main {
     private Main() {}
 
     public static void main(String... args) {
-        RobotBase.startRobot(Robot.class);
+        if (DriverStationCompatibility.isNi()) {
+            RobotBase.startRobot(NiDriverStationRobot::new);
+        } else {
+            RobotBase.startRobot(Robot::new);
+        }
     }
 }

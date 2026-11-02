@@ -1,5 +1,40 @@
 # What the port found
 
+## October 27: offline heading and auto candidate
+
+Last deployed build is `685f5f4`; this candidate is prepared offline for the next deployment.
+The reported Red Deep Right two-pass issue was wrong shooter direction after the bump; user did not
+identify the pass and no physical log exists. First upgrade needs independent disabled MT1 or known
+autostart/driver-reset heading reference. Subsequent offline deploys use a one-shot checkpoint
+bounded to same OS boot, matching target and 120 s; missing/invalid checkpoint is advisory and does
+not block loading or DS enable. Deep X is 7.30 m; the ineffective intermediate point is removed and
+the unchanged corridor/full-outline/plant/shove/deadline bounds pass. 187 unique targeted checks
+are verified across scoped runs (not the full suite); 11 Python deploy tests, 13 heading tests,
+focused 40 tests and assembly pass. Stock maps were restored/read back October 27. Current
+continuous-pass agitation (`79b444a`) supersedes older October 12 double-pass notes; floor/feeder
+shooting voltage is 13/12 V. Simulation does not verify physical loaded scoring.
+
+## October 15: deployed sideways bump crossings
+
+The latest [auto crossing candidate](AUTO_DEPLOYED_BUMP_2026-10-15.md) supersedes the older
+square-heading/tuck-before-bump descriptions below. Sweep bump crossings retain intake extension
+and correct position without a mandatory bump-facing turn. Initial trench stow, normal shot
+agitation and physical/navigation protections remain. Robot validation/deployment is outstanding.
+
+October 10 Q24: Thomas confirmed a slipping left intake pulley and authorized right-only CAN 31
+on can_s4. CAN 50 stays neutral; Find motor refuses it. See the field follow-up for log evidence,
+limits, repair/restoration instructions and the required one-ball check.
+
+Current Q7 follow-up (October 10): whole-body bump clearance and bounded traversal momentum,
+OUT-triggered autonomous collection with cleanup, and an explicit guarded manual-shuttle chord.
+Evidence and current controls: [Field follow-up](FIELD_FOLLOWUP_2026-10-10.md). The historical port
+notes below do not describe every behavior of the game-day branch.
+
+The next batch adds a collection-only +1 V boost after two continuous enabled seconds, with reset
+on stopping/mode changes/disable and a 10 V ceiling. Normal scoring's separate 1555/1560 trim
+reduces about 5 RPM at 1560 without changing shuttle or the physical table; the offline tuner
+accounts for it when saving points and supports original-baseline restoration.
+
 Numbers was ported from team 581's code in July, onto Catalyst 1.x on the roboRIO (the `main` branch);
 this `systemcore` line starts from the mechanical WPILib 2027 port of 2026-08-25 (commit c3bb85e). On
 2026-09-18 the port was audited against 581's then-current code
@@ -409,3 +444,129 @@ power-on, and this is that scheme.
   - The stall thresholds are first guesses, to check on the robot: intake 15 A, 0.5 in/s, 0.25 s; hood
     15 A, 2 deg/s, 0.25 s.
   - The hood's travel check assumes 581's 119.35:1 gearing.
+## 2026-10-08: live rear Limelight configuration (initial snapshot; later superseded)
+
+Hardware Manager observed the Limelight 4 at `10.58.5.13` (`limelight-right`), OS 2026.0, Systemcore slot 0. It saved hostname `shooter` and static `10.58.5.11/24`, gateway `10.58.5.1`; camera is now connected and healthy at the configured name/address. Pipeline 0 is Classic36h11, 165.1 mm marker, Full 3D on; the welded field map upload returned HTTP 200. Saved classic UI mount: forward -0.32100012 m, right -0.00000508 m, up 0.4103624 m, roll 0°, pitch +20°, yaw 180°. This matches the 581 rear geometry. This initial live snapshot showed `NO_TARGETS`, localization `LOST`, and `Seeded=false`; a later moving-shot recording superseded this status with fresh trusted pose and tag 10 visible in 62 of 67 SCORE samples. That short interval does not establish full competition validation or scoring accuracy. Source/config evidence: `outputs/shop-live/camera-applied-settings.json` and `outputs/camera-setup.md`.
+
+## 2026-10-08: shooter flywheel model update
+
+Thomas supplied a 4 in diameter, 0.98 lb 316 stainless flywheel with reported inertia 2.7 lb·in². It spins three times faster than the shooter drum. The added reflected drum inertia is 0.0071111436 kg·m²; total drum-reflected inertia is 0.0110111436 kg·m². Shooter MOI and simulation model were updated; drum gear ratio, gains and RPM conversion were not changed. See `outputs/shop-live/added-flywheel.json`.
+
+## 2026-10-08: mass, practice wheels and shot-test setup
+
+Thomas reports robot mass including battery and bumpers as 139.8 lb (63.411733326 kg); the source mass value is updated. Chassis MOI remains the uniform-box estimate, and COM height is still a placeholder. The current rubber practice-wheel radius is 1.98 in. Defer slip-current calibration until competition WCP tread wheels are fitted; leave the 120 A placeholder in place until measured. A later telemetry snapshot shows hood homing `IDLE`, superseding the earlier `UNHOMED` report; verify it remains homed before motion. The short moving-score test had fresh trusted pose with tag 10 visible in 62/67 SCORE samples. It did not record FEED or FORCE_SCORE, and observed scoring accuracy plus full competition validation remain incomplete.
+
+
+## 2026-10-08: reported shuttle test and pending intake changes
+
+Thomas reports the shuttle/moving-shot test succeeded. The 7.5 in command minimum and reverse soft limit nominally leave the intake 2.5 in outward from the former fully-in reference; confirm bumper-flush alignment on the robot; physical minimum/REST/travel mapping remain 5 in / 4.85 in / measured travel. Normal and auto/manual stow stop at the operational minimum; agitation never retracts fully in. Validated source starts one inward agitation sweep during held-shot PREPARE only, with finite positive requested RPM and flywheel speed 95–105% of request; it runs the hopper floor at 2 V with the existing 4 V intake retract assist and feeder at 0, then first SCORE latches and pauses through later interruptions. The default duration is 2.4 s, but the robot tuning file retains 2.7 s and needs a disabled update at the next shop. Source/build/installDist validation passed 25 focused tests, including the final travel-setup and trench-auto regressions. Simulation auto timing was first shot 7.17 s, second 17.07 s, finish 18.50 s; simulation only. The current offline source change has not been deployed. No robot connection/deployment is authorized tonight; the current offline intake change is not deployed and remains unverified on hardware. Run `run-205030.csv` recorded 67 SCORE samples, 60 moving above 0.2 m/s and 55 explicitly SOTF; pose was trusted and tag 10 was visible in 62/67 samples. It had no FEED or FORCE_SCORE samples, and shot accuracy remains unverified.
+
+## 2026-10-10: next disabled match deployment
+
+The next batch uses a 0.05-inch farther full-extension target without rescaling intake calibration,
+a 1.2-second single inward agitation stroke, and a +1V collection boost after more than two seconds.
+Scoring-only default RPM correction is 1555/1560; existing measured points and other trims remain.
+Auto paths tuck before crossing and reserve the full second pass, with higher segment speeds and
+shallow turn-in caps. Scoring driver velocity is capped before limiting to remove hidden full-speed
+state on reversal. See FIELD_FOLLOWUP_2026-10-10.md for controls and physical acceptance checks.
+
+
+### October 11 playoff return and shot throughput
+
+An actual autonomous idle-stow request now permits one short paired release before retrying the original 7-inch stow. Both fresh sides must be within 0.10 inch; the common release target is 0.10 inch beyond the farther side, at most 0.20 inch per side. Release is 0.12 s, neutral settle 0.08 s, retry 0.35 s. A later confirmed retraction stall may try again, maximum two attempts per continuous stow. Scoring compaction never borrows this behavior. Existing bump clearance, calibration, current, travel, and freshness guards remain. Already-established 10.5-inch partial clearance cancels an outward pulse. This cannot repair severe carriage racking or a mechanical obstruction; native simulation verifies requests rather than mechanical release effectiveness.
+
+Scoring floor and feeder requests increase from 10 to 10.5 V; staging/intaking/eject remain unchanged. Below-target flywheel assist increases from 4 A/RPS capped 15 A to 5 A/RPS capped 18 A, and still disappears at/above target. Saved shot table, RPM trim, hood angles, feeding readiness gates, and native current limits remain unchanged. This improves unsaturated recovery requests; it cannot accelerate the already current-limited portion of a cold spin-up. Loaded accuracy and battery sag need physical observation.
+
+Both deep collection strips move 2 cm toward our hub (Blue X=6.98 m) to restore the reserved partner corridor in the route-outline simulation. Chooser names, bump speed, two-pass sequence, and scoring deadlines remain.
+
+
+### Post-event auto bump return
+
+See AUTO_BUMP_RECOVERY_2026-10-11.md. Custom non-shooting auto travel now uses native wheel velocity rather than the library's open-loop field request, with unchanged gains/current limits. Earlier footprint-safe return yaw and bounded in-lane lateral recentering reduce avoidable alignment/route loss. Exact bump blockers are logged. Deep strips are X6.94 with restrained incoming corners; 3.0/3.5 m/s bump caps, 9.3-second reserve, 19.8-second deadline and shot tuning remain. The 3.2 m/s/1.85 m endpoint candidate was rejected by cycle timing checks. The robot is offline for maintenance; hardware validation and deployment remain outstanding.
+
+
+### Faster bump entry
+
+Added one bounded post-gate run-up (5.0 m/s² command acceleration, existing 3.5 m/s cap, 0.60 s budget) with fresh level IMU, safe lane, square heading and partial intake clearance. No current-limit, shot, endpoint or reserve changes. The burst carries into a legitimate incline and relinquishes the subsequent turn after body clearance. Initial native simulations exposed a second-collection heading handoff deadlock; it was fixed with whole-body clearance and target-matched ownership release, retaining original two-pass and scoring assertions. Software/native verification is recorded separately; robot remains offline and undeployed.
+
+
+### Two-pass scoring agitation - October 12
+
+See TWO_PASS_AGITATION_2026-10-12.md. The previous one-stroke scoring profile is superseded by halfway-in, a feedback-confirmed quarter-inch reset, and a 1.5x faster inward finish to the same safe endpoint. Existing saved reference time and shot calibration remain. Readiness pauses freeze phase/timers, and actual release/disable/overrides reset. Missing movement or untrusted paired feedback prevents an outward retry. Robot remains offline; target/native verification is separate from physical ball-flow proof.
+
+
+### Intake-facing response and Catalyst ARES proposal - October 12
+
+Thomas reports LB intake-facing turns too slowly; both possible added cameras are LL4s. The candidate
+changes only FACE tracking/default cap and its explicit-request timing, retaining driver/aim priority,
+normal passive-assist ramps, the intake pivot and existing physical/shot protections. Native response
+traces and regression evidence are saved with the build record; actual loaded turning needs robot checks.
+See ARES_PLAN_2026-10-12.md for Autonomous Routing and Environmental Sensing: source-verified
+multicamera plumbing, staged perception/navigation, readiness gaps and measurable feasibility checks.
+The runtime camera roster stays rear-only, and no ARES motion/perception mode is activated.
+
+
+### Persistent motion integrity after bump/beach failures - October 14
+
+Thomas reports false travel on a bump or when stuck. The old Physics Core native pose pass-through,
+transient-only common-slip detection, two-second wheel-trust restoration and gravity-inclusive
+Pigeon input are confirmed source gaps. Numbers opts into the new bounded motion observer and
+uses its shared pose/velocity/status for path projection and normal score/shuttle gates. Freshness,
+native/IMU epoch alignment, delayed-fix rules, continuous level checks and checkpoint-preserving
+bounded repair are regression-tested. Working shot calibration, wheel radius, IDs, current limits,
+auto paths and manual driver settings are preserved. See MOTION_INTEGRITY_2026-10-14.md for
+source/observability limits and controlled shop checks. Robot is offline; this is not field proof.
+
+
+### Gyro-wheel consensus and controller-gap bump continuity - October 14
+
+Numbers now supplies matched raw gyro/cumulative module positions to optional Physics Core shadow
+odometry. Three-module consensus rejects one wheel outlier; SE(2) travel, persistent correction and
+capture-time weighted camera translation complement the separate common-wheelspin observer.
+Raw slip/shot protections remain conservative. Bump run-up caps integration dt but preserves actual
+elapsed budgets instead of canceling on a long controller interval with otherwise fresh data.
+No geometry, current limits or working shot calibration changed. See MOTION_INTEGRITY_2026-10-14.md.
+Offline checks and the prepared build are separate from real bump/IMU validation and deployment.
+
+
+Independent review also caught interval-mean speed substituted for endpoint velocity (corrected),
+native-only camera freshness certifying a disagreeing shadow aim pose (same accepted capture and
+larger pre-correction residual now required), and a terminal-arrival/HOLD race reporting false Lost
+while cancellation unwound (terminal frame guard added). Tests retain actual motion/shot/path gates.
+
+
+## Qualification status: diagnostic only on Numbers
+
+The new gyro-wheel position model is NOT enabled for autonomous navigation or aiming. Its
+constant-translation and constant-yaw native characterization passed, but changing-steering
+two-pass scenarios repeatedly rejected clean simulated intervals and missed their shot endpoints.
+The ending-angle approximation can exceed its consensus tolerance during rapid steering, and a
+native packet timestamp alone does not document identical per-signal latency compensation.
+Increasing thresholds to make that pass would weaken slip rejection without measured evidence.
+
+Numbers therefore records the trial estimate while the existing guarded native/IMU observer owns
+control. Diagnostic rejection or camera history cannot stop motion or certify its aiming pose.
+`ControlsMotion=false` confirms this under `Numbers/Localization/GyroWheel`. To qualify a future
+version, reconstruct changing-steering intervals at measured sensor times (or accumulate at native
+odometry rate), test reversals/combined translation+yaw and both full routes, then validate measured
+Pigeon axes and lever arm on hardware. Library callers must explicitly request
+`.withGyroWheelOdometryControl(true)` after qualification; configuring module geometry alone does
+not grant control. Same-capture shadow camera certification applies when that control is enabled.
+
+The active snapshot, bump-clock and terminal-arrival fixes remain independent of this trial.
+`getStateCopy()` replaces the mutable native cache reference for coherent physics sampling.
+
+
+### Automatic motion recovery and finite steering intervals — October 15
+
+See LOCALIZATION_RECOVERY_2026-10-15.md. Numbers enables optional camera-trajectory recovery after
+latched motion faults. Held-out post-event camera captures must produce a bounded current velocity
+estimate and agree with fresh native position/velocity before recovery; normal pose observations,
+wheel stopping and timeouts remain insufficient. Invalid intervals, gaps, resets and impacts discard
+the evidence window. Native heading/pose remain under their existing ownership. The optional
+gyro-wheel model now integrates finite steering intervals but stays diagnostic-only. Working shot
+calibration, routes, caps, IDs and Pigeon mount are unchanged. SOCAL_STRATEGY_REVIEW_2026-10-15.md
+separates official alliance results from Match13 model estimates. Robot offline; shop qualification
+and deployment remain outstanding. This supersedes the earlier statement that recovery necessarily
+requires a separately installed physical velocity sensor: a qualified camera sequence can now
+provide bounded translation-velocity evidence while cameras are visible.

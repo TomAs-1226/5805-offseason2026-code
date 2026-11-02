@@ -5,11 +5,12 @@ import frc.lib.catalyst.util.InterpolatingTable;
 /**
  * Tuning constants and lookup tables for the {@link Shooter}.
  *
- * <p>Every numeric value here is ported VERBATIM from team581's {@code
+ * <p>The initial lookup tables and control settings came from team581's {@code
  * frc.robot.shooter.ShooterConfig} (comp-bot, 2026). Where 581 exposed a value through a live NT
- * tuning surface ({@code DogLog.tunable(...)} or {@code TunableInterpolatingDoubleTreeMap}), this
- * port ships the tuned value as a plain {@code static final} constant / Catalyst {@link
- * InterpolatingTable}. The 5805 port ships the numbers, not the tuning plumbing.
+ * tuning surface ({@code DogLog.tunable(...)} or {@code TunableInterpolatingDoubleTreeMap}), the initial
+ * port kept baseline values as {@code static final} constants / Catalyst {@link
+ * InterpolatingTable}. Numbers adds bounded, file-backed RPM trim, hood offset and gain settings;
+ * the shop-derived defaults and measured tables below remain the starting values.
  *
  * <p>UNITS: every RPM table and every {@code *_RPM} constant is in ROTATIONS PER MINUTE, exactly as
  * 581 authored them. The {@link Shooter} actuator API is in RPS, so the manager that reads these
@@ -35,11 +36,12 @@ public final class ShooterConfig {
   // Torque-current FOC units (NOT voltage): kP is amps per rps of error, kS is
   // amps, kV is amps per rps. In 581 the three OTHER motors carry kP=0/kV=0
   // because they are Phoenix Followers and their gains are inert; in this port
-  // there is exactly one closed loop (the CAN 26 leader), so only these gains
+  // there is exactly one closed loop (the CAN 33 leader), so only these gains
   // exist at all.
-  // 581's kP is 14. On this robot's drum (0.0039 kg m^2, a third of the torque of four Krakens per
-  // amp away from a 23 ms loop) that hunted between 18 and 38 rps at a 29.5 rps goal, every sample,
-  // with the shot gate opening and closing with it (recording of 2026-10-07). 3 is a 100 ms loop.
+  // 581's kP is 14. Numbers changed it to 3 after the October 7 recorded hunting. Phoenix's native
+  // loop runs at 1 kHz; the historical 23/100 ms estimates describe mechanical response at the old
+  // 0.0039 kg m^2 inertia, not the PID update period. Added steel increases reflected inertia about
+  // 2.82x. These unchanged defaults still require loaded hardware validation.
   public static final double KP = 3.0;
   public static final double KS = 6.4;
   public static final double KV = 0.13;
@@ -53,25 +55,13 @@ public final class ShooterConfig {
   // licensed and keep running torque-current FOC on the robot; only RobotBase.isSimulation() (in
   // Shooter's constructor) switches to a plain VelocityVoltage request with the gains below instead.
   //
-  // Converted from KP/KS/KV above via the standard DC motor relationship V = I*R + Ke*v, using
-  // MotorType.KRAKEN_X60's per-motor spec (12 V nominal, 366 A stall, 2.0 A free current, 6000 RPM
-  // free speed):
-  //   R  = 12.0 / 366.0                      = 0.032787 ohm     (volts per amp of armature current)
-  //   Ke = (12.0 - R * 2.0) / (6000.0 / 60.0) = 0.119344 V/rps  (back-EMF constant)
-  //   SIM_KP_VOLTS = KP * R          (amps-of-error -> volts-of-error; the cross term with Ke would
-  //                                   only matter away from steady state, where P is already driving
-  //                                   the error down)
-  //   SIM_KS_VOLTS = KS * R          (amps -> volts: at zero speed, holding current I ~= V / R)
-  //   SIM_KV_VOLTS = KV * R + Ke     (the amp-domain KV current also costs R * I volts, plus the
-  //                                   back-EMF volts an amp-domain model never has to account for)
-  //
-  // An earlier version of this fix found that, run alongside ShootSequenceSimTest in the same JVM,
-  // this R-scaled kP converged too slowly (~26-30 of the 40 target rps in 3 s) and reached for a
-  // much larger empirically-tuned kP instead. That was chasing the wrong cause: build.gradle's
-  // `test { forkEvery = 1 }` (see its comment) is what actually made the sim reliable, by giving each
-  // HAL-based sim test its own JVM instead of sharing a JVM (and Scheduler.getDefault()'s
-  // never-cleaned periodic registrations) with whichever sim test ran before it. With that fixed, the
-  // plain R-scaled gains below converge cleanly and repeatedly (5+ consecutive full-suite passes).
+  // Independent legacy voltage-model baseline for sequencing tests; these are not equivalent to
+  // hardware KP/KS/KV. R=12/366 ohm, Ke=(12-R*2)/100≈0.119344 V/rps. SIM_KP_VOLTS/R≈14 A/rps,
+  // whereas hardware KP is 3. Including target back-EMF in voltage kV adds another Ke/R≈3.64 A/rps
+  // of error feedback in a simple unsaturated DC model. The simulated default command also omits
+  // additive shot feedforward. ShooterGainTuning converts live gain deltas using R while preserving
+  // this baseline. Neither passing HAL sequences nor that conversion validates loaded hardware
+  // tracking. Tests use separate JVMs to avoid shared HAL/scheduler state.
   public static final double SIM_KP_VOLTS = 0.4590; // V per rps of error
   public static final double SIM_KS_VOLTS = 0.2098; // V
   public static final double SIM_KV_VOLTS = 0.1236; // V per rps
@@ -80,8 +70,8 @@ public final class ShooterConfig {
   // Current limits — 581 ShooterConfig.createMotorConfig()
   // ===========================================================================
   /**
-   * Baseline supply current limit (A). 581 overrides this at runtime per PowerManager state (50 A
-   * scoring / 35 A feeding / 30 A turbo); this is only the build-time floor.
+   * Baseline supply current limit (A). Numbers overrides it per PowerManager state (50 A
+   * scoring/feeding, 30 A turbo); this is only the build-time floor.
    */
   public static final double SUPPLY_CURRENT_LIMIT = 25.0;
 
@@ -100,11 +90,23 @@ public final class ShooterConfig {
   /** PREPARE_SCORE tolerance: tight, gates entry into SCORE. */
   public static final double RPM_TOLERANCE = 50.0;
 
-  /** SCORE tolerance: loose, so a ball knocking RPM down mid-shot does not cancel the shot. */
-  public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 300.0;
+  /** Large target steps reset stale speed readiness; separate from the loaded scoring window. */
+  public static final double TARGET_CHANGE_RESET_RPM = 300.0;
 
-  /** PREPARE_FEED and FEED tolerance (feeding is accuracy-insensitive). */
-  public static final double RPM_TOLERANCE_FEEDING = 500.0;
+  /** Active scoring underspeed allowance; debounce bridges brief impacts, not sustained droop. */
+  public static final double RPM_TOLERANCE_ACTIVELY_SHOOTING = 100.0;
+
+  /** Active scoring overspeed allowance; a load impact does not justify a sustained fast shot. */
+  public static final double RPM_TOLERANCE_SCORING_OVERSPEED = 100.0;
+
+  /** Manual close shot selected by the operator; independent of pose and moving-shot range. */
+  public static final double FORCE_SCORING_DISTANCE_METERS = 1.42;
+
+  /** Shuttle entry must reach the distance-table speed before transport starts. */
+  public static final double RPM_TOLERANCE_PREPARING_FEED = 100.0;
+
+  /** Loaded shuttle tolerance; persistent larger dips pause transport until the wheel recovers. */
+  public static final double RPM_TOLERANCE_FEEDING = 300.0;
 
   /**
    * atGoal debounce window (s), applied falling-edge, sized for a 15 balls-per-second cadence so a
@@ -143,31 +145,194 @@ public final class ShooterConfig {
   //   spin: each ball takes roughly a tenth of it, 5 to 6 percent of the speed, and four abreast a
   //   fifth - unless the motors put it back first, which is what FEEDER_CURRENT_TO_SHOOTER_FEED_FORWARD
   //   is for. A volley that falls short on its later balls wants more feedforward, not more RPM.
-  public static final double FLYWHEEL_INERTIA_KG_M2 = 0.0039;
+  public static final double DRUM_ROLLER_INERTIA_KG_M2 = 0.0039;
+  // Thomas's added 4 in x 0.5 in, 0.98 lb 316 stainless flywheel, October 8:
+  // specified inertia 2.7 lb*in^2 = 0.0007901270642588401 kg*m^2. The steel wheel spins
+  // THREE TIMES FASTER than the drum, so its inertia reflected to the drum is J * 3^2.
+  // This is an extra inertia shaft; the drum/motor speed conversion remains 1:1.
+  public static final double ADDED_STEEL_FLYWHEEL_INERTIA_KG_M2 = 0.0007901270642588401;
+  public static final double STEEL_FLYWHEEL_TO_DRUM_SPEED_RATIO = 3.0;
+  public static final double FLYWHEEL_INERTIA_KG_M2 = DRUM_ROLLER_INERTIA_KG_M2
+      + ADDED_STEEL_FLYWHEEL_INERTIA_KG_M2
+          * STEEL_FLYWHEEL_TO_DRUM_SPEED_RATIO * STEEL_FLYWHEEL_TO_DRUM_SPEED_RATIO;
 
   public static final double REFERENCE_FLYWHEEL_DIAMETER_IN = 4.0;
   public static final double FLYWHEEL_DIAMETER_IN = 4.0;
 
+  public static final String RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/RpmTrim";
+  public static final String HOOD_OFFSET_KEY = "/Catalyst/Numbers/Shooter/HoodOffsetDeg";
+  public static final String NEAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/NearRpmTrim";
+  public static final String FAR_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FarRpmTrim";
+  /** Small scoring correction; independent of the global trim used by shuttling. */
+  public static final String SCORE_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/ScoreRpmTrim";
+  public static final double DEFAULT_SCORE_RPM_TRIM = 1555.0 / 1560.0;
+  /** Additional small correction in RPM, independent of measured knots and shuttle tuning. */
+  public static final String SCORE_RPM_OFFSET_KEY = "/Catalyst/Numbers/Shooter/ScoreRpmOffset";
+  public static final double DEFAULT_SCORE_RPM_OFFSET = -7.5;
+  public static final String FEED_RPM_TRIM_KEY = "/Catalyst/Numbers/Shooter/FeedRpmTrim";
+  /** Temporary scoring target in RPM; zero restores the unchanged table and saved trims. */
+  public static final String MANUAL_SCORE_RPM_KEY = "/Catalyst/Numbers/Shooter/ManualScoreRpm";
+  public static final double MANUAL_SCORE_MIN_RPM = 800.0;
+  public static final double MANUAL_SCORE_MAX_RPM = 3000.0;
+  public static final int TUNED_POINT_COUNT = 4;
+  private static final org.wpilib.networktables.NetworkTableEntry[] TUNED_DISTANCES =
+      new org.wpilib.networktables.NetworkTableEntry[TUNED_POINT_COUNT];
+  private static final org.wpilib.networktables.NetworkTableEntry[] TUNED_RPMS =
+      new org.wpilib.networktables.NetworkTableEntry[TUNED_POINT_COUNT];
+  private static final org.wpilib.networktables.NetworkTableEntry MANUAL_SCORE_RPM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(MANUAL_SCORE_RPM_KEY);
   private static final org.wpilib.networktables.NetworkTableEntry RPM_TRIM =
-      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shooter/RpmTrim");
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry HOOD_OFFSET =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(HOOD_OFFSET_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry NEAR_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(NEAR_RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry FAR_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(FAR_RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry FEED_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(FEED_RPM_TRIM_KEY);
+  private static final org.wpilib.networktables.NetworkTableEntry SCORE_RPM_TRIM =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(SCORE_RPM_TRIM_KEY);
+
+  private static final org.wpilib.networktables.NetworkTableEntry SCORE_RPM_OFFSET =
+      org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(SCORE_RPM_OFFSET_KEY);
 
   static {
+    SCORE_RPM_OFFSET.setDefaultDouble(DEFAULT_SCORE_RPM_OFFSET);
     RPM_TRIM.setDefaultDouble(1.0);
+    HOOD_OFFSET.setDefaultDouble(0.0);
+    NEAR_RPM_TRIM.setDefaultDouble(1.0);
+    FAR_RPM_TRIM.setDefaultDouble(1.0);
+    FEED_RPM_TRIM.setDefaultDouble(1.0);
+    SCORE_RPM_TRIM.setDefaultDouble(DEFAULT_SCORE_RPM_TRIM);
+    MANUAL_SCORE_RPM.setDefaultDouble(0.0);
+    for (int i = 0; i < TUNED_POINT_COUNT; i++) {
+      TUNED_DISTANCES[i] = org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(tunedDistanceKey(i));
+      TUNED_RPMS[i] = org.wpilib.networktables.NetworkTableInstance.getDefault().getEntry(tunedRpmKey(i));
+      TUNED_DISTANCES[i].setDefaultDouble(0.0);
+      TUNED_RPMS[i].setDefaultDouble(0.0);
+    }
+  }
+
+  public static String tunedDistanceKey(int slot) { return "/Catalyst/Numbers/Shooter/TunedDistanceMeters" + slot; }
+  public static String tunedRpmKey(int slot) { return "/Catalyst/Numbers/Shooter/TunedRpm" + slot; }
+
+  /** A pair is accepted together; empty, partial and nonfinite measurements never change the table. */
+  public static boolean validTunedPoint(double distanceM, double rpm) {
+    return Double.isFinite(distanceM) && distanceM >= 1.0 && distanceM <= 6.0
+        && Double.isFinite(rpm) && rpm >= 800.0 && rpm <= 3000.0;
+  }
+
+  public static double baseScoringRpm(double distanceM) {
+    double[] distances = new double[TUNED_POINT_COUNT];
+    double[] rpms = new double[TUNED_POINT_COUNT];
+    for (int i = 0; i < TUNED_POINT_COUNT; i++) {
+      distances[i] = TUNED_DISTANCES[i].getDouble(0.0);
+      rpms[i] = TUNED_RPMS[i].getDouble(0.0);
+    }
+    return interpolateScoringRpm(distanceM, distances, rpms);
+  }
+
+  /** Measured points interpolate across their span; the original knots remain outside that span. */
+  static double interpolateScoringRpm(double distanceM, double[] distances, double[] rpms) {
+    if (!Double.isFinite(distanceM)) return Double.NaN;
+    var measured = new java.util.TreeMap<Double, Double>();
+    for (int i = 0; i < Math.min(TUNED_POINT_COUNT, Math.min(distances.length, rpms.length)); i++) {
+      if (!validTunedPoint(distances[i], rpms[i])) continue;
+      Double close = measured.floorKey(distances[i] + 1e-6);
+      if (close != null && Math.abs(close - distances[i]) <= 1e-6) measured.remove(close);
+      measured.put(distances[i], rpms[i]); // A later slot deterministically replaces a duplicate.
+    }
+    if (measured.isEmpty()) return DISTANCE_TO_SCORE_RPM.get(distanceM);
+    var points = new java.util.TreeMap<Double, Double>();
+    double[] baselineDistances = {1.42, 2.79, 3.46, 4.92};
+    for (double baselineDistance : baselineDistances) {
+      if (baselineDistance < measured.firstKey() - 1e-6 || baselineDistance > measured.lastKey() + 1e-6)
+        points.put(baselineDistance, DISTANCE_TO_SCORE_RPM.get(baselineDistance));
+    }
+    points.putAll(measured);
+    var low = points.floorEntry(distanceM);
+    var high = points.ceilingEntry(distanceM);
+    if (low == null) return points.firstEntry().getValue();
+    if (high == null) return points.lastEntry().getValue();
+    if (Double.compare(low.getKey(), high.getKey()) == 0) return low.getValue();
+    double fraction = (distanceM - low.getKey()) / (high.getKey() - low.getKey());
+    return low.getValue() + (high.getValue() - low.getValue()) * fraction;
+  }
+
+  /** Nonpersistent field-tuning override. Auto always uses the baseline; normal shot guards remain. */
+  public static double manualScoringRpm(double baselineRpm, boolean autonomous) {
+    double override = manualScoreRpm();
+    return !autonomous && override > 0.0 ? override : baselineRpm;
+  }
+
+  public static double manualScoreRpm() {
+    return safeManualScoreRpm(MANUAL_SCORE_RPM.getDouble(0.0));
+  }
+
+  /** An autonomous period ends practice tuning so the following teleop cannot inherit it. */
+  public static void clearManualScoringRpm() {
+    if (MANUAL_SCORE_RPM.getDouble(0.0) != 0.0) MANUAL_SCORE_RPM.setDouble(0.0);
+  }
+
+  static double safeManualScoreRpm(double value) {
+    return Double.isFinite(value) && value > 0.0
+        ? Math.clamp(value, MANUAL_SCORE_MIN_RPM, MANUAL_SCORE_MAX_RPM) : 0.0;
   }
 
   /**
    * The last few percent, by hand: every scoring and feeding RPM is multiplied by this, live on
    * {@code /Catalyst/Numbers/Shooter/RpmTrim}. Shots landing short want it above 1. Held to 0.7 to 1.4
-   * so a slip of the finger is not a 9000 RPM flywheel. Put the number that works into the diameter
-   * above or the tables below; this resets to 1 when the robot code restarts.
+   * so a slip of the finger is not a 9000 RPM flywheel. Numbers saves this separately from calibration.
    */
   public static double rpmTrim() {
-    return Math.clamp(RPM_TRIM.getDouble(1.0), 0.7, 1.4);
+    double value = RPM_TRIM.getDouble(1.0);
+    return Double.isFinite(value) ? Math.clamp(value, 0.7, 1.4) : 1.0;
+  }
+
+  /** Applied to shot table angles only; hood idle/homing and physical limits remain unchanged. */
+  public static double hoodOffsetDeg() {
+    double value = HOOD_OFFSET.getDouble(0.0);
+    return Double.isFinite(value) ? Math.clamp(value, -5.0, 5.0) : 0.0;
   }
 
   /** What a table's RPM becomes on this robot: the roller's size, then the hand trim. */
   public static double onThisRobot(double tableRpm) {
     return tableRpm * (REFERENCE_FLYWHEEL_DIAMETER_IN / FLYWHEEL_DIAMETER_IN) * rpmTrim();
+  }
+
+  /** Separate near/far corrections interpolate across the existing 1.42–4.92 m score table. */
+  public static double scoringRpm(double distanceM) {
+    return baseScoringRpm(distanceM) * scoringCorrectionMultiplier(distanceM) + scoreRpmOffset();
+  }
+
+  /** Subtract scoreRpmOffset, then divide by this when saving a measured base knot. */
+  public static double scoringCorrectionMultiplier(double distanceM) {
+    double fraction = Double.isFinite(distanceM) ? Math.clamp((distanceM - 1.42) / 3.5, 0.0, 1.0) : 0.0;
+    double near = safeTrim(NEAR_RPM_TRIM, 1.4);
+    double far = safeTrim(FAR_RPM_TRIM, 1.4);
+    return (REFERENCE_FLYWHEEL_DIAMETER_IN / FLYWHEEL_DIAMETER_IN) * rpmTrim()
+        * (near + (far - near) * fraction) * scoreRpmTrim();
+  }
+
+  public static double scoreRpmOffset() {
+    double value = SCORE_RPM_OFFSET.getDouble(DEFAULT_SCORE_RPM_OFFSET);
+    return Double.isFinite(value) ? Math.clamp(value, -100.0, 100.0) : DEFAULT_SCORE_RPM_OFFSET;
+  }
+
+  public static double scoreRpmTrim() {
+    double value = SCORE_RPM_TRIM.getDouble(DEFAULT_SCORE_RPM_TRIM);
+    return Double.isFinite(value) ? Math.clamp(value, 0.7, 1.4) : DEFAULT_SCORE_RPM_TRIM;
+  }
+
+  /** Shuttle correction is independent of the near/far scoring corrections. */
+  public static double feedingRpm(double distanceM) {
+    return onThisRobot(DISTANCE_TO_FEEDING_RPM.get(distanceM)) * safeTrim(FEED_RPM_TRIM, 1.6);
+  }
+
+  private static double safeTrim(org.wpilib.networktables.NetworkTableEntry entry, double max) {
+    double value = entry.getDouble(1.0);
+    return Double.isFinite(value) ? Math.clamp(value, 0.7, max) : 1.0;
   }
 
   /** DS pit-mode override applied to BOTH shooting and feeding RPM after the distance lookup. */
@@ -204,6 +369,36 @@ public final class ShooterConfig {
   public static final double LOW_HOPPER_INITIAL_FF = 15.0;
 
   public static final double LOW_HOPPER_FF_WINDOW_SECONDS = 0.1;
+
+  /**
+   * Bounded shortfall assist, separate from the calibrated RPM and native gains. October 11 logs
+   * show 200--300 RPM impact deficits followed by roughly 0.4 s recovery pauses. Increase this
+   * assist modestly; it vanishes at target and retains every native supply/stator/peak limit.
+   * This improves the approach to speed, not the already current-limited part of a cold spin-up.
+   */
+  public static final double RECOVERY_ASSIST_AMPS_PER_RPS = 5.0;
+  public static final double RECOVERY_ASSIST_MAX_AMPS = 18.0;
+
+  public static double recoveryAssistAmps(double measuredRpm, double targetRpm) {
+    if (!Double.isFinite(measuredRpm) || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return 0.0;
+    return Math.clamp((targetRpm - measuredRpm) / 60.0 * RECOVERY_ASSIST_AMPS_PER_RPS,
+        0.0, RECOVERY_ASSIST_MAX_AMPS);
+  }
+
+  /**
+   * Feeder current predicts ball load, but a pinched feeder or a gap between balls is not actual
+   * flywheel load. Do not keep pushing a wheel already above its calibrated target. Preserve all
+   * requested load/recovery assist at and below target; fade it out over the existing 50 RPM entry
+   * window above target. Native velocity control and current limits remain authoritative.
+   */
+  public static double limitShotFeedforwardAmps(double requestedAmps, double measuredRpm,
+      double targetRpm) {
+    if (!Double.isFinite(requestedAmps) || !Double.isFinite(measuredRpm)
+        || !Double.isFinite(targetRpm) || targetRpm <= 0.0) return 0.0;
+    double scale = Math.clamp(1.0 - Math.max(0.0, measuredRpm - targetRpm) / RPM_TOLERANCE,
+        0.0, 1.0);
+    return Math.max(0.0, requestedAmps) * scale;
+  }
 
   /**
    * Ball travel time feeder-to-shooter (s). Not used inside the Shooter — RobotManager passes it as

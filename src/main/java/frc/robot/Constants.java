@@ -42,8 +42,8 @@ import org.wpilib.math.geometry.Translation3d;
  *       one bus, and this is the bus worth spending on them - see the controller note below.
  *   <li>{@link #SHOOTER_BUS}: {@code can_s0}. Shooter, hood and feeder: the shot, together.
  *   <li>{@link #SENSOR_BUS}: {@code can_s1}. The hopper CANrange, and the power board.
- *   <li>{@link #INTAKE_BUS}: {@code can_s3}. Intake rollers and the conveyor.
- *   <li>{@link #EXTENDER_BUS}: {@code can_s4}. The deploy - the intake extender - on its own.
+ *   <li>{@link #INTAKE_BUS}: {@code can_s4}. Intake rollers, separate from the extension gearboxes.
+ *   <li>{@link #EXTENDER_BUS}: {@code can_s3}. The deploy - the intake extender - on its own.
  * </ul>
  *
  * <p><b>The five buses are three controllers.</b> {@code can_s0}+{@code can_s1} share an SPI host
@@ -125,10 +125,10 @@ public final class Constants {
   public static final String SENSOR_BUS = "can_s1";
 
   /**
-   * The intake rollers. None answered on 2026-10-06, so this is still the plan: the intake's own
-   * harness, where its two gearbox motors are.
+   * The intake rollers, on can_s4 separately from the extension gearboxes, as confirmed by Thomas
+   * on 2026-10-09. Both roller device ids were confirmed by live discovery that day.
    */
-  public static final String INTAKE_BUS = placeholder("INTAKE_BUS", "can_s3");
+  public static final String INTAKE_BUS = "can_s4";
 
   /** The deploy: the two intake gearbox motors. Read from the robot 2026-10-06, on can_s3. */
   public static final String EXTENDER_BUS = "can_s3";
@@ -182,9 +182,10 @@ public final class Constants {
     public static final int DEPLOY_LEADER = 38;
     public static final int DEPLOY_FOLLOWER = 39;
 
-    /** 581 had the intake on the roboRIO's own bus; Systemcore has none, so it joins the rest. */
-    public static final int INTAKE_LEFT = placeholder("Mechanisms.INTAKE_LEFT", 26);
-    public static final int INTAKE_RIGHT = placeholder("Mechanisms.INTAKE_RIGHT", 27);
+    /** Left intake roller, confirmed by Thomas and discovered on can_s4 on 2026-10-09. */
+    public static final int INTAKE_LEFT = 50;
+    /** Right intake roller, confirmed by Thomas and discovered on can_s4 on 2026-10-09. */
+    public static final int INTAKE_RIGHT = 31;
 
     public static final int CONVEYOR_TOP = 26;
     public static final int CONVEYOR_BOTTOM = 25;
@@ -242,17 +243,6 @@ public final class Constants {
     public static final int PDH_ID = placeholder("Power.PDH_ID", 1);
   }
 
-  /**
-   * Systemcore SmartIO ports. Systemcore has six, 0 to 5, where the roboRIO had DIO 0 to 9: 581's
-   * tower sensor on DIO 9 does not exist here, and asking for it is an out-of-range error at boot
-   * on the robot (the simulator allows 31 channels, so it never showed).
-   */
-  public static final class SmartIo {
-    private SmartIo() {}
-
-    public static final int TOWER_SENSOR = placeholder("SmartIo.TOWER_SENSOR", 0);
-  }
-
   /** Driver Station USB ports. 581 drives with two pads. */
   public static final class Controllers {
     private Controllers() {}
@@ -297,8 +287,11 @@ public final class Constants {
     }
     plan.add(new CanDevice("DeployLeader", ex, Mechanisms.DEPLOY_LEADER, "TalonFX", "", "the deploy extends"));
     plan.add(new CanDevice("DeployFollower", ex, Mechanisms.DEPLOY_FOLLOWER, "TalonFX", "DeployLeader", ""));
-    plan.add(new CanDevice("IntakeLeft", in, Mechanisms.INTAKE_LEFT, "TalonFX", "", "the intake rollers pull fuel in"));
-    plan.add(new CanDevice("IntakeRight", in, Mechanisms.INTAKE_RIGHT, "TalonFX", "IntakeLeft", ""));
+    plan.add(new CanDevice("IntakeLeft", in, Mechanisms.INTAKE_LEFT, "TalonFX", "",
+        frc.robot.intake.Intake.RIGHT_ONLY ? "damaged pulley; held neutral" : "the intake rollers pull fuel in"));
+    plan.add(new CanDevice("IntakeRight", in, Mechanisms.INTAKE_RIGHT, "TalonFX",
+        frc.robot.intake.Intake.RIGHT_ONLY ? "" : "IntakeLeft",
+        frc.robot.intake.Intake.RIGHT_ONLY ? "the intake rollers pull fuel in" : ""));
     plan.add(new CanDevice("ConveyorTop", sh, Mechanisms.CONVEYOR_TOP, "TalonFX", "",
         "the conveyor carries fuel toward the feeder"));
     plan.add(new CanDevice("ConveyorBottom", sh, Mechanisms.CONVEYOR_BOTTOM, "TalonFX", "ConveyorTop", ""));
@@ -354,8 +347,8 @@ public final class Constants {
     /** Overall height at rest, hood retracted: the top of the CAD's bounding box. */
     public static final double HEIGHT_M = 0.555;
 
-    /** PLACEHOLDER: as it competes - battery and bumpers on the scale with it. */
-    public static final double MASS_KG = placeholder("Chassis.MASS_KG", 60.0);
+    /** Measured 2026-10-08: 139.8 lb with battery and bumpers on the scale. */
+    public static final double MASS_KG = 139.8 * 0.45359237;
     /** PLACEHOLDER: a shooter robot carries its weight higher than a bare drivebase. */
     public static final double CENTER_OF_MASS_HEIGHT_M = placeholder("Chassis.CENTER_OF_MASS_HEIGHT_M", 0.25);
     /** Uniform-box estimate: m/12 (l^2 + w^2). Refine from a swing test if it ever matters. */
@@ -380,8 +373,8 @@ public final class Constants {
     /** PLACEHOLDER: how the Systemcore is mounted, for its own IMU. */
     public static final OnboardIMU.MountOrientation SYSTEMCORE_MOUNT =
         placeholder("Chassis.SYSTEMCORE_MOUNT", OnboardIMU.MountOrientation.FLAT);
-    /** PLACEHOLDER: the Pigeon's mount yaw, degrees; 581 mounted theirs at -90. */
-    public static final double PIGEON_MOUNT_YAW_DEG = placeholder("Chassis.PIGEON_MOUNT_YAW_DEG", -90.0);
+    /** Thomas confirmed the physical Pigeon X arrow points forward on October 27. */
+    public static final double PIGEON_MOUNT_YAW_DEG = 0.0;
   }
 
   // ------------------------------------------------------------------ field
@@ -398,8 +391,9 @@ public final class Constants {
    * ({@code comp-bot/.../vision/CameraConfigs.java}). 581's fourth camera, the ground camera that
    * finds game pieces, is not here on purpose: it must never feed the pose.
    *
-   * <p>Every camera is a PLACEHOLDER - its name, its address and its mount are 581's, not ours. A
-   * wrong mount is a confidently wrong pose, not an error: after the first drive, compare
+   * <p>Thomas confirms all three mounts match 581 (2026-10-22). They remain PLACEHOLDERs until
+   * the shop known-pose and slow-spin checks validate each installed camera. A
+   * wrong mount is a confidently wrong pose: compare
    * {@code /Catalyst/Vision/<camera>/RobotToCamera} with the robot and the cameras with each other.
    */
   public static final class Vision {
@@ -413,22 +407,28 @@ public final class Constants {
      * @param mount robot centre on the floor to lens, NWU: metres X forward, Y left, Z up; then
      *     roll, pitch, yaw, right-handed - so a camera tilted UP has a NEGATIVE pitch
      */
-    public record Camera(String name, String address, Transform3d mount) {}
+    public record Camera(String name, String address, Transform3d mount) {
+      public String role() { return name.equals("limelight-shooter") ? "rear" : name.replace("limelight-", ""); }
+      public String streamUrl() { return "http://" + address + ":5800/"; }
+    }
 
+    // Thomas confirmed matching rear-camera geometry with 581 on 2026-10-08. Use this transform
+    // as the initial configuration; the placeholder records that its pose has not been checked here.
     public static final Camera SHOOTER = placeholder("Vision.SHOOTER",
-        new Camera("limelight-shooter", "10.58.5.11", from581(-12.6378, -0.0002, 16.156, 20.0, 180.0, 0.0)));
+        new Camera("limelight-shooter", "10.58.5.13", from581(-12.6378, -0.0002, 16.156, 20.0, 180.0, 0.0)));
+    // Side addresses are a unique planned assignment, not a discovery of connected hardware.
     public static final Camera LEFT = placeholder("Vision.LEFT",
         new Camera("limelight-left", "10.58.5.12", from581(-7.5115, -13.9087, 16.5995, 15.0, 90.0, 0.0)));
     public static final Camera RIGHT = placeholder("Vision.RIGHT",
-        new Camera("limelight-right", "10.58.5.13", from581(-7.5111, 13.9087, 16.5995, 15.0, -90.0, 0.0)));
+        new Camera("limelight-right", "10.58.5.11", from581(-7.5111, 13.9087, 16.5995, 15.0, -90.0, 0.0)));
 
     /**
-     * Every pose camera on the robot, in the order VisionSubsystem is given them. Numbers runs the
-     * shooter camera alone (the team, 2026-10-07); LEFT and RIGHT stay defined for the day they are
-     * fitted, and go back in this list then. A camera listed and absent is a standing error on the
+     * Every installed pose camera, in the order VisionSubsystem is given them. The three-camera
+     * preparation candidate retains each camera's independent qualification and health checks.
+     * A camera listed and absent is a standing error on the
      * Driver Station and a failed line in the system check.
      */
-    public static final List<Camera> ALL = List.of(SHOOTER);
+    public static final List<Camera> ALL = List.of(SHOOTER, LEFT, RIGHT);
 
     /** Camera CPU temperature at which vision health calls it hot. LL4s throttle above ~85 C. */
     public static final double CAMERA_HOT_CELSIUS = 80.0;
@@ -469,17 +469,16 @@ public final class Constants {
   public static final class Driving {
     private Driving() {}
 
-    /** 581's stick deadband. LINEAR at this deadband drives exactly as 581's drive did. */
-    public static final double DEADBAND = 0.07;
+    /** Small centre-noise allowance for direct translation response; live under Driver/Deadband. */
+    public static final double DEADBAND = 0.02;
     /** No cap: the driver gets the whole robot. */
     public static final double MAX_SPEED = 1.0;
     public static final DriverProfile.Curve DEFAULT_CURVE = DriverProfile.Curve.LINEAR;
     /**
-     * The turn stick's own deadband. A DualSense's right stick rests at 0.1-0.2 (Catalyst X1, measured),
-     * above {@link #DEADBAND}, which would turn the robot with nobody touching it. Live under
-     * Driver/TurnDeadband; lower it if this pad rests closer to zero.
+     * Small independent turn deadband, live under Driver/TurnDeadband. A controller with more
+     * centre drift can be adjusted there without changing the translation response.
      */
-    public static final double TURN_DEADBAND = 0.10;
+    public static final double TURN_DEADBAND = 0.02;
     /** A shared-control decision older than this is not this loop's, and is not sent, s. */
     public static final double STALE_DECISION_S = 0.1;
     /** The fastest the heading hold may turn the robot, rad/s: a hold corrects, it does not swing. */
@@ -505,11 +504,16 @@ public final class Constants {
     public static final double TRIGGER_PRESSED = 0.3;
     /**
      * Intake and face: the heading gain and the fastest it may swing the robot, rad/s. Faster than the
-     * hold (it follows a stick, it does not only correct), slower than a spin: half a turn takes about
-     * a second. Live under Driver/FaceTravelKp and Driver/FaceTravelMaxRateRadps.
+     * hold (it follows a stick, it does not only correct). October 12: stronger tracking and a
+     * bounded faster turn request; actual motion remains limited by the native modules and traction.
+     * Live under Driver/FaceTravelKp and Driver/FaceTravelMaxRateRadps.
      */
-    public static final double FACE_TRAVEL_KP = 5.0;
-    public static final double FACE_TRAVEL_MAX_RATE_RADPS = 4.0;
+    public static final double FACE_TRAVEL_KP = 7.5;
+    public static final double FACE_TRAVEL_MAX_RATE_RADPS = 5.0;
+    /** Explicit LB facing ramps in faster; passive hold/bump keep their original shared-control ramp. */
+    public static final double FACE_TRAVEL_RAMP_SECONDS = 0.12;
+    /** Rate damping for fast FACE braking; zero/invalid feedback never becomes a damping command. */
+    public static final double FACE_TRAVEL_YAW_DAMPING = 0.20;
     /**
      * How far the left stick must be pushed, as a share of the speed cap, before its direction is
      * taken as where to face. Nearer the centre the direction is the deadband's edge and noise.
@@ -584,7 +588,7 @@ public final class Constants {
    */
   private static void loadAll() {
     Object[] touch = {
-      Drivetrain.PIGEON, Mechanisms.HOOD, Power.PDH_ID, SmartIo.TOWER_SENSOR, Chassis.MASS_KG,
+      Drivetrain.PIGEON, Mechanisms.HOOD, Power.PDH_ID, Chassis.MASS_KG,
       Vision.SHOOTER, TunerConstants.FrontLeft
     };
     if (touch.length == 0) {

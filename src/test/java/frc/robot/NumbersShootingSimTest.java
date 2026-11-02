@@ -22,6 +22,39 @@ import org.wpilib.simulation.DriverStationSim;
  * follows RobotManager; and overdrive, held with the shot over, asks for turbo and lifts the cap.
  */
 class NumbersShootingSimTest {
+  private Numbers testRobot;
+
+  // This test constructs Numbers directly, so it must install the backend RobotBase normally owns.
+  @org.junit.jupiter.api.BeforeEach
+  void installFrameworkBackend() {
+    org.wpilib.tunable.TunableRegistry.reset();
+    org.wpilib.tunable.TunableRegistry.registerBackend("",
+        new org.wpilib.backend.NetworkTablesTunableBackend(NetworkTableInstance.getDefault(), "/Tunables"));
+  }
+
+  // Native simulator threads must stop before HAL shuts down, even when an assertion fails.
+  @org.junit.jupiter.api.AfterEach
+  void closeSimulation() {
+    try {
+      if (testRobot != null) testRobot.endTeleop();
+      Scheduler.getDefault().cancelAll();
+    } finally {
+      try {
+        if (testRobot != null) {
+          try {
+            testRobot.drive.disableInternalSim();
+          } finally {
+            testRobot.drivetrain.close();
+          }
+        }
+      } finally {
+        DriverStationSim.setEnabled(false);
+        DriverStationSim.notifyNewData();
+        org.wpilib.tunable.TunableRegistry.reset();
+        HAL.shutdown();
+      }
+    }
+  }
 
   private static void run(Numbers robot, int loops) throws InterruptedException {
     for (int i = 0; i < loops; i++) {
@@ -34,16 +67,32 @@ class NumbersShootingSimTest {
     return robot.drive.getPose().getRotation().getDegrees();
   }
 
+  private static void sticks(double leftX, double rightX) {
+    int port = Constants.Controllers.DRIVER;
+    DriverStationSim.setJoystickAxesMaximumIndex(port, 3);
+    DriverStationSim.setJoystickAxesAvailable(port, 0b1111);
+    DriverStationSim.setJoystickAxis(port, 0, leftX);
+    DriverStationSim.setJoystickAxis(port, 1, 0.0);
+    DriverStationSim.setJoystickAxis(port, 2, rightX);
+    DriverStationSim.setJoystickAxis(port, 3, 0.0);
+    DriverStationSim.notifyNewData();
+  }
+
+  private static double speed(Numbers robot) {
+    var v = robot.drive.getChassisSpeeds();
+    return Math.hypot(v.vx, v.vy);
+  }
+
   @Test
   void scoringTurnsTheBackOntoTheHubAndOverdriveAsksForTurbo() throws Exception {
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
     DriverStationSim.setRobotMode(org.wpilib.hardware.hal.RobotMode.TELEOPERATED);
-    DriverStationSim.notifyNewData();
+    sticks(0.0, 0.0);
     Thread.sleep(100);
 
-    Numbers robot = new Numbers();
+    Numbers robot = testRobot = new Numbers();
     long start = System.nanoTime();
     int loops = 0;
     while (robot.power.applied() == null && loops < 500) {
@@ -74,9 +123,42 @@ class NumbersShootingSimTest {
     // The aim turns the robot until its back faces the hub, to the east: the front west, 180 degrees.
     run(robot, 150);
     double off = Math.abs(Math.IEEEremainder(headingDeg(robot) - 180.0, 360.0));
-    assertTrue(off < 5.0, "the robot turned its back onto the hub: heading " + headingDeg(robot));
+    var tracker = robot.aiming.shotAim().tracker();
+    assertTrue(off < 5.0, "the robot turned its back onto the hub: heading " + headingDeg(robot)
+        + ", measured omega=" + robot.drive.getChassisSpeeds().omega
+        + ", aim=" + tracker.aim() + ", reference=" + tracker.referenceRad()
+        + ", reference rate=" + tracker.referenceRateRadps()
+        + ", feedforward=" + tracker.feedforwardRadps());
     assertFalse(NetworkTableInstance.getDefault().getEntry("/Catalyst/Aim/State").getString("").isEmpty(),
         "the Console's aim contract is published");
+
+    // Manual turning must keep the scoring cap, while releasing translation still stops the robot
+    // with shoot held. Repeatedly resetting the limiter to last loop's capped velocity latched motion.
+    sticks(1.0, 0.35);
+    run(robot, 20);
+    assertEquals("DRIVER", NetworkTableInstance.getDefault()
+        .getEntry("/Catalyst/Numbers/Shared/HeadingOwner").getString(""));
+    var diagnosticFrame = robot.drivetrain.getStateCopy();
+    System.out.printf("[shooting diagnostic] nativeAge=%.9f vx=%.9f vy=%.9f omega=%.9f timestamp=%.9f shotActive=%s shotCap=%.9f%n",
+        com.ctre.phoenix6.Utils.getCurrentTimeSeconds()-diagnosticFrame.Timestamp,
+        diagnosticFrame.Velocity.vx,diagnosticFrame.Velocity.vy,diagnosticFrame.Velocity.omega,
+        diagnosticFrame.Timestamp,robot.aiming.shotAim().active(),robot.aiming.shotAim().capMps());
+    for(String key:java.util.List.of("Numbers/Shared/HeadingOwner","Numbers/Shared/AskedSpeedMps",
+        "Numbers/Shared/MeasuredSpeedMps","Numbers/Shared/NativeVelocityAgeSeconds",
+        "Numbers/Shared/AccelLimitMps2","Numbers/Shared/DecelLimitMps2","Numbers/Shared/Reason",
+        "Numbers/Aim/MotionSource","Drive/SpeedCapMps","Numbers/DriverView/State"))
+      System.out.println("[shooting diagnostic] "+key+"="+NetworkTableInstance.getDefault().getEntry("/Catalyst/"+key).getValue());
+    assertTrue(speed(robot) > 0.1 && speed(robot) <= ShotAim.SCORE_SPEED_CAP_MPS + 0.1,
+        "manual heading still caps scoring translation: " + speed(robot));
+    System.out.printf("[shooting] manual-turn translation=%.6f m/s cap=%.6f m/s%n",
+        speed(robot), robot.aiming.shotAim().capMps());
+    sticks(0.0, 0.35);
+    run(robot, 30);
+    assertTrue(robot.aiming.shotAim().active(), "shoot remains held during manual turn");
+    assertTrue(speed(robot) < 0.1, "translation release stops while shoot is held: " + speed(robot));
+    System.out.printf("[shooting] released translation=%.6f m/s%n", speed(robot));
+    sticks(0.0, 0.0);
+    run(robot, 5);
 
     // Overdrive waits out the shot, then asks for turbo.
     robot.holdOverdrive(true);
@@ -115,9 +197,5 @@ class NumbersShootingSimTest {
     run(robot, 10);
     assertEquals(PowerState.IDLE, robot.power.applied());
     assertEquals(0, robot.power.failures(), "every write reached the simulated motors");
-
-    robot.endTeleop();
-    Scheduler.getDefault().cancelAll();
-    HAL.shutdown();
   }
 }

@@ -19,27 +19,41 @@ import importlib.util
 import sys
 import time
 from pathlib import Path
+from ds_topics import valid_control_word
 
 try:
     import ntcore
 except ImportError:  # pragma: no cover - depends on the laptop
     sys.exit("record needs pyntcore: pip install pyntcore")
 
-# Constants.Vision: 581's three tag cameras.
-CAMERAS = ["limelight-shooter"]  # the one camera fitted (2026-10-07)
+from camera_manifest import cameras as camera_plan
+CAMERAS = [c['name'] for c in camera_plan()]
 CORE = [
+    "/DriverStation/ControlWord",
     "/FMSInfo/ControlWord",
     "/Catalyst/Swerve/HeadingDeg", "/Catalyst/Physics/PoseArray", "/Catalyst/Swerve/Pose",
     "/Catalyst/Swerve/ChassisVelocities", "/Catalyst/Swerve/ModuleStates", "/Catalyst/Swerve/ModuleTargets",
-    *[f"/{c}/{k}" for c in CAMERAS for k in ("tv", "tid")],
+    *[f"/{c}/{k}" for c in CAMERAS for k in ("tv", "tid", "hb", "rawfiducials", "botpose_orb_wpiblue")],
     *[f"/Catalyst/Vision/{c}/{k}" for c in CAMERAS for k in ("InnovationXY", "InnovationRot", "TagCount", "Status")],
     "/Catalyst/Numbers/Speed", "/Catalyst/Numbers/SpeedScale", "/Catalyst/Numbers/BatteryVolts",
     "/Catalyst/Loop/Robot/AverageMs", "/Catalyst/Systemcore/BatteryVolts",
+    # These topics first appear when auto runs. Subscribe before they exist, otherwise a capture
+    # started while disabled permanently misses the very blocker/command data it needs to diagnose.
+    *[f"/Catalyst/Numbers/Auto/{key}" for key in (
+        "Path", "BumpStatus", "HoldingAtGate", "ProgressM", "RequestedVxMps", "RequestedVyMps",
+        "PathHeadingDeg", "PhysicalBumpCrossing", "NavigationMotion", "NavigationMotionWhy",
+        "Lost", "IntakeBumpReady", "IntakeTucked", "OffPathM")],
 ]
 # The managers and mechanisms, and /Catalyst/Aim/ for when aiming lands.
 PREFIXES = ["/Catalyst/RobotManager/", "/Catalyst/HopperManager/", "/Catalyst/Hood/", "/Catalyst/Deploy/",
+            "/Catalyst/Intake/", "/Catalyst/Numbers/Intake/", "/Catalyst/Conveyor/",
+            "/Catalyst/Numbers/DriverStation/", "/Catalyst/Numbers/Build/",
             "/Catalyst/HubActivity/", "/Catalyst/Aim/", "/Catalyst/Shooter/", "/Catalyst/ShooterPrimary/",
-            "/Catalyst/Numbers/Shooter/", "/Catalyst/Numbers/Hopper/"]
+            "/Catalyst/Numbers/Shooter/", "/Catalyst/Numbers/Hopper/",
+            "/Catalyst/Numbers/Localization/", "/Catalyst/Numbers/Shared/",
+            "/Catalyst/Numbers/Shot/", "/Catalyst/Numbers/Auto/", "/Catalyst/Numbers/Cameras/",
+            "/Catalyst/Numbers/DriverView/", "/Catalyst/Vision/Health/", "/Catalyst/Vision/Agreement/",
+            "/Catalyst/Feeder/", "/Catalyst/FeederMotor/"]
 OUT = Path(__file__).resolve().parent.parent / "recordings"
 OPTS = ntcore.PubSubOptions(periodic=0.01, sendAll=True, keepDuplicates=True)
 
@@ -48,7 +62,7 @@ def enabled(value):
     if not value.isValid():
         return False
     raw = value.value()
-    return isinstance(raw, (bytes, bytearray)) and bool((int.from_bytes(raw, "little") >> 58) & 1)
+    return valid_control_word(raw) and bool((int.from_bytes(raw, "little") >> 58) & 1)
 
 
 def cell(value):
@@ -117,7 +131,8 @@ def main():
     while not inst.isConnected():
         time.sleep(0.1)
     time.sleep(1.0)  # let the topic announcements arrive, so the prefixes resolve
-    control = inst.getTopic("/FMSInfo/ControlWord").genericSubscribe(OPTS)
+    control = inst.getTopic("/DriverStation/ControlWord").genericSubscribe(OPTS)
+    legacy_control = inst.getTopic("/FMSInfo/ControlWord").genericSubscribe(OPTS)
 
     if args.seconds:
         cap = Capture(inst)
@@ -141,7 +156,8 @@ def main():
                     print(f"link lost; saved {path.name}", flush=True)
                 time.sleep(0.2)
                 continue
-            on = enabled(control.get())
+            sample = control.get()
+            on = enabled(sample if sample.isValid() else legacy_control.get())
             if on and cap is None:
                 cap, disabled_since = Capture(inst), None
             if cap:

@@ -73,7 +73,7 @@ final class SharedControlScenario {
 
   static void run(AllianceStationID station) throws Exception {
     boolean red = station == AllianceStationID.RED_1;
-    assert HAL.initialize(500, 0);
+    assert HAL.initialize();
     DriverStationSim.setAllianceStationId(station);
     DriverStationSim.setDsAttached(true);
     DriverStationSim.setEnabled(true);
@@ -98,20 +98,30 @@ final class SharedControlScenario {
     assertEquals(0.0, robot.drive.getPose().getTranslation().getDistance(target.getTranslation()), 0.15,
         "driveToPose arrived at its target");
 
-    // ---- Leave: 1.5 m out the way the robot faces
+    // ---- guarded robot-relative leg: still verify the Red drive frame after retiring Leave
     robot.drive.resetPose(start);
     run(robot, 5);
-    Command leave = robot.autonomous("Leave", true, robot.autos::leave);
+    Pose2d relativeTarget = start.plus(new org.wpilib.math.geometry.Transform2d(
+        1.5, 0.0, Rotation2d.ZERO));
+    Command leave = robot.autonomous("Relative drive regression", true,
+        () -> frc.lib.catalyst.command.Commands.sequence(
+            robot.drive.driveToPose(() -> relativeTarget, 3.0, 0.05).withTimeout(5.0),
+            robot.drive.xBrake().withTimeout(0.5)));
     Scheduler.getDefault().schedule(leave);
     for (int i = 0; i < 350 && Scheduler.getDefault().isScheduledOrRunning(leave); i++) {
       run(robot, 1);
     }
-    assertEquals(start.getX() + (red ? -1.5 : 1.5), robot.drive.getPose().getX(), 0.15, "Leave went out, not back");
+    assertEquals(start.getX() + (red ? -1.5 : 1.5), robot.drive.getPose().getX(), 0.15, "the relative drive leg went out, not back");
     Scheduler.getDefault().cancelAll();
 
     // ---- teleop: stick forward is away from our own wall
     robot.drive.resetPose(new Pose2d(8.0, 4.0, Rotation2d.fromDegrees(30)));
     robot.startTeleop();
+    // This shared-control/field-frame fixture was calibrated against Phoenix's open-voltage
+    // plant. Exercise the supported fallback explicitly; AimedDriveNativeTest separately checks
+    // live VelocityVoltage routing and units. Inherited velocity gains require a hardware speed
+    // check, rather than relaxing this fixture's measured 5% cap to fit a different simulated plant.
+    NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Driver/ClosedLoopVelocity").setBoolean(false);
     run(robot, 5);
     assertEquals(AssistLevel.LIGHT, robot.assistLevel(), "the NEUTRAL preset starts on LIGHT");
     sticks(Constants.Controllers.DRIVER, 0, -1.0, 0);
@@ -169,16 +179,25 @@ final class SharedControlScenario {
     double capMps = robot.drive.getMaxSpeedMPS() * 0.7;
     sticks(Constants.Controllers.DRIVER, 1.0, -1.0, 0);
     double fastest = 0.0;
+    double largestNativeTarget = 0.0;
     for (int i = 0; i < 90; i++) {
       run(robot, 1);
       if (i >= 50) {
         // Once it has come down from the full speed it was driving at.
         fastest = Math.max(fastest, robot.drive.getCurrentSpeed());
+        double targetVx = 0, targetVy = 0;
+        for (var wheelTarget : robot.drivetrain.getState().ModuleTargets) {
+          targetVx += wheelTarget.velocity * wheelTarget.angle.getCos() / 4;
+          targetVy += wheelTarget.velocity * wheelTarget.angle.getSin() / 4;
+        }
+        largestNativeTarget = Math.max(largestNativeTarget, Math.hypot(targetVx, targetVy));
       }
       double asked = NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shared/AskedSpeedMps").getDouble(-1);
       assertTrue(asked <= capMps + 1e-6, "asked " + asked + " m/s under a " + capMps + " m/s cap");
     }
     System.out.printf("[shared] speed cap 70%%: cap %.2f m/s, a corner stick reached %.2f%n", capMps, fastest);
+    assertTrue(largestNativeTarget <= capMps + 1e-6,
+        "native chassis targets also respect the cap: " + largestNativeTarget);
     assertTrue(fastest > capMps * 0.9 && fastest < capMps * 1.05, "the corner drives at the cap: " + fastest);
     double braking = NetworkTableInstance.getDefault().getEntry("/Catalyst/Numbers/Shared/DecelLimitMps2").getDouble(-1);
     assertTrue(braking >= Constants.Driving.MIN_DECEL_LIMIT_MPS2 && braking <= 12.0 + 1e-9,

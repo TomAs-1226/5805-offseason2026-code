@@ -18,6 +18,135 @@ class NumbersAimingTest {
         return new NumbersAiming(aim, new AimedDrive());
     }
 
+    @Test
+    void productionSensorFrameIdentityReachesStillnessWithoutCountingRepeatedControllerTicks() {
+        NumbersAiming a = aiming();
+        double x = NumbersAiming.BLUE_HUB[0] + 3, y = NumbersAiming.BLUE_HUB[1];
+        for (int i = 0; i < 50; i++) {
+            a.updateMeasuredMotion(i * .02, RobotManagerState.PREPARE_SCORE, false,
+                    x, y, 0, 0, 0, 0, 0, 0, 100);
+            assertFalse(a.shotAim().tracker().measuredZeroMotionConfirmed(),
+                    "all three layers must preserve a single cached native sensor frame");
+        }
+        for (int i = 1; i <= 25; i++)
+            a.updateMeasuredMotion(1 + i * .02, RobotManagerState.PREPARE_SCORE, false,
+                    x, y, 0, 0, 0, 0, 0, 0, 100 + i * .02);
+        assertTrue(a.shotAim().tracker().measuredZeroMotionConfirmed());
+        a.shotAim().tracker().measurementBasisChanged();
+        assertFalse(a.shotAim().tracker().measuredZeroMotionConfirmed());
+    }
+
+    @Test
+    void measuredRobotVelocityUsesFieldHeadingWithoutAnExtraAllianceFlip() {
+        double flight = ShotAim.effectiveTimeOfFlight(1.2);
+        for (boolean red : new boolean[] {false, true}) {
+            NumbersAiming a = aiming();
+            a.setTimeOfFlightTables(d -> 1.2, d -> 1.2);
+            double[] hub = red ? NumbersAiming.RED_HUB : NumbersAiming.BLUE_HUB;
+            double heading = red ? Math.PI : 0;
+            double sign = red ? -1 : 1;
+            double x = hub[0] + sign * 3;
+            // Actual robot travels backward/left; commands travel oppositely. Its actual field
+            // velocity is (-.5,.3) on Blue, (+.5,-.3) on Red, independent of operator perspective.
+            a.updateMeasuredMotion(0, RobotManagerState.PREPARE_SCORE, red, x, hub[1], heading, 0,
+                    sign * .5, -sign * .3, -.5, .3);
+            HeadingTracker.Aim solved = a.shotAim().tracker().aim();
+            assertEquals(hub[0] + sign * .5 * flight, solved.aimX(), 1e-12);
+            assertEquals(hub[1] - sign * .3 * flight, solved.aimY(), 1e-12);
+            assertEquals(Math.hypot(3 - .5 * flight, .3 * flight), a.scoringDistanceM(), 1e-12);
+            assertEquals(Math.hypot(.5, .3) > ShotAim.MOVING_MPS, a.isMoving());
+        }
+    }
+
+    @Test
+    void quarterTurnMotionLeadsInTheMeasuredFieldDirectionOnBothAlliances() {
+        double flight = ShotAim.effectiveTimeOfFlight(1.2);
+        for (boolean red : new boolean[] {false, true}) {
+            NumbersAiming a = aiming();
+            a.setTimeOfFlightTables(d -> 1.2, d -> 1.2);
+            double[] hub = red ? NumbersAiming.RED_HUB : NumbersAiming.BLUE_HUB;
+            double sign = red ? -1 : 1;
+            // At +90 degrees, robot-forward is field north and robot-left is field west.
+            // Red's +270-degree heading reverses both, independently of stick perspective.
+            a.updateMeasuredMotion(0, RobotManagerState.PREPARE_SCORE, red,
+                    hub[0] + sign * 3, hub[1], red ? 3 * Math.PI / 2 : Math.PI / 2, 0,
+                    sign * .3, sign * .5, -.5, .3);
+            HeadingTracker.Aim solved = a.shotAim().tracker().aim();
+            assertTrue(solved.converged());
+            // Add the actual inherited field motion back to the virtual goal: the ball lands
+            // at the hub, even though the driver is asking for motion in the opposite direction.
+            assertEquals(hub[0], solved.aimX() - sign * .3 * flight, 1e-12);
+            assertEquals(hub[1], solved.aimY() - sign * .5 * flight, 1e-12);
+        }
+    }
+
+    @Test
+    void measuredStationaryShotsRetainTheHubRangeAndRearFacingOnBothAlliances() {
+        for (boolean red : new boolean[] {false, true}) {
+            NumbersAiming a = aiming();
+            a.setTimeOfFlightTables(d -> 1.2, d -> 1.2);
+            double[] hub = red ? NumbersAiming.RED_HUB : NumbersAiming.BLUE_HUB;
+            double heading = red ? Math.PI : 0;
+            double x = hub[0] + (red ? -3 : 3);
+            for (int i = 0; i < 50; i++) {
+                a.updateMeasuredMotion(i * .02, RobotManagerState.PREPARE_SCORE, red, x, hub[1],
+                        heading, 0, 0, 0, 0, 0);
+            }
+            assertEquals(3, a.scoringDistanceM(), 1e-12);
+            assertEquals(0, HeadingTracker.wrap(a.shotAim().robotDirectionRad() - heading), 1e-9);
+            assertTrue(a.atGoal(.15));
+            assertFalse(a.isMoving());
+        }
+    }
+
+    @Test
+    void invalidMeasuredMotionClearsPublishedReadinessAndRecoversOnTheNextValidSample() {
+        NumbersAiming a = aiming();
+        a.setTimeOfFlightTables(d -> 1.2, d -> 1.2);
+        double x = NumbersAiming.BLUE_HUB[0] + 3;
+        double y = NumbersAiming.BLUE_HUB[1];
+        var nt = org.wpilib.networktables.NetworkTableInstance.getDefault();
+        try (var ready = nt.getBooleanTopic("/Catalyst/Aim/Ready").subscribe(false);
+                var state = nt.getStringTopic("/Catalyst/Aim/State").subscribe("");
+                var mode = nt.getStringTopic("/Catalyst/Aim/Mode").subscribe("");
+                var cap = nt.getDoubleTopic("/Catalyst/Aim/SpeedCapMps").subscribe(0)) {
+            for (int i = 0; i < 50; i++) {
+                a.updateMeasuredMotion(i * .02, RobotManagerState.PREPARE_SCORE, false,
+                        x, y, 0, 0, 0, 0, 0, 0);
+            }
+            assertTrue(ready.get());
+            assertEquals("ALIGNED", state.get());
+            a.updateMeasuredMotion(1, RobotManagerState.PREPARE_SCORE, false,
+                    x, y, 0, 0, 0, 0, Double.NaN, 0);
+            assertFalse(a.atGoal(.15));
+            assertFalse(ready.get(), "Console must not retain the previous sample's ready answer");
+            assertEquals("IDLE", state.get());
+            assertEquals("stick", mode.get());
+            assertTrue(Double.isNaN(cap.get()));
+            a.updateMeasuredMotion(1.02, RobotManagerState.PREPARE_SCORE, false,
+                    x, y, 0, 0, 0, 0, 0, 0);
+            assertTrue(a.atGoal(.15));
+            assertTrue(ready.get());
+            assertEquals("ALIGNED", state.get());
+            assertEquals("V8", mode.get());
+        }
+    }
+
+    @Test
+    void lostPoseStopsAutomaticTurningAndRecoversDuringTheSameHeldPrepare() {
+        NumbersAiming a = aiming();
+        boolean[] usable = {true};
+        a.setPoseUsable(() -> usable[0]);
+        a.update(0, RobotManagerState.PREPARE_SCORE, false, 2, 4, 0, 0, 0, 0, 0);
+        assertTrue(a.shotAim().active());
+        usable[0] = false;
+        a.update(.02, RobotManagerState.PREPARE_SCORE, false, 2, 4, 0, 0, 0, 0, 0);
+        assertFalse(a.shotAim().active(), "do not turn toward an invalid field target");
+        usable[0] = true;
+        a.update(.04, RobotManagerState.PREPARE_SCORE, false, 2, 4, 0, 0, 0, 0, 0);
+        assertTrue(a.shotAim().active(), "same prepare request resumes with a valid pose");
+    }
+
     /** A field where everything is in the alliance zone except x > 12, the trench is x < 1 and the feed spot is (3, 1). */
     private static final NumbersAiming.Field FIELD = new NumbersAiming.Field() {
         @Override public boolean inAllianceZone(double x, double y) { return x <= 12; }
