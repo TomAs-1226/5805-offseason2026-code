@@ -1125,10 +1125,15 @@ public final class AutoRoutines {
 
     /** The strip: the deep second pass's 8.00 line, its intake to 8.6 and the robot's edge 0.18 m over the centre line. */
     public static final double WIDE_DASH_STRIP_X = 8.00;
-    /** Down the Fuel to y 5.2, still well up from the field's middle (4.03). */
-    static final double WIDE_DASH_STRIP_END_Y = 5.20;
-    /** A tight U, its return arm at x 7.10. */
-    static final double WIDE_DASH_U_RADIUS_M = .45;
+    /**
+     * Down the Fuel into the cluster at the field's middle (y 4.03): the bowl's foot is level with it,
+     * the intake reaching 0.6 m past that. CAMIS (vs Code Orange) stopped at y 5.2 and missed it.
+     */
+    static final double WIDE_DASH_STRIP_END_Y = 4.50;
+    /** The bowl, its return arm at x 7.00. */
+    static final double WIDE_DASH_U_RADIUS_M = .50;
+    /** The top of the return arm: the intake leads up it and only goes in here, before the trench. */
+    static final double WIDE_DASH_ARM_TOP_Y = 6.20;
     static final double WIDE_DASH_RETURN_X = WIDE_DASH_STRIP_X - 2 * WIDE_DASH_U_RADIUS_M;
 
     /**
@@ -1152,7 +1157,12 @@ public final class AutoRoutines {
 
     /**
      * Out through the trench already at the strip's heading, so no half turn: a quarter turn of path
-     * into the strip, down it and round a tight U. Ends at the U's foot.
+     * into the strip, down it into the middle cluster and round the bowl of a P, the intake swinging
+     * round to lead along the bowl's foot and up its arm. Ends at the top of the arm.
+     *
+     * <p>The swing waits for the bowl's foot, where the robot's centre is back at x 7.5 and its turning
+     * circle (0.75 m, intake out) inside the centre line. In CAMIS (vs Code Orange) the intake went in
+     * at the U's foot and came back up the arm trailing: it took nothing on the way back.
      */
     static List<PathPoint> wideDashLeftOut() {
         double r = PRELOAD_TOP_TURN_RADIUS_M;
@@ -1175,12 +1185,20 @@ public final class AutoRoutines {
         out.add(new PathPoint(farX, WIDE_DASH_STRIP_END_Y, heading, SECOND_U_SPEED));
         double ur = WIDE_DASH_U_RADIUS_M, ucx = farX - ur;
         for (int i = 1; i <= 12; i++) {
-            double phi = -Math.PI * i / 12.0;
+            double t = i / 12.0;
+            double phi = -Math.PI * t;
+            // Hold the strip's heading to the foot, then swing clockwise toward the way it is going.
+            double swung = normalizeDegrees(heading - 90 * Math.clamp((t - .5) / .5, 0, 1));
             out.add(i == 12
-                    ? new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_STRIP_END_Y, heading, SECOND_U_SPEED)
+                    ? new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_STRIP_END_Y, swung, SECOND_U_SPEED)
                     : new PathPoint(ucx + ur * Math.cos(phi), WIDE_DASH_STRIP_END_Y + ur * Math.sin(phi),
-                            heading, SECOND_U_SPEED));
+                            swung, SECOND_U_SPEED));
         }
+        // Up the arm with the intake leading, square to the guardrail by half way.
+        out.add(new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_STRIP_END_Y + .40, 135, 2.4));
+        out.add(new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_STRIP_END_Y + .85, PRELOAD_START_DEG, 3.0));
+        out.add(new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_ARM_TOP_Y - .40, PRELOAD_START_DEG, 3.0));
+        out.add(new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_ARM_TOP_Y, PRELOAD_START_DEG, 2.0));
         return List.copyOf(out);
     }
 
@@ -1188,20 +1206,16 @@ public final class AutoRoutines {
     static final int WIDE_DASH_INTAKE_OUT_AT = 3;
 
     /**
-     * Up the U's arm with the intake going in, the half turn back (clockwise, through the way it is
-     * going) once well behind the centre line, square into the trench, and out to the shot.
+     * From the arm's top with the intake going in, already square to the guardrail: round into the
+     * trench lane, through the trench and out to the shot.
      */
     static List<PathPoint> wideDashLeftReturn() {
         double shot = shotHeadingDeg(WIDE_DASH_SHOT_X, WIDE_DASH_SHOT_Y);
-        double strip = PRELOAD_PASS.intakeDeg();
         return List.of(
-                new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_STRIP_END_Y, strip, SECOND_U_SPEED),
-                new PathPoint(WIDE_DASH_RETURN_X, 5.80, strip, SWEEP_SPEED),
-                new PathPoint(WIDE_DASH_RETURN_X, 6.20, strip, 2.4),
-                // The robot's turning circle (0.63 m) stays off the guardrail; 2.1 m for the half turn.
-                new PathPoint(6.95, 6.90, 180, 2.2),
-                new PathPoint(6.45, 7.25, PRELOAD_START_DEG, 2.0),
-                new PathPoint(6.15, PRELOAD_LANE_Y, PRELOAD_START_DEG, 2.0),
+                new PathPoint(WIDE_DASH_RETURN_X, WIDE_DASH_ARM_TOP_Y, PRELOAD_START_DEG, 2.0),
+                new PathPoint(6.80, 6.95, PRELOAD_START_DEG, 2.4),
+                new PathPoint(6.40, 7.30, PRELOAD_START_DEG, 2.2),
+                new PathPoint(6.15, PRELOAD_LANE_Y, PRELOAD_START_DEG, 2.2),
                 // Square, on the lane and tucked before the trench's field-side end (x 5.22).
                 new PathPoint(TRENCH_EXIT_X, PRELOAD_LANE_Y, PRELOAD_START_DEG, TRENCH_SPEED).gated(TRENCH_GATE_M),
                 new PathPoint(3.75, PRELOAD_LANE_Y, PRELOAD_START_DEG, 3.0),
@@ -1235,7 +1249,7 @@ public final class AutoRoutines {
                 new RoutineStep.Power(PowerState.AUTO_FIRST_SEGMENT),
                 new RoutineStep.DrivePath("Trench dip out", p.get(0), PATH_TIMEOUT_S,
                         WIDE_DASH_INTAKE_OUT_AT, RobotRequest.START_INTAKE),
-                // The trench gate on the way back waits for a confirmed tuck; the arm gives it 2.3 m.
+                // The trench gate on the way back waits for a confirmed tuck: 2 m from the arm's top.
                 // The rollers stop first: an intake still asked to run is not pulled in.
                 new RoutineStep.Request(RobotRequest.STOP_INTAKE),
                 new RoutineStep.Request(RobotRequest.STOW_INTAKE),

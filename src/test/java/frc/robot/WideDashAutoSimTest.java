@@ -101,7 +101,7 @@ class WideDashAutoSimTest {
       assertTrue(leftStart >= AutoRoutines.WIDE_DASH_LEAVE_AT_S - .05, "it waits for the partners: " + leftStart);
       assertTrue(earlyFeed == 0, "no shot before the pass: " + earlyFeed);
       assertTrue(furthestX > 7.9 && furthestX < 8.2, "the strip is on the 8.00 line: " + furthestX);
-      assertTrue(lowestY > 4.6, "the U stays well up from the field's middle: " + lowestY);
+      assertTrue(lowestY > 3.8, "the bowl reaches the middle cluster, no further: " + lowestY);
       // Partners come off the bump on y 5.0-5.9: on our side of it the robot keeps up by the guardrail.
       assertTrue(lowestHomeY > 6.7, "it never comes down into the bump lane: " + lowestHomeY);
       assertTrue(backInTrench > 0, "it is back through the trench: " + backInTrench);
